@@ -115,9 +115,17 @@ struct SummaryCard: View {
 struct ExtractCard: View {
     let title: String
     let extract: Extract
+    /// Whether to show who it is.
+    var portrait = false
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
+            HStack(spacing: 14) {
+                if let u = extract.image.flatMap(URL.init(string:)), portrait {
+                    AsyncImage(url: u) { $0.resizable().scaledToFill() } placeholder: { Color.soft }
+                        .frame(width: 56, height: 56).clipShape(Circle()).accessibilityHidden(true)
+                }
+                Text(title).font(.headline)
+            }
             Folded(text: extract.text, lines: 5)
             Origin(name: "Wikipedia (CC BY-SA)", link: extract.link)
         }

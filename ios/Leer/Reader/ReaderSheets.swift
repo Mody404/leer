@@ -298,6 +298,7 @@ struct SearchSheet: View {
     @ObservedObject var model: ReadingModel
     @Environment(\.dismiss) private var dismiss
     @State private var typed = ""
+    @FocusState private var writing: Bool
 
     var body: some View {
         NavigationStack {
@@ -309,13 +310,19 @@ struct SearchSheet: View {
             }
             .listStyle(.plain)
             .overlay { if !model.searched.isEmpty, !model.searching, model.hits.isEmpty { Text("Nada con «\(model.searched)»" + (model is PdfModel ? ". Si las páginas son fotos escaneadas, no se puede buscar en ellas." : "")).foregroundStyle(Color.quiet).multilineTextAlignment(.center).padding(32) } }
-            .searchable(text: $typed, placement: .navigationBarDrawer(displayMode: .always), prompt: "Buscar en el libro")
-            .onSubmit(of: .search) { model.find(typed) }
-            .autocorrectionDisabled()
+            // Not the system's: while it is in use it takes away the button that closes this.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Color.quiet).accessibilityHidden(true)
+                    TextField("Buscar en el libro", text: $typed).focused($writing).submitLabel(.search).autocorrectionDisabled().onSubmit { model.find(typed) }
+                    if !typed.isEmpty { Button { typed = ""; writing = true } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Color.quiet).frame(width: 32, height: 44) }.buttonStyle(.plain).accessibilityLabel("Borrar lo escrito") }
+                }
+                .padding(.horizontal, 14).frame(minHeight: 44).background(Color.soft, in: Capsule()).padding(.horizontal, 16).padding(.vertical, 8).background(.bar)
+            }
             .navigationTitle("Buscar").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Listo") { dismiss() } }
         }
-        .onAppear { typed = model.searched }
+        .onAppear { typed = model.searched; writing = typed.isEmpty }
         .presentationDetents([.large])
     }
 }

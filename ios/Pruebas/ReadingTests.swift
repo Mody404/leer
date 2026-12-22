@@ -193,7 +193,9 @@ final class ReadingTests: XCTestCase {
         XCTAssertTrue(until { self.app.buttons["Estilo Ondas"].isSelected }); photo("10b-estilos")
         app.buttons["Color rosa"].tap()
         XCTAssertTrue(until { self.app.buttons["Color rosa"].isSelected })
-        app.swipeDown(velocity: .fast); gone(app.buttons["Color rosa"]); still(); photo("10c-ondas")
+        app.swipeDown(velocity: .fast) // opened in full, it first goes back to half
+        if app.buttons["Color rosa"].waitForExistence(timeout: 2) { app.swipeDown(velocity: .fast) }
+        gone(app.buttons["Color rosa"]); still(); photo("10c-ondas")
         point(0.5, 0.88).tap()
         see(app.buttons["Índice"]).tap()
         see(app.buttons["Subrayados"]).tap()
@@ -225,7 +227,7 @@ final class ReadingTests: XCTestCase {
         XCTAssertTrue(inSight("Párrafo 1 del capítulo dos"), "pasando páginas no se llega al capítulo dos")
         showBars()
         see(app.buttons["Buscar en el libro"]).tap()
-        let box = see(app.searchFields.firstMatch); box.tap(); box.typeText("mapa\n")
+        let box = see(app.textFields["Buscar en el libro"]); box.tap(); box.typeText("mapa\n")
         see(button("…")); photo("14-buscar")
         app.buttons["Listo"].tap()
         see(app.buttons["Cerrar el libro"]).tap()

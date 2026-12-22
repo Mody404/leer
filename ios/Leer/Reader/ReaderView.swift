@@ -163,29 +163,31 @@ private struct Reading: View {
 
     private var page: some View {
         ZStack {
-            Color(rgb: model.paper.background).ignoresSafeArea()
+            Color(rgb: model.around).ignoresSafeArea()
             GeometryReader { g in placed(g) }
             if model.settings.ruler, !model.bars { Ruler(height: CGFloat(model.settings.rulerHeight), paper: model.paper, place: model.progress) }
             if model.settings.brightness < 1 { Color.black.opacity(1 - model.settings.brightness).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) }
         }
     }
 
-    /// With the bars up, the page steps back until all of it fits between them: they never hide a line.
+    /// With the bars up, or the voice's, the page steps back until all of it fits between them: they never hide a line.
     private func placed(_ g: GeometryProxy) -> some View {
         let isPDF = model is PdfModel
         let safe = (top: g.safeAreaInsets.top, bottom: g.safeAreaInsets.bottom), height = g.size.height + safe.top + safe.bottom
         // A PDF stays clear of the notch and of the line at the foot by itself.
         let room = isPDF ? (top: CGFloat(0), bottom: CGFloat(0)) : model.margins(safe: safe)
         let frame = isPDF ? (y: CGFloat(0), height: g.size.height - 22) : (y: -safe.top, height: height)
-        let text = max(1, frame.height - room.top - room.bottom), free = g.size.height - Self.topBar - Self.bottomBar - 20
-        let small = model.bars && model.pageIsWhole && free > 120
+        let text = max(1, frame.height - room.top - room.bottom), voice = (model as? EpubModel)?.voice != nil
+        let free = model.bars ? g.size.height - Self.topBar - Self.bottomBar - 20 - (voice ? Self.voiceBar : 0) : height - room.top - safe.bottom - 26 - Self.voiceBar
+        let small = (model.bars || voice) && model.pageIsWhole && free > 120
         let scale = small ? min(1, free / text) : 1
         return Page(controller: model.view)
             .frame(width: g.size.width, height: frame.height)
             .scaleEffect(scale, anchor: .top)
-            .offset(y: small ? Self.topBar + 10 - room.top * scale : frame.y)
+            .offset(y: !small ? frame.y : model.bars ? Self.topBar + 10 - room.top * scale : frame.y + room.top * (1 - scale))
     }
     private static let topBar: CGFloat = 48
+    private static let voiceBar: CGFloat = 62
     private static let bottomBar: CGFloat = 104
 
     private func awake() { UIApplication.shared.isIdleTimerDisabled = model.settings.awake }

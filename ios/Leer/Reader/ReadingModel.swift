@@ -69,6 +69,8 @@ class ReadingModel: ObservableObject {
     @Published var toast: String?
     var deviceIsDark = false { didSet { if deviceIsDark != oldValue { applySettings() } } }
     @Published private(set) var night = false
+    /// What shows around the page.
+    var around: Int { paper.background }
     var paper: ReaderTheme.Paper { settings.paper(deviceIsDark: deviceIsDark, night: night) }
     var warmth: Double { settings.warmthNow(night: night) }
 
@@ -269,7 +271,7 @@ class ReadingModel: ObservableObject {
 
     // MARK: Time spent on this book
 
-    private var clockKey: String { "reloj-\(app.user?.id ?? 0)-\(book.id)" }
+    private var clockKey: String { BookClock.key(user: app.user?.id ?? 0, book: book.id) }
     private func count(_ s: ReadingSession) {
         clock.add(s.seconds, upTo: s.progressTo)
         UserDefaults.standard.set(try? JSONEncoder().encode(clock), forKey: clockKey)
@@ -487,4 +489,9 @@ class ReadingModel: ObservableObject {
             if !Task.isCancelled { self?.searching = false }
         }
     }
+}
+
+extension BookClock {
+    static func key(user: Int, book: String) -> String { "reloj-\(user)-\(book)" }
+    static func load(user: Int, book: String) -> BookClock? { UserDefaults.standard.data(forKey: key(user: user, book: book)).flatMap { try? JSONDecoder().decode(BookClock.self, from: $0) } }
 }

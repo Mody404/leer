@@ -19,6 +19,7 @@ public struct Extract: Codable, Equatable, Sendable {
     public var title: String
     public var text: String
     public var link: String?
+    public var image: String?
 }
 
 public struct Facts: Codable, Equatable, Sendable {
@@ -50,7 +51,7 @@ public struct Facts: Codable, Equatable, Sendable {
         }
         return (url("https://itunes.apple.com/search", [("term", "\(book.title) \(author)"), ("media", "ebook"), ("country", "es"), ("limit", "8")]),
                 url("https://openlibrary.org/search.json", [("title", book.title), ("author", author), ("limit", "8"), ("fields", "key,title,author_name,ratings_average,ratings_count,first_publish_year,number_of_pages_median")]),
-                url("https://es.wikipedia.org/w/api.php", [("action", "query"), ("generator", "search"), ("gsrsearch", "\(book.title) \(author)"), ("gsrlimit", "5"), ("prop", "extracts|description|info"), ("inprop", "url"),
+                url("https://es.wikipedia.org/w/api.php", [("action", "query"), ("generator", "search"), ("gsrsearch", "\(book.title) \(author)"), ("gsrlimit", "5"), ("prop", "extracts|description|info|pageimages"), ("piprop", "thumbnail"), ("pithumbsize", "240"), ("pilimit", "5"), ("inprop", "url"),
                                                           ("exintro", "1"), ("explaintext", "1"), ("exchars", "900"), ("exlimit", "5"), ("format", "json"), ("formatversion", "2")]))
     }
 
@@ -125,7 +126,8 @@ public struct Facts: Codable, Equatable, Sendable {
     }
 
     private struct WikiAnswer: Decodable {
-        struct Page: Decodable { var title: String; var index: Int?; var description: String?; var extract: String?; var fullurl: String? }
+        struct Page: Decodable { var title: String; var index: Int?; var description: String?; var extract: String?; var fullurl: String?; var thumbnail: Picture? }
+        struct Picture: Decodable { var source: String? }
         struct Pages: Decodable { var pages: [Page]? }
         var query: Pages?
     }
@@ -135,7 +137,7 @@ public struct Facts: Codable, Equatable, Sendable {
         func head(_ t: String) -> String { Titles.fold(t.range(of: " (").map { String(t[..<$0.lowerBound]) } ?? t) }
         func extract(_ p: WikiAnswer.Page) -> Extract? {
             let t = String((p.extract ?? "").unicodeScalars.filter { $0 != "\u{200B}" }).trimmingCharacters(in: .whitespacesAndNewlines)
-            return t.isEmpty ? nil : Extract(title: p.title, text: t, link: p.fullurl)
+            return t.isEmpty ? nil : Extract(title: p.title, text: t, link: p.fullurl, image: p.thumbnail?.source.flatMap { $0.hasPrefix("https://upload.wikimedia.org/") ? $0 : nil })
         }
         func words(_ s: String) -> Set<Substring> { Set(Titles.fold(s).split(separator: " ")) }
         let books: Set<Substring> = ["novela", "libro", "ensayo", "cuento", "cuentos", "relato", "relatos", "obra", "poemario", "autobiografia", "memorias", "tragedia", "comedia", "novelas"]

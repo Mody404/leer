@@ -16,7 +16,7 @@ public enum Suggestions {
     }
 
     /// The same all day for the same book, different tomorrow, and no matter what else is on the list.
-    private static func dice(_ day: String, _ id: String) -> UInt64 {
+    static func dice(_ day: String, _ id: String) -> UInt64 {
         (day + "|" + id).utf8.reduce(0xcbf2_9ce4_8422_2325) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }
     }
 

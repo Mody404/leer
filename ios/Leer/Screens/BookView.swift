@@ -19,6 +19,8 @@ struct BookView: View {
     /// The library has a newer file than the one downloaded.
     @State private var old = false
     @State private var facts: Facts?
+    @State private var forecast: Forecast?
+    @State private var alike: [Book] = []
     @AppStorage(FactsBook.key) private var online = true
 
     private var book: Book { full ?? model.localBook(summary.id) ?? summary }
@@ -32,7 +34,9 @@ struct BookView: View {
                 Cover(book: book, width: 168).padding(.top, 8)
                 names
                 if progress > 0 || finished {
-                    VStack(spacing: 6) { Meter(value: finished ? 1 : progress); Text(finished ? "Terminado" : "Leído: \(Format.percent(progress))").font(.footnote).foregroundStyle(Color.quiet) }.frame(maxWidth: 260)
+                    VStack(spacing: 6) { Meter(value: finished ? 1 : progress); Text(finished ? "Terminado" : "Leído: \(Format.percent(progress))").font(.footnote).foregroundStyle(Color.quiet)
+                        if let forecast, started { Text(Self.say(forecast)).font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.center) }
+                    }.frame(maxWidth: 260)
                 }
                 actions
                 ThumbButtons(book: book)
@@ -43,9 +47,10 @@ struct BookView: View {
                 OpinionCard(book: book, finished: finished)
                 summaryCard
                 if let e = facts?.work { ExtractCard(title: "Sobre la obra", extract: e) }
-                if let e = facts?.author { ExtractCard(title: e.title, extract: e) }
+                if let e = facts?.author { ExtractCard(title: e.title, extract: e, portrait: true) }
                 if series.count > 1 { seriesRow }
                 if !more.isEmpty, let author = book.authors.first { moreRow(author) }
+                if !alike.isEmpty { alikeRow }
                 Text(details).font(.footnote).foregroundStyle(Color.quiet)
             }
             .frame(maxWidth: 620).padding(20).frame(maxWidth: .infinity)
@@ -222,6 +227,28 @@ struct BookView: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var alikeRow: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Parecidos a este").font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+            shelf { ForEach(alike) { b in NavigationLink(value: b) { small(b, number: nil) }.buttonStyle(.plain).bookMenu(b) } }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private static func say(_ f: Forecast) -> String {
+        let left = f.minutes < 60 ? "Te quedan unos \(f.minutes) minutos" : f.minutes < 90 ? "Te queda alrededor de 1 hora" : "Te quedan unas \(Int((Double(f.minutes) / 60).rounded())) horas"
+        guard let d = f.day else { return left }
+        let today = Day.today()
+        if d == today { return left + ". Lo puedes acabar hoy" }
+        let p = d.split(separator: "-").compactMap { Int($0) }
+        guard p.count == 3, let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: p[0], month: p[1], day: p[2])) else { return left }
+        return left + ". A tu ritmo, lo acabas el " + date.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "es")))
+    }
+    private func foresee() async {
+        guard started, let store = model.store, let seconds = BookClock.load(user: model.user?.id ?? 0, book: summary.id)?.total else { forecast = nil; return }
+        forecast = Forecast(progress: progress, seconds: Double(seconds), lately: await store.dailySeconds(last: 7, until: Day.today()), today: Day.today())
+    }
+
     // MARK: Loading
 
     private func load() async {
@@ -240,6 +267,7 @@ struct BookView: View {
         let useMine = mine != nil && (book.progress == nil || unsent || full == nil)
         progress = (useMine ? mine?.progress : book.progress) ?? 0
         finished = (useMine ? mine?.finished : book.finished) ?? false
+        await foresee()
     }
 
     /// What goes under the book. Not worth a word when it cannot be had.
@@ -255,6 +283,12 @@ struct BookView: View {
             let taken = Set(all.map(\.id) + [this.id])
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.2)) { more = Array(r.items.filter { !taken.contains($0.id) }.prefix(20)) }
+        }
+        if alike.isEmpty {
+            let hidden = await model.store?.hiddenSuggestions() ?? []
+            let found = await Suggestions.like(this, hidden: hidden.union(all.map(\.id)), day: Day.today()) { try await api.books($0, page: $1) }
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { alike = found }
         }
         if !Task.isCancelled { gathered = now }
     }

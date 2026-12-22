@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The parts of the first screen that can be moved or hidden.
 enum HomePart: String, CaseIterable {
-    case current = "curso", goal = "meta", wished = "quiero", ideas = "parati", surprise = "sorpresa", new = "recientes"
+    case current = "curso", goal = "meta", wished = "quiero", ideas = "parati", surprise = "sorpresa", quote = "frase", new = "recientes"
     var name: String {
         switch self {
         case .current: return "También en curso"
@@ -11,6 +11,7 @@ enum HomePart: String, CaseIterable {
         case .wished: return "Quiero leer"
         case .ideas: return "Para ti"
         case .surprise: return "Sorpréndeme con un libro"
+        case .quote: return "Una frase que subrayaste"
         case .new: return "Recién llegados"
         }
     }
@@ -106,6 +107,7 @@ struct HomeView: View {
                 Button { surprise() } label: { Label(choosing ? "Buscando…" : "Sorpréndeme con un libro", systemImage: "shuffle").frame(maxWidth: .infinity) }
                     .buttonStyle(Filled(secondary: true)).disabled(choosing)
             }
+        case .quote: QuoteOfTheDay()
         case .new:
             if let new = home?.recentlyAdded, !new.isEmpty {
                 row("Recién llegados") { ForEach(new) { b in NavigationLink(value: b) { Cover(book: b) }.bookMenu(b) } }
@@ -429,5 +431,45 @@ struct BookLine: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// Something underlined some time ago, to come across it again.
+private struct QuoteOfTheDay: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.colorScheme) private var scheme
+    @State private var mark: Mark?
+    @State private var book: Book?
+    @State private var turn = 0
+    @State private var picture: Image?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let mark, let book {
+                VStack(alignment: .leading, spacing: 10) {
+                    Button { model.read(book, at: mark.location) } label: {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("«\((mark.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines))»").font(.system(.body, design: .serif)).lineSpacing(4).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
+                            Text(([book.title] + book.authors.prefix(1)).joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityHint("Abre el libro por aquí")
+                    HStack(spacing: 4) {
+                        Button { turn += 1; Haptic.tap() } label: { Image(systemName: "arrow.clockwise").frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("Otra frase")
+                        if let picture { ShareLink(item: picture, preview: SharePreview(book.title, image: picture)) { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44) }.accessibilityLabel("Compartir la frase") }
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Color.quiet).padding(.leading, -12).padding(.bottom, -8)
+                }
+                .card().frame(maxWidth: 680, alignment: .leading)
+            }
+        }
+        .task(id: "\(model.changes)-\(turn)") {
+            let all = await model.store?.highlights() ?? []
+            guard let m = Quote.ofTheDay(all, day: Day.today(), after: turn), let b = await model.book(m.bookId) else { if !Task.isCancelled, all.isEmpty { mark = nil }; return }
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { mark = m; book = b }
+            picture = QuoteCard.picture(text: m.text ?? "", book: b, dark: scheme == .dark)
+        }
     }
 }

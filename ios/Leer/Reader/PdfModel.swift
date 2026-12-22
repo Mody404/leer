@@ -191,6 +191,12 @@ final class PdfModel: ReadingModel {
 
     override var view: UIViewController { host }
     override var pageIsWhole: Bool { settings.wholePages }
+    /// The same as the margins inside, so that no bands show above and below.
+    override var around: Int {
+        let plain = settings.theme.paper(deviceIsDark: deviceIsDark)
+        let margins: Int = settings.pdfTint && plain.isDark ? 0 : plain.isDark || settings.pdfTint && settings.theme == .sepia ? plain.background : 0xF2F1EE
+        return Warmth.tint(margins, warmth)
+    }
     override var step: Double { 0.5 / Double(pageCount) }
     override var currentPlace: (location: String, label: String)? { (String(page), "Página \(page)") }
     override func go(to location: String, text: String?) { if case .page(let n) = Place(location) { wanted = nil; before = nil; jumpedUntil = Date().addingTimeInterval(0.5); show(n) } }
