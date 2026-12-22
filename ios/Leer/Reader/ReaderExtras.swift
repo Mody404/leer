@@ -1,0 +1,188 @@
+import LeerCore
+import SwiftUI
+import UIKit
+
+extension View {
+    /// Something small that floats over the page.
+    func floating(_ corner: CGFloat = 26) -> some View {
+        background(.regularMaterial, in: RoundedRectangle(cornerRadius: corner, style: .continuous)).shadow(color: .black.opacity(0.15), radius: 8, y: 3)
+    }
+}
+
+/// What only an epub has: the voice, the text that moves by itself, and images.
+struct EpubExtras: View {
+    @ObservedObject var model: EpubModel
+    @ObservedObject var scroller: SelfScroller
+
+    var body: some View {
+        VStack(spacing: 10) {
+            if model.bars, let image = model.offered {
+                Button { model.picture = image } label: { Label("Ampliar la imagen", systemImage: "arrow.up.left.and.arrow.down.right") }.buttonStyle(Filled())
+            }
+            if model.bars, model.scrolls {
+                Button { model.startScrolling() } label: { Label("Avanzar solo", systemImage: "arrow.down.to.line") }.buttonStyle(Filled())
+            }
+            if scroller.running, !model.bars { speed }
+            if let voice = model.voice { ListenBar(voice: voice, rate: $model.settings.voiceRate) }
+        }
+        .fullScreenCover(isPresented: Binding<Bool>(get: { model.picture != nil }, set: { if !$0 { model.picture = nil } })) { if let p = model.picture { PictureView(image: p) } }
+    }
+
+    private var speed: some View {
+        HStack(spacing: 4) {
+            icon("minus", "Más despacio") { model.settings.scrollSpeed = max(8, (model.settings.scrollSpeed / 1.2).rounded()) }
+            icon("pause.fill", "Parar el avance") { scroller.stop() }
+            icon("plus", "Más deprisa") { model.settings.scrollSpeed = min(120, (model.settings.scrollSpeed * 1.2).rounded(.up)) }
+        }
+        .padding(.horizontal, 8).floating()
+    }
+    private func icon(_ name: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: name).frame(width: 48, height: 44) }.accessibilityLabel(label)
+    }
+}
+
+/// Right after underlining: another colour, another line or a note, without having to touch the text again.
+struct QuickBar: View {
+    let model: ReadingModel
+    let mark: Mark
+    private static let some: [HighlightStyle] = [.relleno, .marcador, .subrayado, .ondas]
+    private var styles: [HighlightStyle] { Self.some.contains(mark.style) ? Self.some : [mark.style] + Self.some.dropLast() }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 2) {
+                ForEach(HighlightColor.allCases, id: \.self) { c in colour(c) }
+                Divider().frame(height: 26).padding(.horizontal, 4)
+                Button { model.fresh = nil; model.panel = .note(mark) } label: { Label("Nota", systemImage: "square.and.pencil").font(.subheadline.weight(.medium)).padding(.horizontal, 8).frame(minHeight: 44) }
+            }
+            HStack(spacing: 2) { ForEach(styles, id: \.self) { s in style(s) } }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 12).padding(.vertical, 6).floating()
+    }
+
+    private func colour(_ c: HighlightColor) -> some View {
+        let on: Bool = mark.color == c
+        return Button {
+            var m = mark
+            m.color = c
+            UserDefaults.standard.set(c.rawValue, forKey: "color")
+            change(m)
+        } label: {
+            Circle().fill(Color(rgb: c.rgb)).frame(width: 28, height: 28)
+                .overlay { if on { Image(systemName: "checkmark").foregroundStyle(.white).font(.caption.bold()) } }
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Color \(c.rawValue)").accessibilityAddTraits(on ? .isSelected : [])
+    }
+    private func style(_ s: HighlightStyle) -> some View {
+        let on: Bool = mark.style == s
+        return Button {
+            var m = mark
+            m.style = s
+            UserDefaults.standard.set(s.rawValue, forKey: "estilo")
+            change(m)
+        } label: {
+            StyleSample(style: s, color: mark.color ?? .amarillo).padding(.horizontal, 8).frame(minWidth: 62, minHeight: 40)
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Color.ink : Color.clear, lineWidth: 1.5)).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Estilo \(s.name)").accessibilityAddTraits(on ? .isSelected : [])
+    }
+    private func change(_ m: Mark) {
+        model.put(m)
+        model.offerColours(m)
+    }
+}
+
+/// A clear band across the page, with the rest a little dimmed. Only its handle can be touched: the page stays free.
+struct Ruler: View {
+    let height: CGFloat, paper: ReaderTheme.Paper
+    /// Changes with every page, and the band goes back up.
+    let place: Double
+    @State private var y: CGFloat?
+    @State private var from: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        GeometryReader { g in
+            let most: CGFloat = max(0, g.size.height - height - 30)
+            let top: CGFloat = min(most, max(0, y ?? 24))
+            ZStack(alignment: .topTrailing) {
+                VStack(spacing: 0) {
+                    veil.frame(height: top)
+                    Color.clear.frame(height: height)
+                    veil
+                }
+                .allowsHitTesting(false).accessibilityHidden(true)
+                handle(top, most).offset(y: top + height / 2 - 28)
+            }
+        }
+        .onChange(of: place) { _ in if from == nil { withAnimation(still ? nil : .easeOut(duration: 0.2)) { y = nil } } }
+    }
+    private var veil: some View { Color(rgb: paper.background).opacity(0.62) }
+
+    private func handle(_ top: CGFloat, _ most: CGFloat) -> some View {
+        Capsule().fill(Color(rgb: paper.text).opacity(0.35)).frame(width: 5, height: 36)
+            .frame(width: 34, height: 56).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { d in
+                    if from == nil { from = top }
+                    y = min(most, max(0, (from ?? top) + d.translation.height))
+                }
+                .onEnded { _ in from = nil })
+            .accessibilityElement().accessibilityLabel("Regla de lectura").accessibilityValue("\(Int(top)) puntos desde arriba")
+            .accessibilityAdjustableAction { way in
+                let step: CGFloat = way == .increment ? height / 2 : -height / 2
+                y = min(most, max(0, top + step))
+            }
+    }
+}
+
+private struct ListenBar: View {
+    @ObservedObject var voice: Voice
+    @Binding var rate: Double
+    private static let rates: [Double] = [0.75, 1, 1.25, 1.5, 1.75, 2]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            icon("backward.end.fill", "Frase anterior") { voice.previous() }
+            icon(voice.playing ? "pause.fill" : "play.fill", voice.playing ? "Pausar" : "Seguir escuchando", size: 22) { voice.toggle() }
+            icon("forward.end.fill", "Frase siguiente") { voice.next() }
+            Menu { Picker("Velocidad", selection: $rate) { ForEach(Self.rates, id: \.self) { Text(text($0)).tag($0) } } } label: { Text(text(rate)).font(.subheadline.weight(.semibold)).frame(minWidth: 50, minHeight: 44) }.accessibilityLabel("Velocidad \(text(rate))")
+            timer
+            more
+            icon("xmark", "Dejar de escuchar") { voice.stop() }
+        }
+        .padding(.horizontal, 8).floating()
+    }
+
+    private var timer: some View {
+        Menu {
+            Picker("Temporizador", selection: $voice.sleep) {
+                Text("Sin temporizador").tag(Voice.Sleep.off)
+                ForEach([10, 20, 30, 60], id: \.self) { (n: Int) in Text("\(n) minutos").tag(Voice.Sleep.minutes(n)) }
+                Text("Al acabar el capítulo").tag(Voice.Sleep.chapter)
+            }
+        } label: { Image(systemName: voice.sleep == .off ? "moon" : "moon.fill").frame(width: 42, height: 44) }
+        .accessibilityLabel("Temporizador")
+    }
+    private var more: some View {
+        Menu {
+            Button { voice.onChapter?(true) } label: { Label("Capítulo siguiente", systemImage: "forward") }
+            Button { voice.onChapter?(false) } label: { Label("Capítulo anterior", systemImage: "backward") }
+            if voice.options.count > 1 {
+                Menu {
+                    Picker("Voz", selection: $voice.chosen) {
+                        Text("La del dispositivo").tag("")
+                        ForEach(voice.options) { o in Text(o.name).tag(o.id) }
+                    }
+                } label: { Label("Voz", systemImage: "person.wave.2") }
+            }
+        } label: { Image(systemName: "ellipsis").frame(width: 42, height: 44) }
+        .accessibilityLabel("Voz y capítulos")
+    }
+    private func text(_ r: Double) -> String { r.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "es"))) + "×" }
+    private func icon(_ name: String, _ label: String, size: CGFloat = 16, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: name).font(.system(size: size)).frame(width: 42, height: 50) }.accessibilityLabel(label)
+    }
+}

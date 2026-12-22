@@ -1,0 +1,246 @@
+import LeerCore
+import SwiftUI
+
+/// What is changed most often comes first; the rest waits one step further in.
+struct SettingsSheet: View {
+    @Binding var settings: ReaderSettings
+    let isPDF: Bool
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section { ProfileRow(settings: $settings) }
+                Section {
+                    themes
+                    HStack {
+                        Image(systemName: "sun.min").accessibilityHidden(true)
+                        Slider(value: $settings.brightness, in: 0.3...1).accessibilityLabel("Brillo de la página")
+                        Image(systemName: "sun.max").accessibilityHidden(true)
+                    }
+                    NavigationLink { WarmPage(settings: $settings) } label: { LabeledContent("Luz cálida", value: settings.warm.name) }
+                }
+                if isPDF { pdf } else { text }
+                Section {
+                    NavigationLink("Pasar página") { TurningPage(settings: $settings, isPDF: isPDF) }
+                    if !isPDF {
+                        NavigationLink("Ayudas para leer") { HelpPage(settings: $settings) }
+                        Picker("Al pie de la página", selection: $settings.foot) { ForEach(ReaderSettings.Foot.allCases, id: \.self) { Text($0.name).tag($0) } }
+                    }
+                    Toggle("Pantalla siempre encendida", isOn: $settings.awake)
+                }
+            }
+            .navigationTitle("Ajustes de lectura").navigationBarTitleDisplayMode(.inline)
+        }
+        .tint(Color.leaf)
+        .presentationDetents([.medium, .large])
+    }
+
+    private var themes: some View {
+        HStack {
+            ForEach(ReaderTheme.allCases) { t in
+                let chosen: Bool = settings.theme == t
+                Button { settings.theme = t } label: {
+                    ThemeDot(theme: t)
+                        .overlay(Circle().strokeBorder(chosen ? Color.ink : Color.gray.opacity(0.35), lineWidth: chosen ? 2.5 : 1))
+                }
+                .buttonStyle(.plain).frame(maxWidth: .infinity)
+                .accessibilityLabel("Tema \(t.name.lowercased())").accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+        }
+    }
+
+    private var pdf: some View {
+        Section {
+            Toggle("Colores del tema en las páginas", isOn: $settings.pdfTint)
+            Toggle("Recortar los márgenes blancos", isOn: $settings.pdfTrim)
+            Toggle("Ver cada página entera", isOn: $settings.wholePages)
+            if UIDevice.current.userInterfaceIdiom == .pad { Toggle("Dos páginas juntas en horizontal", isOn: $settings.pdfPair).disabled(!settings.wholePages) }
+        }
+    }
+
+    private var text: some View {
+        Section {
+            Stepper(value: $settings.size, in: 0.6...2.6, step: 0.1) { LabeledContent("Tamaño", value: percent(settings.size)) }
+            Picker("Letra", selection: $settings.font) { ForEach(ReaderSettings.fonts, id: \.name) { Text($0.name).tag($0.family) } }
+            Picker("Interlineado", selection: $settings.spacing) {
+                Text("El del libro").tag(Double?.none)
+                ForEach([1.2, 1.4, 1.6, 1.8, 2.0], id: \.self) { (v: Double) in Text(v.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "es")))).tag(Optional(v)) }
+            }
+            Stepper(value: $settings.margins, in: 0.5...2.5, step: 0.25) { LabeledContent("Márgenes", value: percent(settings.margins)) }
+            NavigationLink("Más sobre el texto") { TextPage(settings: $settings) }
+        }
+    }
+    private func percent(_ v: Double) -> String { "\(Int((v * 100).rounded())) %" }
+}
+
+private struct ThemeDot: View {
+    let theme: ReaderTheme
+    private var halves: LinearGradient {
+        LinearGradient(stops: [Gradient.Stop(color: .white, location: 0.5), Gradient.Stop(color: Color(rgb: 0x2B2B29), location: 0.5)], startPoint: .leading, endPoint: .trailing)
+    }
+    var body: some View {
+        let paper: ReaderTheme.Paper = theme.paper(deviceIsDark: false)
+        ZStack {
+            if theme == .auto { Circle().fill(halves) } else {
+                Circle().fill(Color(rgb: paper.background))
+                Text("a").font(.system(.body, design: .serif)).foregroundStyle(Color(rgb: paper.text))
+            }
+        }
+        .frame(width: 40, height: 40)
+    }
+}
+
+private struct ProfileRow: View {
+    @Binding var settings: ReaderSettings
+    @ObservedObject private var profiles = Profiles.shared
+    @State private var naming = false
+    @State private var name = ""
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(profiles.list) { p in chip(p) }
+                Button { name = ""; naming = true } label: { Image(systemName: "plus").font(.subheadline.weight(.semibold)).frame(width: 40, height: 36).background(Color.soft, in: Capsule()) }
+                    .buttonStyle(.plain).accessibilityLabel("Guardar estos ajustes como perfil")
+            }
+        }
+        .alert("Nuevo perfil", isPresented: $naming) {
+            TextField("Nombre", text: $name)
+            Button("Cancelar", role: .cancel) {}
+            Button("Guardar") { profiles.add(name, settings) }
+        } message: { Text("Guarda los colores, la letra y los espacios de ahora para volver a ponerlos con un toque.") }
+    }
+
+    private func chip(_ p: ReadingProfile) -> some View {
+        let worn: Bool = p.applied(to: settings) == settings
+        return Button { settings = p.applied(to: settings) } label: {
+            Text(p.name).font(.subheadline.weight(.medium)).lineLimit(1)
+                .padding(.horizontal, 16).frame(minHeight: 36)
+                .foregroundStyle(worn ? Color.onInk : Color.ink)
+                .background(worn ? Color.ink : Color.soft, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Perfil \(p.name)").accessibilityAddTraits(worn ? .isSelected : [])
+        .contextMenu {
+            Button { profiles.update(p, settings) } label: { Label("Guardar aquí los ajustes de ahora", systemImage: "square.and.arrow.down") }
+            Button(role: .destructive) { profiles.remove(p) } label: { Label("Quitar perfil", systemImage: "trash") }
+        }
+    }
+}
+
+private struct TextPage: View {
+    @Binding var settings: ReaderSettings
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Letra más gruesa", isOn: $settings.bold)
+                Picker("Alineación", selection: $settings.align) { ForEach(ReaderSettings.Align.allCases, id: \.self) { Text($0.name).tag($0) } }
+                Toggle("Partir palabras con guion", isOn: $settings.hyphens)
+                Picker("Columnas", selection: $settings.columns) { ForEach(ReaderSettings.Columns.allCases, id: \.self) { Text($0.name).tag($0) } }.disabled(settings.scroll)
+            } footer: { Text("Las dos columnas se usan cuando la pantalla es lo bastante ancha.") }
+            Section("Más espacio") {
+                room("Entre letras", $settings.letters, 0.5, 0.05)
+                room("Entre palabras", $settings.words, 1, 0.1)
+                room("Entre párrafos", $settings.paragraphs, 2, 0.1)
+            }
+        }
+        .navigationTitle("Texto").navigationBarTitleDisplayMode(.inline)
+    }
+    private func room(_ title: String, _ value: Binding<Double>, _ most: Double, _ step: Double) -> some View {
+        // Adding tenths leaves crumbs, and zero has a meaning of its own.
+        let clean: Binding<Double> = Binding<Double>(get: { value.wrappedValue }, set: { value.wrappedValue = ($0 * 100).rounded() / 100 })
+        let now: Double = value.wrappedValue
+        return Stepper(value: clean, in: 0...most, step: step) { LabeledContent(title, value: now == 0 ? "El del libro" : "+\(Int((now * 100).rounded())) %") }
+    }
+}
+
+private struct TurningPage: View {
+    @Binding var settings: ReaderSettings
+    let isPDF: Bool
+    private var scrolls: Bool { isPDF ? !settings.wholePages : settings.scroll }
+
+    var body: some View {
+        Form {
+            Section {
+                if !isPDF { Toggle("Desplazar en vez de pasar páginas", isOn: $settings.scroll) }
+                Picker("Efecto", selection: $settings.turn) { ForEach(PageTurn.allCases, id: \.self) { Text($0.name).tag($0) } }.disabled(scrolls)
+                Toggle("Vibración suave", isOn: $settings.haptic).disabled(scrolls)
+            }
+            Section {
+                Zones(side: settings.side, oneHand: settings.oneHand)
+                Slider(value: $settings.side, in: 0.15...0.45, step: 0.05).accessibilityLabel("Ancho de los lados")
+                    .accessibilityValue("\(Int((settings.side * 100).rounded())) %")
+                Toggle("Avanzar tocando cualquier lado", isOn: $settings.oneHand)
+            } header: { Text("Dónde tocar") } footer: { Text("Para leer con una mano: deslizar el dedo hacia el otro lado sigue volviendo atrás.") }
+            .disabled(scrolls)
+            Section {
+                Toggle("Doble toque para ver los controles", isOn: $settings.doubleTap)
+            } footer: { Text("Sin esto, tocar dos veces seguidas en un lado pasa dos páginas.") }
+        }
+        .navigationTitle("Pasar página").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private struct Zones: View {
+        let side: Double, oneHand: Bool
+        var body: some View {
+            GeometryReader { g in
+                HStack(spacing: 2) {
+                    part(oneHand ? "chevron.right" : "chevron.left", on: true).frame(width: g.size.width * side)
+                    part("slider.horizontal.3", on: false)
+                    part("chevron.right", on: true).frame(width: g.size.width * side)
+                }
+            }
+            .frame(height: 64).accessibilityHidden(true)
+        }
+        private func part(_ icon: String, on: Bool) -> some View {
+            RoundedRectangle(cornerRadius: 8).fill(on ? Color.soft : Color.soft.opacity(0.35)).overlay { Image(systemName: icon).foregroundStyle(Color.quiet) }
+        }
+    }
+}
+
+private struct WarmPage: View {
+    @Binding var settings: ReaderSettings
+    var body: some View {
+        Form {
+            Section {
+                Picker("Luz cálida", selection: $settings.warm) { ForEach(ReaderSettings.Warm.allCases, id: \.self) { Text($0.name).tag($0) } }.pickerStyle(.inline).labelsHidden()
+            } footer: { Text("Quita azul a la página para que canse menos la vista antes de dormir.") }
+            if settings.warm != .never {
+                Section("Intensidad") { Slider(value: $settings.warmth, in: 0.1...1).accessibilityLabel("Intensidad de la luz cálida") }
+            }
+            if settings.warm == .hours {
+                Section("Horas") {
+                    DatePicker("Desde", selection: hour($settings.warmFrom), displayedComponents: .hourAndMinute)
+                    DatePicker("Hasta", selection: hour($settings.warmTo), displayedComponents: .hourAndMinute)
+                }
+            }
+        }
+        .navigationTitle("Luz cálida").navigationBarTitleDisplayMode(.inline)
+    }
+    private func hour(_ minutes: Binding<Int>) -> Binding<Date> {
+        Binding<Date>(
+            get: { Calendar.current.date(bySettingHour: minutes.wrappedValue / 60, minute: minutes.wrappedValue % 60, second: 0, of: Date()) ?? Date() },
+            set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0); minutes.wrappedValue = (c.hour ?? 0) * 60 + (c.minute ?? 0) }
+        )
+    }
+}
+
+private struct HelpPage: View {
+    @Binding var settings: ReaderSettings
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Regla de lectura", isOn: $settings.ruler)
+                if settings.ruler { Slider(value: $settings.rulerHeight, in: 44...220).accessibilityLabel("Altura de la regla") }
+            } footer: { Text("Una franja clara para no perder la línea. Se mueve arrastrando su tirador, a la derecha de la página.") }
+            Section {
+                LabeledContent("Velocidad", value: speed)
+                Slider(value: $settings.scrollSpeed, in: 8...120).accessibilityLabel("Velocidad del avance automático").accessibilityValue(speed)
+            } header: { Text("Avance automático") } footer: {
+                Text(settings.scroll ? "Con los controles a la vista, toca «Avanzar solo». Para pararlo, toca la página." : "Funciona al desplazar en vez de pasar páginas, que se elige en «Pasar página».")
+            }
+        }
+        .navigationTitle("Ayudas para leer").navigationBarTitleDisplayMode(.inline)
+    }
+    private var speed: String { settings.scrollSpeed < 20 ? "Lenta" : settings.scrollSpeed < 45 ? "Normal" : settings.scrollSpeed < 80 ? "Rápida" : "Muy rápida" }
+}

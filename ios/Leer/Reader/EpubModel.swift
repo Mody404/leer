@@ -5,36 +5,62 @@ import ReadiumShared
 import ReadiumStreamer
 import UIKit
 
-enum OpenError: Error { case damaged }
+enum OpenError: Error { case damaged, protected, locked, wrongPassword }
 
 @MainActor
 final class EpubModel: ReadingModel {
-    @Published var footnote: String?
-    @Published var touched: Mark?
-    @Published var writingNote: Mark?
     @Published var picture: UIImage?
     /// An image that has just been tapped and can be enlarged.
     @Published var offered: UIImage?
     @Published var voice: Voice?
+    let scroller = SelfScroller()
 
     fileprivate let publication: Publication
     private let navigator: EPUBNavigatorViewController
     fileprivate let host: EpubHost
-    private var taps = Taps()
-    private var beforeTurn: Locator?
-    private var chapterSizes: [String: Int] = [:]
-    private var total = 0
-    private var chapterHref = ""
+    private var turner: PageTurner?
 
-    static func open(_ file: URL, book: Book, app: AppModel, opening: Opening) async throws -> EpubModel {
+    private var taps = TapRun()
+    /// Pages still to turn: to the right if positive. Taps that come while one is being turned wait here.
+    private var pending = 0
+    private var turning = false
+    /// The last tap that turned pages, and when there was no page left to turn to.
+    private var lastTurn: (pages: Int, at: TimeInterval)?
+    private var stuck: TimeInterval = 0
+    /// Where the voice went on to with the screen locked.
+    private var heardAt: Locator?
+    /// Which of the last trips is the one that counts.
+    private var trip = 0
+    private var applied: EPUBPreferences?
+    private var drawing: Task<Void, Never>?
+
+    /// The files of the book, in order, and what part of it each one is.
+    private struct Part { let href: String; let start: Double; let end: Double; let positions: Int }
+    private var parts: [Part] = []
+    private var total = 0
+    private var chapterLinks: [(start: Double, link: Link)] = []
+
+    private var pace = PaceMeter()
+    private var secondsPerPosition: Double?
+
+    /// Where the reader was before turning the device, and until when what the page says is only it settling down.
+    private var steady: Locator?
+    private var settlingUntil: Date?
+    /// Where the book opened.
+    private var firstSeen: Locator?
+
+    static func open(_ file: URL, book: Book, app: AppModel, opening: Opening, at place: String?) async throws -> EpubModel {
         let http = DefaultHTTPClient()
         let retriever = AssetRetriever(httpClient: http)
         guard let url = FileURL(url: file), case .success(let asset) = await retriever.retrieve(url: url),
               case .success(let publication) = await PublicationOpener(parser: DefaultPublicationParser(httpClient: http, assetRetriever: retriever, pdfFactory: DefaultPDFDocumentFactory())).open(asset: asset, allowUserInteraction: false),
               !publication.readingOrder.isEmpty
         else { throw OpenError.damaged }
-        let start: Locator?
-        if let p = opening.position { start = await Self.locator(p.location, text: nil, progress: p.progress, in: publication) } else { start = nil }
+        if publication.isRestricted { throw OpenError.protected }
+        var start: Locator?
+        if let place { start = await Self.locator(place, text: nil, progress: nil, in: publication) }
+        // One marked as finished by hand has no place: it opens at the beginning.
+        if start == nil, let p = opening.position, !(p.finished && p.location.isEmpty) { start = await Self.locator(p.location, text: nil, progress: p.progress, in: publication) }
         return try EpubModel(publication: publication, start: start, book: book, app: app, opening: opening)
     }
 
@@ -57,8 +83,9 @@ final class EpubModel: ReadingModel {
         self.publication = publication
         let settings = ReaderSettings.load()
         let dark = UITraitCollection.current.userInterfaceStyle == .dark
+        let first = Self.preferences(settings, paper: settings.paper(deviceIsDark: dark, night: settings.isNight), wide: false)
         navigator = try EPUBNavigatorViewController(publication: publication, initialLocation: start, config: .init(
-            preferences: Self.preferences(settings, paper: settings.theme.paper(deviceIsDark: dark)),
+            preferences: first,
             editingActions: [
                 EditingAction(title: "Subrayar", action: #selector(EpubHost.highlightSelection)),
                 EditingAction(title: "Nota", action: #selector(EpubHost.annotateSelection)),
@@ -71,85 +98,258 @@ final class EpubModel: ReadingModel {
         ))
         host = EpubHost(navigator: navigator)
         super.init(book: book, app: app, opening: opening)
-        deviceIsDark = dark
+        applied = first
         host.model = self
         navigator.delegate = self
-        navigator.addObserver(.activate { [weak self] event in await self?.tapped(event); return true })
-        navigator.addObserver(.key { [weak self] event in
-            guard let self else { return false }
-            switch event.key {
-            case .arrowRight, .space, .pageDown: await self.navigator.goRight(options: .none); return true
-            case .arrowLeft, .pageUp: await self.navigator.goLeft(options: .none); return true
-            default: return false
-            }
-        })
+        navigator.addObserver(TapObserver(onTap: { [weak self] event in self?.tapped(event) }, onDrag: { [weak self] in self?.travel = .turned }))
+        navigator.addObserver(.key { [weak self] event in self?.pressed(event.key) ?? false })
         navigator.observeDecorationInteractions(inGroup: "subrayados") { [weak self] e in self?.touch(e.decoration.id) }
         navigator.observeDecorationInteractions(inGroup: "notas") { [weak self] e in self?.touch(e.decoration.id) }
-        Task { await readContents() }
+        host.onEdgeSwipe = { [weak self] left in self?.swiped(left: left) }
+        scroller.onBottom = { [weak self] in await self?.scrollOn() ?? false }
+        scroller.onWhile = { [weak self] part in self?.scrolledTo(part) }
+        deviceIsDark = dark
+        Task { [weak self] in
+            self?.secondsPerPosition = await app.store?.secondsPerPosition()
+            await self?.readContents()
+        }
+    }
+
+    /// The page exists. Asking for it any sooner would lay the book out for a screen it is not on yet, and lose the place.
+    fileprivate func ready() {
+        turner = PageTurner(page: navigator.view, stage: host.view)
+        scroller.page = navigator.view
+        applySettings()
+        drawMarks()
     }
 
     private static let drawn: Decoration.Style.Id = "leer"
+    private var isFixed: Bool { publication.metadata.layout == .fixed }
+    private var rightToLeft: Bool { navigator.presentation.readingProgression == .rtl }
+    /// What the page really does: reading with VoiceOver always scrolls.
+    var scrolls: Bool { navigator.presentation.scroll && !isFixed }
 
-    private func touch(_ id: String) { bars = false; touched = marks.first { $0.id == id } }
+    private func touch(_ id: String) {
+        guard let m = marks.first(where: { $0.id == id }) else { return }
+        // At a side of the page the same tap has just turned it.
+        if let t = lastTurn, ProcessInfo.processInfo.systemUptime - t.at < 0.4 { undo(t.pages) }
+        lastTurn = nil
+        bars = false; fresh = nil
+        panel = .mark(m)
+    }
+
+    // MARK: Contents
 
     private func readContents() async {
-        if let sizes = try? await publication.positionsByReadingOrder().get() {
-            for (link, positions) in zip(publication.readingOrder, sizes) { chapterSizes[link.url().removingFragment().string] = positions.count }
-            total = sizes.reduce(0) { $0 + $1.count }
-            if let l = navigator.currentLocation { describe(l) }
+        if let lists = try? await publication.positionsByReadingOrder().get() {
+            var starts: [Double] = [], from = 0.0
+            for l in lists { from = l.first?.locations.totalProgression ?? from; starts.append(from) }
+            var out: [Part] = []
+            for (i, link) in publication.readingOrder.enumerated() where i < lists.count {
+                out.append(Part(href: link.url().removingFragment().string, start: starts[i], end: i + 1 < starts.count ? starts[i + 1] : 1, positions: lists[i].count))
+            }
+            parts = out
+            total = lists.reduce(0) { $0 + $1.count }
         }
         let links = (try? await publication.tableOfContents().get()) ?? []
-        var entries: [TocEntry] = []
-        func add(_ list: [Link], _ depth: Int) {
-            for link in list {
-                let href = link.url().removingFragment().string
-                entries.append(TocEntry(id: entries.count, title: link.title ?? "Sin título", depth: depth, go: { [weak self] in self?.jump(to: link) }, isCurrent: { [weak self] in self?.chapterHref == href }))
-                add(link.children, depth + 1)
-            }
-        }
+        var flat: [(link: Link, depth: Int)] = []
+        func add(_ list: [Link], _ depth: Int) { for link in list { flat.append((link, depth)); add(link.children, depth + 1) } }
         add(links, 0)
+
+        let starts = await beginnings(flat.map(\.link))
+        var entries: [TocEntry] = [], named: [(title: String, start: Double)] = [], places: [(start: Double, link: Link)] = []
+        for (i, item) in flat.enumerated() {
+            let link = item.link, title = link.title ?? "Sin título"
+            entries.append(TocEntry(id: i, title: title, depth: item.depth, start: starts[i], go: { [weak self] in self?.jump(to: link) }))
+            if let s = starts[i] { named.append((title, s)); places.append((s, link)) }
+        }
+        chapterLinks = places
+        chapters = ChapterList(named)
         toc = entries
+        if let l = navigator.currentLocation { describe(l) }
     }
+
+    /// Where each entry of the contents begins. When several point into the same file, it has to be opened to tell them apart.
+    private func beginnings(_ links: [Link]) async -> [Double?] {
+        var uses: [String: [(index: Int, anchor: String)]] = [:], out: [Double?] = []
+        for (i, link) in links.enumerated() {
+            let url = link.url(), href = url.removingFragment().string
+            out.append(parts.first { $0.href == href }?.start)
+            if let a = url.fragment { uses[href, default: []].append((i, a)) }
+        }
+        for (href, list) in uses {
+            let shared = links.filter { $0.url().removingFragment().string == href }.count > 1
+            guard shared, let part = parts.first(where: { $0.href == href }), let link = publication.readingOrder.first(where: { $0.url().removingFragment().string == href }),
+                  let html = try? await publication.get(link)?.read().asString().get() else { continue }
+            let anchors = list.map(\.anchor)
+            let offsets: [Double?] = await Task.detached(priority: .utility) { anchors.map { ChapterList.offset(of: $0, in: html) } }.value
+            for (n, item) in list.enumerated() { if let o = offsets[n] { out[item.index] = part.start + min(o, 0.9999) * (part.end - part.start) } }
+        }
+        return out
+    }
+
+    // MARK: Going places
 
     private func jump(to link: Link) {
-        if let here = navigator.currentLocation { leaving { [weak self] in self?.show(here) } }
+        leave()
         bars = false
-        Task { _ = await navigator.go(to: link, options: .none) }
+        Task { if let l = await publication.locate(link) { await visit(l) } }
     }
-    private func show(_ l: Locator) { Task { _ = await navigator.go(to: l, options: .none) } }
-
-    // MARK: Taps
-
-    private func tapped(_ event: PointerEvent) async {
-        offered = nil
-        let action = taps.tap(at: ProcessInfo.processInfo.systemUptime, x: event.location.x, y: event.location.y, width: navigator.view.bounds.width, barsShown: bars, turnsPages: !settings.scroll, oneHand: settings.oneHand)
-        switch action {
-        case .showBars:
-            bars = true
-            if let image = event.targetElement?.content as? ImageContentElement, let data = try? await publication.get(image.embeddedLink)?.read().get() { offered = UIImage(data: data) }
-        case .hideBars: bars = false
-        case .turnLeft, .turnRight:
-            beforeTurn = navigator.currentLocation
-            let options = NavigatorGoOptions(animated: settings.animated && !UIAccessibility.isReduceMotionEnabled)
-            if action == .turnLeft { await navigator.goLeft(options: options) } else { await navigator.goRight(options: options) }
-            if voice?.playing == true { voice?.start() }
-        case .undoAndShowBars:
-            bars = true
-            guard let l = beforeTurn else { return }
-            // The page may still be sliding, and until it settles the navigator turns requests away.
-            for _ in 0..<20 { if await navigator.go(to: l, options: .none) { break }; try? await Task.sleep(for: .milliseconds(50)) }
+    /// While a page is being loaded or turned the navigator turns requests away, so this asks until it listens. A later trip cancels it.
+    @discardableResult
+    private func visit(_ l: Locator) async -> Bool {
+        guard publication.linkWithHREF(l.href) != nil else { return false }
+        trip += 1
+        let mine = trip
+        pending = 0; steady = nil; settlingUntil = nil; heardAt = nil
+        travel = .jumped
+        pace.pause()
+        turner?.settle()
+        for _ in 0..<60 {
+            if await navigator.go(to: l, options: .none) {
+                // Or the voice would bring the page back to where it was.
+                if voice?.playing == true { voice?.start() }
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+            if mine != trip { return true }
         }
+        return false
+    }
+
+    // MARK: Turning pages
+
+    private func tapped(_ event: PointerEvent) {
+        offered = nil; fresh = nil
+        let rules = TapRun.Rules(side: settings.side, turnsPages: !scrolls, oneHand: settings.oneHand, rightToLeft: rightToLeft, doubleTap: settings.doubleTap)
+        let o = taps.tap(at: ProcessInfo.processInfo.systemUptime, x: event.location.x, y: event.location.y, width: navigator.view.bounds.width, barsShown: bars, rules: rules)
+        if let b = o.bars {
+            if b { scroller.stop() }
+            bars = b
+        }
+        lastTurn = nil
+        if o.turn != 0, o.bars == true { undo(-o.turn) } else if o.turn != 0 {
+            lastTurn = (o.turn, ProcessInfo.processInfo.systemUptime)
+            turn(o.turn)
+        } else if o.bars == true, let image = event.targetElement?.content as? ImageContentElement { offer(image.embeddedLink) }
+    }
+    /// Takes back pages just turned, if they were turned at all: at the very first there was nowhere to go.
+    private func undo(_ pages: Int) {
+        if !turning, ProcessInfo.processInfo.systemUptime - stuck < 0.6 { return }
+        turn(-pages)
+    }
+    private func offer(_ link: Link) {
+        Task { if let data = try? await publication.get(link)?.read().get(), bars { offered = UIImage(data: data) } }
+    }
+    private func pressed(_ key: Key) -> Bool {
+        let onward = rightToLeft ? -1 : 1
+        travel = .turned
+        switch key {
+        case .arrowRight: turn(1)
+        case .arrowLeft: turn(-1)
+        // When scrolling, these move a screen at a time by themselves.
+        case .space where !scrolls, .pageDown where !scrolls: turn(onward)
+        case .pageUp where !scrolls: turn(-onward)
+        default: return false
+        }
+        return true
+    }
+
+    func turn(_ n: Int) {
+        if settings.haptic, !scrolls { host.tick() }
+        pending += n
+        trip += 1 // a jump still on its way would undo this
+        steady = nil; settlingUntil = nil; heardAt = nil
+        travel = .turned
+        guard !turning else { return }
+        turning = true
+        Task {
+            while pending != 0 {
+                let right = pending > 0
+                pending += right ? -1 : 1
+                if await !turnOnce(toRight: right) { pending = 0 }
+            }
+            turning = false
+            if voice?.playing == true { voice?.start() }
+        }
+    }
+    private func turnOnce(toRight right: Bool) async -> Bool {
+        // A chapter still loading looks as if it had a single page, and would be skipped.
+        await loaded()
+        let onward = right != rightToLeft
+        // When several are waiting, only the last one is worth showing.
+        let style: PageTurn = pending == 0 && !scrolls ? PageTurner.style(settings.turn) : .none
+        turner?.hold(style)
+        var moved = false
+        for _ in 0..<14 {
+            moved = right ? await navigator.goRight(options: .none) : await navigator.goLeft(options: .none)
+            if moved || isAtEdge(onward) { break }
+            try? await Task.sleep(for: .milliseconds(40))
+        }
+        guard moved else {
+            stuck = ProcessInfo.processInfo.systemUptime
+            turner?.settle()
+            if onward, isAtEdge(true) { scroller.stop(); finish() }
+            return false
+        }
+        turner?.release(toRight: right, style)
+        return true
+    }
+    /// Waits for the page on screen to have its text, though never for long.
+    private func loaded() async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            let once = Once(c)
+            Task { _ = await navigator.evaluateJavaScript("0"); once.go() }
+            Task { try? await Task.sleep(for: .milliseconds(1500)); once.go() }
+        }
+    }
+    @MainActor private final class Once {
+        private var c: CheckedContinuation<Void, Never>?
+        init(_ c: CheckedContinuation<Void, Never>) { self.c = c }
+        func go() { c?.resume(); c = nil }
+    }
+    /// The very first page, or the very last.
+    private func isAtEdge(_ last: Bool) -> Bool {
+        guard let v = navigator.viewport, let r = last ? v.resources.last : v.resources.first,
+              let edge = last ? publication.readingOrder.last : publication.readingOrder.first,
+              r.href.removingFragment().string == edge.url().removingFragment().string else { return false }
+        return last ? r.progression.upperBound > 0.995 : r.progression.lowerBound < 0.001
+    }
+    /// The pages follow the finger by themselves; this is only for swiping on past the last one.
+    private func swiped(left: Bool) {
+        if left != rightToLeft, !turning, isAtEdge(true) { finish() }
+    }
+
+    // MARK: Text that moves by itself
+
+    func startScrolling() {
+        bars = false
+        travel = .turned
+        scroller.speed = settings.scrollSpeed
+        scroller.start()
+    }
+    private func scrollOn() async -> Bool { await turnOnce(toRight: !rightToLeft) }
+    /// The navigator only says where it is once everything stops.
+    private func scrolledTo(_ within: Double) {
+        guard var l = navigator.currentLocation, let p = parts.first(where: { $0.href == l.href.removingFragment().string }) else { return }
+        let whole = p.start + within * (p.end - p.start)
+        l.locations.progression = within
+        l.locations.totalProgression = whole
+        l.locations.position = nil
+        arrived(l, end: false)
     }
 
     // MARK: ReadingModel
 
     override var view: UIViewController { host }
-    override var pageIsWhole: Bool { !settings.scroll }
+    override var pageIsWhole: Bool { !scrolls }
     /// The same with the status bar on or off: if they changed, so would every page. The line at the foot needs its own room.
     override func margins(safe: (top: CGFloat, bottom: CGFloat)) -> (top: CGFloat, bottom: CGFloat) {
+        if isFixed { return (safe.top, safe.bottom + 20) }
         let pad = UIDevice.current.userInterfaceIdiom == .pad
         return (max(safe.top, pad ? 48 : 28), max(safe.bottom, pad ? 20 : 0) + 34)
     }
+    override var step: Double { total > 0 ? 1.5 / Double(total) : 0.002 }
     override var canListen: Bool { PublicationSpeechSynthesizer.canSpeak(publication: publication) }
 
     /// Short enough for the server, and without the text around it: that is only of use for a highlight.
@@ -163,47 +363,127 @@ final class EpubModel: ReadingModel {
         return (json, l.title ?? chapter)
     }
     override func go(to location: String, text: String?) {
-        Task { if let l = await Self.locator(location, text: text, progress: nil, in: publication) { _ = await navigator.go(to: l, options: .none) } else { say("No se encuentra ese sitio en el libro") } }
+        Task {
+            guard let l = await Self.locator(location, text: text, progress: nil, in: publication), await visit(l) else { say("No se encuentra ese sitio en el libro"); return }
+        }
     }
     override func go(toProgress p: Double) {
-        if let here = navigator.currentLocation { leaving { [weak self] in self?.show(here) } }
-        Task { if let l = await publication.locate(progression: min(p, 0.9999)) { _ = await navigator.go(to: l, options: .none) } }
+        Task { if let l = await publication.locate(progression: min(max(p, 0), 0.9999)) { await visit(l) } }
+    }
+    override func go(toChapter c: ChapterList.Item) {
+        Task { if let l = await beginning(of: c) { await visit(l) } }
+    }
+    private func beginning(of c: ChapterList.Item) async -> Locator? {
+        if let link = chapterLinks.last(where: { $0.start == c.start })?.link, let l = await publication.locate(link) { return l }
+        return await publication.locate(progression: min(c.start, 0.9999))
+    }
+    override func pageLabel(at p: Double) -> String {
+        guard total > 0 else { return "" }
+        return "Página \(min(total, Int(p * Double(total)) + 1)) de \(total)"
     }
 
-    static func preferences(_ s: ReaderSettings, paper: ReaderTheme.Paper) -> EPUBPreferences {
-        EPUBPreferences(
+    static func preferences(_ s: ReaderSettings, paper: ReaderTheme.Paper, wide: Bool) -> EPUBPreferences {
+        let spaced = s.letters > 0 || s.words > 0 || s.paragraphs > 0
+        let columns: ColumnCount = s.columns == .auto ? .auto : s.columns == .two && wide ? .two : .one
+        return EPUBPreferences(
             backgroundColor: ReadiumNavigator.Color(rawValue: paper.background),
+            columnCount: columns,
             fontFamily: s.font.isEmpty ? nil : FontFamily(rawValue: s.font),
             fontSize: s.size,
             fontWeight: s.bold ? 1.6 : nil,
             hyphens: s.hyphens ? nil : false,
+            letterSpacing: s.letters > 0 ? s.letters : nil,
             lineHeight: s.spacing,
             pageMargins: s.margins,
+            paragraphSpacing: s.paragraphs > 0 ? s.paragraphs : nil,
             // The engine only takes spacing and alignment from us when it may set the book's own style aside.
-            publisherStyles: s.spacing == nil && s.align == .book && s.hyphens,
+            publisherStyles: s.spacing == nil && s.align == .book && s.hyphens && !spaced,
             scroll: s.scroll,
             textAlign: s.align == .justified ? .justify : s.align == .left ? .left : nil,
             textColor: ReadiumNavigator.Color(rawValue: paper.text),
-            theme: paper.isDark ? .dark : .light
+            theme: paper.isDark ? .dark : .light,
+            wordSpacing: s.words > 0 ? s.words : nil
         )
     }
     override func applySettings() {
-        navigator.submitPreferences(Self.preferences(settings, paper: paper))
+        guard host.isViewLoaded else { return }
         host.view.backgroundColor = UIColor(rgb: paper.background)
         voice?.rate = settings.voiceRate
+        scroller.speed = settings.scrollSpeed
+        if !settings.scroll { scroller.stop() }
         if let l = navigator.currentLocation { describe(l) }
+        let new = Self.preferences(settings, paper: paper, wide: host.view.bounds.width >= 640)
+        guard let old = applied, new != old else { return }
+        applied = new
+        // Changing only the colours moves nothing; changing how it scrolls loads the page again, at its place.
+        if old.scroll != new.scroll || Self.shape(old) == Self.shape(new) || isFixed || navigator.currentLocation == nil {
+            navigator.submitPreferences(new)
+            return
+        }
+        // Otherwise the text flows again and what was being read would end up on some other page.
+        Task {
+            _ = await navigator.evaluateJavaScript(Self.holdPlace)
+            navigator.submitPreferences(applied ?? new)
+            try? await Task.sleep(for: .milliseconds(160))
+            _ = await navigator.evaluateJavaScript(scrolls ? Self.findPlaceScrolling : Self.findPlace)
+        }
+    }
+    private static func shape(_ p: EPUBPreferences) -> EPUBPreferences {
+        var q = p
+        q.backgroundColor = nil; q.textColor = nil; q.theme = nil
+        return q
+    }
+    /// Remembers the first letter in sight. Several changes in a row keep the same one, or each would slip a little.
+    private static let holdPlace = """
+    (function(){var x=window.scrollX,y=window.scrollY,a=window.leerSitio;if(a&&Math.abs(a.x-x)<2&&Math.abs(a.y-y)<2)return 0;
+    var w=window.innerWidth,h=window.innerHeight,r=null;
+    for(var j=1;j<12&&!r;j++){for(var i=1;i<9&&!r;i++){var c=document.caretRangeFromPoint(w*i/10,h*j/14);
+    if(c&&c.startContainer.nodeType===3&&c.startContainer.length>0){var o=Math.min(c.startOffset,c.startContainer.length-1);c.setStart(c.startContainer,o);c.setEnd(c.startContainer,o+1);r=c}}}
+    window.leerSitio=r?{r:r,x:x,y:y,t:r.getBoundingClientRect().top}:null;return 0})()
+    """
+    private static let findPlace = """
+    (function(){var a=window.leerSitio;if(!a)return 0;var b=a.r.getBoundingClientRect(),w=window.innerWidth;if(!b.width&&!b.height)return 0;
+    document.scrollingElement.scrollTo({left:Math.floor((b.left+b.width/2+window.scrollX)/w)*w,behavior:'instant'});a.x=window.scrollX;a.y=window.scrollY;return 0})()
+    """
+    private static let findPlaceScrolling = """
+    (function(){var a=window.leerSitio;if(!a)return 0;var b=a.r.getBoundingClientRect();if(!b.width&&!b.height)return 0;
+    document.scrollingElement.scrollTo({top:window.scrollY+b.top-a.t,behavior:'instant'});a.x=window.scrollX;a.y=window.scrollY;return 0})()
+    """
+
+    /// The device is being turned, or the window changes size. The place is found again once it is done, always from the same
+    /// spot: turning it back and forth must not make the book slip back.
+    fileprivate func resizing() {
+        guard let here = steady ?? navigator.currentLocation else { return }
+        turner?.settle()
+        steady = here
+        settlingUntil = Date().addingTimeInterval(1.6)
+        trip += 1
+        let mine = trip
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            guard mine == trip else { return }
+            applySettings()
+            for _ in 0..<20 where mine == trip {
+                if await navigator.go(to: here, options: .none) { break }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
     }
 
     override func drawMarks() {
         let list = highlights
-        Task {
+        // Only the latest list counts, however long an older one takes.
+        drawing?.cancel()
+        drawing = Task {
             var tints: [Decoration] = [], lines: [Decoration] = []
             for m in list {
                 guard let l = await Self.locator(m.location, text: m.text, progress: nil, in: publication) else { continue }
+                if Task.isCancelled { return }
                 let tint = UIColor(rgb: (m.color ?? .amarillo).rgb)
                 tints.append(Decoration(id: m.id, locator: l, style: .init(id: Self.drawn, config: m.style.css((m.color ?? .amarillo).rgb))))
                 if !(m.note ?? "").isEmpty { lines.append(Decoration(id: m.id, locator: l, style: .underline(tint: tint))) }
             }
+            if Task.isCancelled { return }
             navigator.apply(decorations: tints, in: "subrayados")
             navigator.apply(decorations: lines, in: "notas")
         }
@@ -218,7 +498,7 @@ final class EpubModel: ReadingModel {
                 while !Task.isCancelled, let page = try? await iterator.next().get() {
                     for l in page.locators {
                         out.yield(Hit(id: n, before: String((l.text.before ?? "").suffix(50)), match: l.text.highlight ?? query, after: String((l.text.after ?? "").prefix(70)), place: l.title ?? "",
-                                      go: { [weak self] in if let here = self?.navigator.currentLocation { self?.leaving { self?.show(here) } }; self?.bars = false; self?.show(l) }))
+                                      go: { [weak self] in self?.leave(); self?.bars = false; Task { await self?.visit(l) } }))
                         n += 1
                     }
                 }
@@ -227,80 +507,214 @@ final class EpubModel: ReadingModel {
         }
     }
 
-    override func close() { voice?.stop(); super.close() }
+    override func close() {
+        voice?.stop()
+        scroller.stop()
+        drawing?.cancel()
+        if let p = pace.flush() { learn(p) }
+        super.close()
+    }
+    override func finish() {
+        voice?.stop()
+        super.finish()
+    }
 
     // MARK: Selected text
 
-    @discardableResult
-    func highlightSelection(_ color: HighlightColor = .init(rawValue: UserDefaults.standard.string(forKey: "color") ?? "") ?? .amarillo) -> Mark? {
+    /// Underlines what is selected. Its colours stay at hand for a moment, on the side of the page where they cover nothing.
+    func highlightSelection() {
+        let low = (navigator.currentSelection?.frame?.midY ?? 0) > navigator.view.bounds.height * 0.55
+        guard let m = makeMark() else { return }
+        freshOnTop = low
+        offerColours(m)
+    }
+    private func makeMark() -> Mark? {
         guard let s = navigator.currentSelection, let json = Self.write(s.locator, keepText: true) else { return nil }
         navigator.clearSelection()
-        if let same = highlights.first(where: { var plain = $0; plain.style = .relleno; var new = Mark(bookId: "", location: json, label: ""); new.style = .relleno; return plain.location == new.location }) { return same }
+        let color = HighlightColor(rawValue: UserDefaults.standard.string(forKey: "color") ?? "") ?? .amarillo
         var m = Mark(bookId: book.id, location: json, label: s.locator.title ?? chapter, color: color, text: s.locator.text.highlight ?? "", note: "")
+        m.style = .relleno
+        for h in highlights {
+            var plain = h
+            plain.style = .relleno
+            if plain.location == m.location { return h }
+        }
         m.style = HighlightStyle(rawValue: UserDefaults.standard.string(forKey: "estilo") ?? "") ?? .relleno
         put(m)
         return m
     }
-    func annotateSelection() { writingNote = highlightSelection() }
+    func annotateSelection() { if let m = makeMark() { panel = .note(m) } }
     func listenSelection() {
         guard let l = navigator.currentSelection?.locator else { return }
         navigator.clearSelection()
         listen(from: l)
     }
 
+    // MARK: Listening
+
     func listen(from l: Locator? = nil) {
         bars = false
-        if voice == nil { voice = Voice(publication: publication, navigator: navigator, book: book, rate: settings.voiceRate) { [weak self] problem in self?.voice = nil; if let problem { self?.say(problem) } } }
+        travel = .turned
+        scroller.stop()
+        pace.pause()
+        if voice == nil {
+            let v = Voice(publication: publication, navigator: navigator, book: book, rate: settings.voiceRate) { [weak self] problem in
+                self?.voice = nil
+                if let problem { self?.say(problem) }
+            }
+            v?.onHeard = { [weak self] l in self?.heard(l) }
+            v?.onChapter = { [weak self] ahead in self?.listen(toChapterAhead: ahead) }
+            voice = v
+            let id = book.id, downloads = app.downloads
+            Task { [weak v] in v?.cover = await downloads.cover(id, width: 480) }
+        }
         voice?.start(from: l)
+    }
+    /// With the screen locked the page does not move, but the place must not be lost.
+    private func heard(_ l: Locator) {
+        voice?.chapterTitle = chapterTitle(at: l.locations.totalProgression ?? progress)
+        travel = .turned
+        guard UIApplication.shared.applicationState != .active, let whole = l.locations.totalProgression, let json = Self.write(l) else { return }
+        heardAt = l
+        moved(to: json, progress: whole)
+    }
+    /// The voice may have gone on, and even finished, while the page stood still.
+    override func cameBack() {
+        guard let l = heardAt else { return }
+        Task {
+            await visit(l)
+            travel = .turned
+        }
+    }
+    func listen(toChapterAhead ahead: Bool) {
+        let p = voice?.place ?? progress
+        guard let c = ahead ? chapters.next(after: p) : chapters.previous(before: p, slack: step) else { return }
+        Task {
+            // An anchor means nothing to the voice; how far into the file it is, does.
+            var l: Locator?
+            if parts.contains(where: { $0.start == c.start }) {
+                l = await beginning(of: c)
+                l?.locations.fragments = []
+                l?.locations.progression = 0
+            } else {
+                l = await publication.locate(progression: min(c.start, 0.9999))
+            }
+            if let l { voice?.start(from: l) }
+        }
     }
 
     // MARK: Where the reader is
 
+    private func arrived(_ l: Locator, end: Bool) {
+        describe(l)
+        let whole = l.locations.totalProgression ?? progress
+        if voice?.playing == true { pace.pause() } else if total > 0, let p = pace.reach(whole * Double(total)) { learn(p) }
+        if let json = Self.write(l) { moved(to: json, progress: whole, end: end) }
+    }
+    private func learn(_ p: (positions: Double, seconds: Double)) {
+        Task { [weak self, app] in
+            await app.store?.learnPace(positions: p.positions, seconds: p.seconds)
+            let new = await app.store?.secondsPerPosition()
+            self?.secondsPerPosition = new
+        }
+    }
+
     private func describe(_ l: Locator) {
-        chapter = l.title ?? ""
-        let href = l.href.removingFragment().string
-        chapterHref = href
-        // One position is about 1024 characters, most of a minute's reading.
-        let left = Double(chapterSizes[href] ?? 0) * (1 - (l.locations.progression ?? 0)) * 0.85
-        let minutes = Int(left.rounded(.up))
-        guard settings.foot != .none else { foot = ""; return }
-        if settings.foot == .percent { foot = LeerCore.Format.percent(l.locations.totalProgression ?? progress); return }
-        var parts: [String] = []
-        if settings.foot == .pages, let p = l.locations.position, total > 0 { parts.append("\(p) de \(total)") }
-        if settings.foot == .time, minutes > 0, chapterSizes[href] != nil { parts.append(minutes == 1 ? "1 min para acabar el capítulo" : "\(minutes) min para acabar el capítulo") }
-        foot = parts.joined(separator: "   ")
+        let p = l.locations.totalProgression ?? progress
+        let here = chapters.index(at: p)
+        chapter = here.map { chapters.items[$0].title } ?? l.title ?? ""
+        let file = parts.first { $0.href == l.href.removingFragment().string }
+        let end = here.map { chapters.end(of: $0) } ?? file?.end ?? p
+        let size = Double(total)
+        let inChapter = PaceMeter.minutes(positions: (end - p) * size, secondsPerPosition: secondsPerPosition)
+        let inBook = PaceMeter.minutes(positions: (1 - p) * size, secondsPerPosition: secondsPerPosition)
+        let bookTime = LeerCore.Format.duration(Double(inBook * 60))
+        let chapterTime = LeerCore.Format.duration(Double(inChapter * 60))
+        if total == 0 || inBook == 0 { remaining = "" } else if inChapter > 0, inChapter < inBook { remaining = "\(chapterTime) de capítulo, \(bookTime) de libro" } else { remaining = "\(bookTime) para acabar el libro" }
+        switch settings.foot {
+        case .none: foot = ""
+        case .percent: foot = LeerCore.Format.percent(p)
+        case .pages: if let n = l.locations.position, total > 0 { foot = "\(n) de \(total)" } else { foot = pageLabel(at: p) }
+        case .time: foot = inChapter > 0 ? "\(chapterTime) para acabar el capítulo" : ""
+        case .book: foot = inBook > 0 && total > 0 ? "\(bookTime) para acabar el libro" : ""
+        }
     }
 }
 
 extension EpubModel: EPUBNavigatorDelegate {
     func navigatorContentInset(_ navigator: VisualNavigator) -> UIEdgeInsets? {
-        // Books with a fixed page draw it whole inside the screen by themselves.
-        guard publication.metadata.layout != .fixed else { return nil }
         let safe = host.view.window?.safeAreaInsets ?? .zero, m = margins(safe: (safe.top, safe.bottom))
         return UIEdgeInsets(top: m.top, left: 0, bottom: m.bottom, right: 0)
     }
     func navigator(_ navigator: Navigator, locationDidChange l: Locator) {
-        describe(l)
-        if let json = Self.write(l) { moved(to: json, progress: l.locations.totalProgression ?? progress) }
+        if let until = settlingUntil, Date() < until { describe(l); return }
+        steady = nil; settlingUntil = nil
+        // With VoiceOver the pages move without any touch being heard of.
+        if travel == .none, UIAccessibility.isVoiceOverRunning, let f = firstSeen, f.href != l.href || f.locations.progression != l.locations.progression { travel = .turned }
+        if firstSeen == nil { firstSeen = l }
+        arrived(l, end: isAtEdge(true))
     }
     func navigator(_ navigator: Navigator, presentError error: NavigatorError) {}
     func navigator(_ navigator: Navigator, didFailToLoadResourceAt href: RelativeURL, withError error: ReadError) { say("No se puede abrir una parte de este libro") }
     func navigator(_ navigator: Navigator, shouldNavigateToNoteAt link: Link, content: String, referrer: String?) -> Bool {
         let text = Note.text(content)
         if text.isEmpty { return true }
-        footnote = text
+        panel = .footnote(text)
         return false
     }
     func navigator(_ navigator: VisualNavigator, shouldNavigateToLink link: Link) -> Bool {
-        if let here = self.navigator.currentLocation { leaving { [weak self] in self?.show(here) } }
+        leave()
+        pace.pause()
         return true
     }
 }
 
+/// A finger that comes down and goes up without wandering. The toolkit's own gives up when the finger moves a single point,
+/// and with it many quick taps are lost.
+@MainActor
+private final class TapObserver: InputObserving {
+    private struct Touch { var at: CGPoint; var time: TimeInterval; var wandered = false }
+    private let onTap: @MainActor (PointerEvent) -> Void
+    private let onDrag: @MainActor () -> Void
+    private var down: [AnyHashable: Touch] = [:]
+    private var several = false
+    init(onTap: @escaping @MainActor (PointerEvent) -> Void, onDrag: @escaping @MainActor () -> Void) { self.onTap = onTap; self.onDrag = onDrag }
+
+    func didReceive(_ event: PointerEvent) async -> Bool {
+        let id = event.pointer.id, now = ProcessInfo.processInfo.systemUptime
+        switch event.phase {
+        case .down:
+            // One whose end was never heard of must not spoil the rest.
+            down = down.filter { now - $0.value.time < 3 }
+            if down.isEmpty { several = false }
+            if case .mouse(let m) = event.pointer, m.buttons.contains(.secondary) { return false }
+            down[id] = Touch(at: event.location, time: now)
+            if down.count > 1 { several = true }
+        case .move:
+            if let t = down[id], hypot(t.at.x - event.location.x, t.at.y - event.location.y) > 12 {
+                down[id]?.wandered = true
+                onDrag()
+            }
+        case .cancel:
+            // The page took the finger for itself, to follow it.
+            if down.removeValue(forKey: id) != nil { onDrag() }
+        case .up:
+            guard let t = down.removeValue(forKey: id), !several, !t.wandered, now - t.time < 0.5,
+                  hypot(t.at.x - event.location.x, t.at.y - event.location.y) <= 12 else { return false }
+            onTap(event)
+            return true
+        }
+        return false
+    }
+    func didReceive(_ event: KeyEvent) async -> Bool { false }
+}
+
 /// Holds the page, and takes what is chosen from the menu over selected text.
-final class EpubHost: UIViewController {
+final class EpubHost: UIViewController, UIGestureRecognizerDelegate {
     weak var model: EpubModel?
+    var onEdgeSwipe: ((Bool) -> Void)?
     private let navigator: EPUBNavigatorViewController
+    private let haptics = UIImpactFeedbackGenerator(style: .soft)
     init(navigator: EPUBNavigatorViewController) { self.navigator = navigator; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError() }
     override func viewDidLoad() {
@@ -310,9 +724,28 @@ final class EpubHost: UIViewController {
         navigator.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(navigator.view)
         navigator.didMove(toParent: self)
-        model?.applySettings()
-        model?.drawMarks()
+        for way in [UISwipeGestureRecognizer.Direction.left, .right] {
+            let g = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
+            g.direction = way
+            g.delegate = self
+            g.cancelsTouchesInView = false
+            view.addGestureRecognizer(g)
+        }
+        model?.ready()
     }
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        if size != view.bounds.size { model?.resizing() }
+        super.viewWillTransition(to: size, with: coordinator)
+    }
+    private var width: CGFloat = 0
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // How many columns fit goes by this.
+        if width != view.bounds.width { width = view.bounds.width; model?.applySettings() }
+    }
+    func tick() { haptics.impactOccurred(intensity: 0.7); haptics.prepare() }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    @objc private func swiped(_ g: UISwipeGestureRecognizer) { onEdgeSwipe?(g.direction == .left) }
     @objc func highlightSelection() { model?.highlightSelection() }
     @objc func annotateSelection() { model?.annotateSelection() }
     @objc func listenSelection() { model?.listenSelection() }

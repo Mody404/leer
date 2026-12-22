@@ -1,0 +1,75 @@
+import UIKit
+import WebKit
+
+/// Moves the text up by itself, at a steady speed. A finger on the page takes over while it is there.
+@MainActor
+final class SelfScroller: NSObject, ObservableObject {
+    @Published private(set) var running = false
+    /// Points a second.
+    var speed = 28.0
+    weak var page: UIView?
+    /// The end of the chapter: goes on to the next, and says whether there was one.
+    var onBottom: (() async -> Bool)?
+    /// Now and then, how far into the chapter it is.
+    var onWhile: ((Double) -> Void)?
+
+    private var link: CADisplayLink?
+    /// More exact than what the screen can show: at low speeds a frame moves less than a dot.
+    private var exact: CGFloat?
+    private var waiting = false
+    private var told = 0.0
+
+    func start() {
+        guard !running else { return }
+        running = true; waiting = false; exact = nil; told = 0
+        let l = CADisplayLink(target: self, selector: #selector(step(_:)))
+        l.add(to: .main, forMode: .common)
+        link = l
+        UIAccessibility.post(notification: .announcement, argument: "Avance automático en marcha")
+    }
+    func stop() {
+        guard running else { return }
+        link?.invalidate()
+        link = nil
+        running = false
+    }
+
+    @objc private func step(_ l: CADisplayLink) {
+        guard !waiting, UIApplication.shared.applicationState == .active, let page, let scroll = Self.visible(in: page, middle: CGPoint(x: page.bounds.midX, y: page.bounds.midY), of: page) else { return }
+        if scroll.isTracking || scroll.isDecelerating { exact = nil; return }
+        let seconds = min(0.1, max(0, l.targetTimestamp - l.timestamp))
+        let bottom: CGFloat = scroll.contentSize.height - scroll.bounds.height + scroll.contentInset.bottom
+        let now: CGFloat = scroll.contentOffset.y
+        var y: CGFloat = now
+        if let e = exact, abs(e - now) < 2 { y = e }
+        if now >= bottom - 0.5 {
+            waiting = true; exact = nil
+            Task { [weak self] in
+                // Time to read what is left on the screen.
+                try? await Task.sleep(for: .seconds(3))
+                guard let self, self.running else { return }
+                let more = await self.onBottom?() ?? false
+                if !more { self.stop() }
+                try? await Task.sleep(for: .seconds(1))
+                self.waiting = false
+            }
+            return
+        }
+        y = min(bottom, y + CGFloat(speed * seconds))
+        exact = y
+        let dots: CGFloat = max(1, page.traitCollection.displayScale)
+        scroll.contentOffset = CGPoint(x: scroll.contentOffset.x, y: (y * dots).rounded() / dots)
+        told += seconds
+        if told > 8, scroll.contentSize.height > 0 {
+            told = 0
+            onWhile?(min(1, max(0, Double(y / scroll.contentSize.height))))
+        }
+    }
+
+    /// The chapters lie side by side; this is the one in front.
+    private static func visible(in v: UIView, middle: CGPoint, of page: UIView) -> UIScrollView? {
+        if let w = v as? WKWebView { return w.convert(w.bounds, to: page).contains(middle) ? w.scrollView : nil }
+        for s in v.subviews { if let found = visible(in: s, middle: middle, of: page) { return found } }
+        return nil
+    }
+}

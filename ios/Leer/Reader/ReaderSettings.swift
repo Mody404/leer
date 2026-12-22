@@ -1,3 +1,4 @@
+import LeerCore
 import SwiftUI
 import UIKit
 
@@ -22,6 +23,11 @@ extension UIColor {
 }
 extension SwiftUI.Color { init(rgb: Int) { self.init(uiColor: UIColor(rgb: rgb)) } }
 
+/// How a page gives way to the next.
+enum PageTurn: String, Codable, CaseIterable { case slide, fade, none
+    var name: String { ["slide": "Deslizar", "fade": "Fundido", "none": "Al instante"][rawValue]! }
+}
+
 struct ReaderSettings: Codable, Equatable {
     static let fonts: [(name: String, family: String)] = [
         ("La del libro", ""), ("Iowan", "Iowan Old Style"), ("Georgia", "Georgia"), ("Palatino", "Palatino"), ("Athelas", "Athelas"), ("Charter", "Charter"),
@@ -41,90 +47,129 @@ struct ReaderSettings: Codable, Equatable {
     var hyphens = true
     /// nil leaves the spacing of the book.
     var spacing: Double?
+    /// Extra room between letters, words and paragraphs. 0 leaves what the book has.
+    var letters = 0.0
+    var words = 0.0
+    var paragraphs = 0.0
     var margins = 1.0
+    var columns = Columns.auto
+    enum Columns: String, Codable, CaseIterable { case auto, one, two
+        var name: String { ["auto": "Automático", "one": "Una", "two": "Dos"][rawValue]! }
+    }
     var scroll = false
-    var animated = true
+    var turn = PageTurn.slide
+    var haptic = false
+    /// How much of the width each side takes to turn the page.
+    var side = 0.3
+    /// Two quick taps bring up the bars wherever they land.
+    var doubleTap = true
     var awake = true
     /// 1 leaves the screen as it is; less darkens the page further.
     var brightness = 1.0
+    var warm = Warm.never
+    enum Warm: String, Codable, CaseIterable { case never, always, hours
+        var name: String { ["never": "Nunca", "always": "Siempre", "hours": "Por la noche"][rawValue]! }
+    }
+    var warmth = 0.4
+    /// In minutes since midnight.
+    var warmFrom = 21 * 60
+    var warmTo = 7 * 60
+    /// A clear band to follow the lines with, and how many points it is tall.
+    var ruler = false
+    var rulerHeight = 84.0
+    /// Points a second, when the text moves by itself.
+    var scrollSpeed = 28.0
     var voiceRate = 1.0
     var pdfTint = true
+    var pdfTrim = false
+    /// Two pages side by side where they fit.
+    var pdfPair = false
     /// Each page whole, one at a time; otherwise all of them in a row, to scroll through.
     var wholePages = true
     /// Touching either side goes forward.
     var oneHand = false
     var foot = Foot.pages
-    enum Foot: String, Codable, CaseIterable { case pages, time, percent, none
-        var name: String { ["pages": "Página", "time": "Minutos de capítulo", "percent": "Porcentaje", "none": "Nada"][rawValue]! }
+    enum Foot: String, Codable, CaseIterable { case pages, time, book, percent, none
+        var name: String { ["pages": "Página", "time": "Tiempo de capítulo", "book": "Tiempo de libro", "percent": "Porcentaje", "none": "Nada"][rawValue]! }
     }
 
-    static func load() -> ReaderSettings {
+    static func load() -> ReaderSettings { UserDefaults.standard.data(forKey: "lector").map(read) ?? .init() }
+    func save() { UserDefaults.standard.set(data, forKey: "lector") }
+    var data: Data? { try? JSONEncoder().encode(self) }
+
+    static func read(_ data: Data) -> ReaderSettings {
         // Over the usual values: what an earlier version saved lacks the newer settings.
-        guard let saved = UserDefaults.standard.data(forKey: "lector").flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any],
-              let usual = (try? JSONEncoder().encode(ReaderSettings())).flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any],
-              let both = try? JSONSerialization.data(withJSONObject: usual.merging(saved) { $1 }) else { return .init() }
-        return (try? JSONDecoder().decode(ReaderSettings.self, from: both)) ?? .init()
+        guard var saved = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let usual = (try? JSONEncoder().encode(ReaderSettings())).flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any] else { return .init() }
+        // It used to be a yes or no.
+        if saved["turn"] == nil, let slides = saved["animated"] as? Bool, !slides { saved["turn"] = PageTurn.none.rawValue }
+        func settings(_ values: [String: Any]) -> ReaderSettings? { (try? JSONSerialization.data(withJSONObject: values)).flatMap { try? JSONDecoder().decode(ReaderSettings.self, from: $0) } }
+        if let all = settings(usual.merging(saved) { $1 }) { return all }
+        // One that is not understood, perhaps from a later version, must not take the rest with it.
+        var good = usual
+        for (key, value) in saved {
+            var trial = good
+            trial[key] = value
+            if settings(trial) != nil { good = trial }
+        }
+        return settings(good) ?? .init()
     }
-    func save() { UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: "lector") }
+
+    /// Takes the look of another, and nothing about how the pages are turned.
+    mutating func wear(_ o: ReaderSettings) {
+        theme = o.theme; font = o.font; size = o.size; bold = o.bold; align = o.align; hyphens = o.hyphens
+        spacing = o.spacing; letters = o.letters; words = o.words; paragraphs = o.paragraphs; margins = o.margins; columns = o.columns
+        brightness = o.brightness; warm = o.warm; warmth = o.warmth; warmFrom = o.warmFrom; warmTo = o.warmTo
+    }
+
+    var isNight: Bool {
+        let now = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        return Warmth.isNight((now.hour ?? 0) * 60 + (now.minute ?? 0), from: warmFrom, to: warmTo)
+    }
+    func warmthNow(night: Bool) -> Double { warm == .always || (warm == .hours && night) ? warmth : 0 }
+    func paper(deviceIsDark: Bool, night: Bool) -> ReaderTheme.Paper {
+        var p = theme.paper(deviceIsDark: deviceIsDark)
+        let w = warmthNow(night: night)
+        p.background = Warmth.tint(p.background, w)
+        p.text = Warmth.tint(p.text, w)
+        return p
+    }
 }
 
-struct SettingsSheet: View {
-    @Binding var settings: ReaderSettings
-    let isPDF: Bool
+/// A look with a name, to put on in one tap.
+struct ReadingProfile: Codable, Identifiable, Equatable {
+    var id: String
+    var name: String
+    /// Without one, it only changes the colours: that is how the first two come.
+    var look: Data?
 
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    HStack {
-                        ForEach(ReaderTheme.allCases) { t in
-                            let paper = t.paper(deviceIsDark: false)
-                            Button { settings.theme = t } label: {
-                                ZStack {
-                                    if t == .auto { Circle().fill(LinearGradient(stops: [.init(color: .white, location: 0.5), .init(color: Color(rgb: 0x2B2B29), location: 0.5)], startPoint: .leading, endPoint: .trailing)) }
-                                    else { Circle().fill(Color(rgb: paper.background)); Text("a").font(.system(.body, design: .serif)).foregroundStyle(Color(rgb: paper.text)) }
-                                }
-                                .frame(width: 40, height: 40)
-                                .overlay(Circle().strokeBorder(settings.theme == t ? SwiftUI.Color.ink : .gray.opacity(0.35), lineWidth: settings.theme == t ? 2.5 : 1))
-                            }
-                            .buttonStyle(.plain).frame(maxWidth: .infinity)
-                            .accessibilityLabel("Tema \(t.name.lowercased())").accessibilityAddTraits(settings.theme == t ? .isSelected : [])
-                        }
-                    }
-                    HStack { Image(systemName: "sun.min"); Slider(value: $settings.brightness, in: 0.3...1).accessibilityLabel("Brillo de la página"); Image(systemName: "sun.max") }
-                }
-                if isPDF {
-                    Section {
-                        Toggle("Colores del tema en las páginas", isOn: $settings.pdfTint)
-                        Toggle("Ver cada página entera", isOn: $settings.wholePages)
-                    }
-                } else {
-                    Section {
-                        Stepper(value: $settings.size, in: 0.6...2.6, step: 0.1) { LabeledContent("Tamaño", value: "\(Int((settings.size * 100).rounded())) %") }
-                        Picker("Letra", selection: $settings.font) { ForEach(ReaderSettings.fonts, id: \.name) { Text($0.name).tag($0.family) } }
-                        Toggle("Letra más gruesa", isOn: $settings.bold)
-                        Picker("Alineación", selection: $settings.align) { ForEach(ReaderSettings.Align.allCases, id: \.self) { Text($0.name).tag($0) } }
-                        Toggle("Partir palabras con guion", isOn: $settings.hyphens)
-                        Picker("Interlineado", selection: $settings.spacing) {
-                            Text("El del libro").tag(Double?.none)
-                            ForEach([1.2, 1.4, 1.6, 1.8, 2.0], id: \.self) { Text($0.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "es")))).tag(Optional($0)) }
-                        }
-                        Stepper(value: $settings.margins, in: 0.5...2.5, step: 0.25) { LabeledContent("Márgenes", value: "\(Int((settings.margins * 100).rounded())) %") }
-                    }
-                    Section {
-                        Toggle("Desplazar en vez de pasar páginas", isOn: $settings.scroll)
-                        Toggle("Deslizar al pasar página", isOn: $settings.animated).disabled(settings.scroll)
-                    }
-                }
-                Section {
-                    Toggle("Avanzar tocando cualquier lado", isOn: $settings.oneHand)
-                    if !isPDF { Picker("Al pie de la página", selection: $settings.foot) { ForEach(ReaderSettings.Foot.allCases, id: \.self) { Text($0.name).tag($0) } } }
-                } footer: { Text("Para leer con una mano: deslizar hacia la derecha sigue volviendo atrás.") }
-                Section { Toggle("Pantalla siempre encendida", isOn: $settings.awake) }
-            }
-            .tint(Color.leaf)
-            .navigationTitle("Ajustes de lectura").navigationBarTitleDisplayMode(.inline)
-        }
-        .presentationDetents([.medium, .large])
+    func applied(to now: ReaderSettings) -> ReaderSettings {
+        var s = now
+        if let look { s.wear(ReaderSettings.read(look)); return s }
+        let night = id == "noche"
+        s.theme = night ? .oscuro : .claro
+        s.warm = night ? .always : .never
+        s.brightness = night ? 0.8 : 1
+        return s
     }
+}
+
+@MainActor
+final class Profiles: ObservableObject {
+    static let shared = Profiles()
+    @Published private(set) var list: [ReadingProfile] { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: "perfiles") } }
+
+    private init() {
+        let saved = UserDefaults.standard.data(forKey: "perfiles").flatMap { try? JSONDecoder().decode([ReadingProfile].self, from: $0) }
+        list = saved ?? [ReadingProfile(id: "dia", name: "Día"), ReadingProfile(id: "noche", name: "Noche")]
+    }
+    func add(_ name: String, _ s: ReaderSettings) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty else { return }
+        // The same name again means putting it up to date.
+        if let i = list.firstIndex(where: { $0.name.lowercased() == n.lowercased() }) { list[i].look = s.data; return }
+        list.append(ReadingProfile(id: UUID().uuidString, name: String(n.prefix(24)), look: s.data))
+    }
+    func update(_ p: ReadingProfile, _ s: ReaderSettings) { if let i = list.firstIndex(where: { $0.id == p.id }) { list[i].look = s.data } }
+    func remove(_ p: ReadingProfile) { list.removeAll { $0.id == p.id } }
 }
