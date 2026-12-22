@@ -13,7 +13,7 @@ import sessionRoutes from './routes/sessions'
 import recapRoutes from './routes/recap'
 import adminRoutes from './routes/admin'
 
-export interface AppOptions { db: Database.Database; booksDir: string; dataDir: string; staticDir?: string }
+export interface AppOptions { db: Database.Database; booksDir: string; dataDir: string }
 export interface Ctx extends AppOptions { auth: Auth }
 
 export function buildApp(o: AppOptions): FastifyInstance {
@@ -29,7 +29,7 @@ export function buildApp(o: AppOptions): FastifyInstance {
     return reply.status(500).send({ message: 'Error del servidor' })
   })
 
-  // The Android app is served from its own local address, so it is the only other origin allowed.
+  // The apps run from an address of their own inside the phone; no website may use this server.
   app.register(cors, {
     origin: ['https://localhost', 'capacitor://localhost'],
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],

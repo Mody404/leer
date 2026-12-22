@@ -87,6 +87,16 @@ describe('bookmarks', () => {
     expect(mine).toEqual([{ ...bm('m2'), createdAt: 500 }, { ...bm('m1'), label: 'Cambiada' }])
   })
 
+  test('a highlight keeps its colour, its text and its note, and the note can change', async () => {
+    const h = { ...bm('h1'), color: 'verde', text: 'La luz del faro', note: '' }
+    await k.req('PUT', '/bookmarks/h1', k.tokens.ana, h)
+    await k.req('PUT', '/bookmarks/h1', k.tokens.ana, { ...h, note: 'Volver a esto' })
+    await k.req('PUT', '/bookmarks/m1', k.tokens.ana, bm('m1'))
+    const list = (await k.req('GET', '/books/b1/bookmarks', k.tokens.ana)).json()
+    expect(list).toEqual([{ ...h, note: 'Volver a esto' }, bm('m1')])
+    expect((await k.req('PUT', '/bookmarks/h2', k.tokens.ana, { ...bm('h2'), color: 'fucsia' })).statusCode).toBe(400)
+  })
+
   test('nobody can overwrite or delete another user\'s bookmark', async () => {
     await k.req('PUT', '/bookmarks/m1', k.tokens.ana, bm('m1'))
     expect((await k.req('PUT', '/bookmarks/m1', k.tokens.luis, { ...bm('m1'), label: 'Robada' })).statusCode).toBe(404)

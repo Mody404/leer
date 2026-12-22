@@ -25,7 +25,7 @@ fi
 
 cd "$ROOT/app"
 echo "› Compilando la app para Android"
-VITE_LEER_SERVER="${LEER_URL:-}" LEER_TARGET=android npm run build >/dev/null
+VITE_LEER_SERVER="${LEER_URL:-}" npm run build >/dev/null
 [ -d android ] || npx cap add android
 [ -f android/app/build.gradle ] || { echo 'No se ha podido crear el proyecto de Android' >&2; exit 1; }
 npx cap sync android

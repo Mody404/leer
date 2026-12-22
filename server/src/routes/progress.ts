@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import type { Bookmark, Position } from '../../../shared/api'
+import { HIGHLIGHT_COLORS, type Bookmark, type Position } from '../../../shared/api'
 import type { Ctx } from '../app'
 import { HttpError, ValidationError } from '../errors'
 
@@ -16,6 +16,9 @@ const BookmarkBody = z.object({
   location: z.string().min(1).max(2000),
   label: z.string().max(300),
   createdAt: z.number().int().nonnegative(),
+  color: z.enum(HIGHLIGHT_COLORS).optional(),
+  text: z.string().max(5000).optional(),
+  note: z.string().max(5000).optional(),
 })
 const FUTURE_SLACK = 5 * 60_000
 
@@ -52,7 +55,8 @@ export default function progressRoutes(app: FastifyInstance, { db, auth }: Ctx) 
 
   app.get('/books/:id/bookmarks', pre, async (req): Promise<Bookmark[]> =>
     (db.prepare('select * from bookmarks where user_id = ? and book_id = ? order by created_at, id').all(req.user.id, (req.params as any).id) as any[])
-      .map(r => ({ id: r.id, bookId: r.book_id, location: r.location, label: r.label, createdAt: r.created_at })))
+      .map(r => ({ id: r.id, bookId: r.book_id, location: r.location, label: r.label, createdAt: r.created_at,
+        ...(r.color ? { color: r.color, text: r.text ?? '', note: r.note ?? '' } : {}) })))
 
   app.put('/bookmarks/:id', pre, async req => {
     const body = BookmarkBody.parse(req.body)
@@ -60,9 +64,10 @@ export default function progressRoutes(app: FastifyInstance, { db, auth }: Ctx) 
     needBook(body.bookId)
     const owner = db.prepare('select user_id from bookmarks where id = ?').pluck().get(body.id)
     if (owner !== undefined && owner !== req.user.id) throw new HttpError(404, 'Ese marcador no existe')
-    db.prepare(`insert into bookmarks(id, user_id, book_id, location, label, created_at) values (?,?,?,?,?,?)
-      on conflict(id) do update set book_id = excluded.book_id, location = excluded.location, label = excluded.label, created_at = excluded.created_at`)
-      .run(body.id, req.user.id, body.bookId, body.location, body.label, body.createdAt)
+    db.prepare(`insert into bookmarks(id, user_id, book_id, location, label, created_at, color, text, note) values (?,?,?,?,?,?,?,?,?)
+      on conflict(id) do update set book_id = excluded.book_id, location = excluded.location, label = excluded.label, created_at = excluded.created_at,
+        color = excluded.color, text = excluded.text, note = excluded.note`)
+      .run(body.id, req.user.id, body.bookId, body.location, body.label, body.createdAt, body.color ?? null, body.text ?? null, body.note ?? null)
     return body
   })
 

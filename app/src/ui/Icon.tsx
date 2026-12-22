@@ -22,6 +22,16 @@ const PATHS = {
   close: <path d="M6 6l12 12M18 6L6 18" />,
   lines: <path d="M5 8h14M5 12h14M5 16h14" />,
   margin: <><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M9 4v16M15 4v16" /></>,
+  pen: <path d="M5 19l1-4L16.5 4.500l3 3L9 18zM5 19l4-1" />,
+  note: <><path d="M5 4.500h14v10l-5 5H5z" /><path d="M19 14.500h-5v5M8.500 9h7M8.500 12.500h4" /></>,
+  copy: <><rect x="8.500" y="8.500" width="11" height="11.500" rx="2" /><path d="M15.500 8.500V6a2 2 0 0 0-2-2H6.500a2 2 0 0 0-2 2v7.500a2 2 0 0 0 2 2h2" /></>,
+  speaker: <path d="M4.500 9.500v5h3.500l4.500 4v-13L8 9.500zM15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11" />,
+  play: <path d="M8 5.500v13l10.500-6.500z" />,
+  pause: <path d="M8.500 5.500v13M15.500 5.500v13" />,
+  timer: <><circle cx="12" cy="13" r="7.500" /><path d="M12 9v4l2.500 2M9.500 3h5" /></>,
+  zoom: <path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" />,
+  share: <path d="M12 15V4M8 7.500L12 3.500l4 4M6 11.500H5v8.500h14v-8.500h-1" />,
+  moon: <path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z" />,
   settings: <path d="M5 8h6M15 8h4M5 16h3M12 16h7M13 5.5v5M10 13.5v5" />,
 } as const
 

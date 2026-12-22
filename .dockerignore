@@ -4,8 +4,6 @@ docs
 deploy
 **/node_modules
 server/dist
-app/src
-app/android
-app/public
+app
 **/*.log
 .env*

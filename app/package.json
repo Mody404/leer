@@ -9,12 +9,16 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@capacitor-community/keep-awake": "^7.1.0",
+    "@capacitor-community/text-to-speech": "^6.1.0",
     "@capacitor/android": "^7.6.11",
     "@capacitor/core": "^7.6.11",
     "@capacitor/ios": "^7.6.11",
+    "@capacitor/share": "^7.0.4",
     "@capacitor/status-bar": "^7.0.6",
     "@fontsource-variable/instrument-sans": "^5.3.1",
     "@fontsource-variable/literata": "^5.3.1",
+    "@fontsource/opendyslexic": "^5.3.1",
     "dexie": "^4.4.7",
     "pdfjs-dist": "^5.6.205",
     "react": "^18.3.1",
@@ -33,7 +37,6 @@
     "jsdom": "^29.1.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.4",
-    "vite-plugin-pwa": "^2.0.0",
     "vitest": "^4.1.12"
   }
 }

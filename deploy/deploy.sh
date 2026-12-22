@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publishes Leer to the server: builds the app here, copies the code, rebuilds and restarts only the `leer` service.
+# Publishes Leer to the server: copies the code, rebuilds and restarts only the `leer` service.
 # Your server's address goes in deploy/.env (never committed; see deploy/env.example). The password goes in SSHPASS.
 #   SSHPASS=… deploy/deploy.sh
 set -euo pipefail
@@ -12,16 +12,13 @@ COMPOSE_DIR="${LEER_COMPOSE_DIR:-/opt/leer}"
 : "${SSHPASS:?Falta la contraseña del servidor en SSHPASS}"
 SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=15)
 
-echo "› Compilando la app"
-# The build runs third-party tools: they do not get to see the server password.
-(cd "$ROOT/app" && env -u SSHPASS npm run build >/dev/null)
 export SSHPASS
 
 echo "› Copiando el código a $HOST:/opt/leer/src"
 sshpass -e ssh "${SSH_OPTS[@]}" "$HOST" 'mkdir -p /opt/leer/src /opt/leer/data/public /opt/leer/data/backups'
 sshpass -e rsync -az --delete -e "ssh ${SSH_OPTS[*]}" \
   --exclude .git --exclude .superpowers --exclude node_modules --exclude /server/dist \
-  --exclude /app/android --exclude '*.log' --exclude '.env*' \
+  --exclude /app --exclude /ci --exclude /docs --exclude '*.log' --exclude '.env*' \
   "$ROOT/" "$HOST:/opt/leer/src/"
 
 APK="$ROOT/app/leer.apk"

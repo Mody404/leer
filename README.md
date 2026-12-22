@@ -1,16 +1,19 @@
 # Leer
 
-App para leer tu propia biblioteca de **epub y PDF** en iPhone, iPad, Android y navegador, con un servidor tuyo.
+App para leer tu propia biblioteca de **epub y PDF** en iPhone, iPad y Android, con un servidor tuyo.
 
 - Cada persona con su usuario; el progreso se guarda y pasa de un dispositivo a otro.
 - Descarga de libros para leer sin conexión.
-- Marcadores, búsqueda dentro del libro, temas, tamaño de letra, y un resumen de lo leído.
+- Subrayados de colores con notas, marcadores, búsqueda, notas al pie en una ventana, imágenes a pantalla completa.
+- Lectura en voz alta con temporizador.
+- Letra, tamaño, grosor, márgenes, temas claro, sepia y oscuros, y brillo.
+- PDF con índice, búsqueda, zoom con los dedos y colores de noche.
+- Un resumen de lo que has leído.
 - Sin anuncios ni servicios de terceros: la app solo habla con el servidor que tú le digas.
 
 ## La app
 
 En iPhone, iPad y Android se instala y, al entrar, pide **la dirección de tu servidor**, tu usuario y tu contraseña.
-En el navegador se abre directamente en `https://tu-servidor/leer/` y se puede añadir a la pantalla de inicio.
 
 **iPhone y iPad (iOS 16.4 o posterior).** En *Actions → iOS → Run workflow* GitHub compila `Leer.ipa`, sin firmar.
 Se instala con [Sideloadly](https://sideloadly.io) o [AltStore](https://altstore.io) y cualquier Apple ID; con uno gratuito hay que renovarla cada 7 días.
@@ -30,11 +33,10 @@ books/
       metadata.json
 ```
 
-Hace falta Docker y Node 20:
+Hace falta Docker:
 
 ```bash
 git clone https://github.com/Mody404/leer /opt/leer/src && cd /opt/leer/src
-(cd app && npm ci && npm run build)
 cp deploy/compose.leer.yaml /opt/leer/compose.yaml      # pon la carpeta de tus libros
 mkdir -p /opt/leer/data/public && chown -R 1000:1000 /opt/leer/data
 cd /opt/leer && docker compose up -d --build

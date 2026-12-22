@@ -283,7 +283,7 @@ class View {
         })
     }
     render(layout) {
-        if (!layout) return
+        if (!layout || !this.document?.body) return // LEER: or a chapter already discarded
         this.#column = layout.flow !== 'scrolled'
         this.#layout = layout
         if (this.#column) this.columnize(layout)
@@ -360,6 +360,7 @@ class View {
         }
     }
     expand() {
+        if (!this.document?.documentElement) return // LEER: a chapter already discarded
         const { documentElement } = this.document
         if (this.#column) {
             const side = this.#vertical ? 'height' : 'width'
@@ -827,6 +828,11 @@ export class Paginator extends HTMLElement {
             if (dir) return this.#scrollToPage(dir < 0 ? 1 : pages - 2, 'snap')
         }).catch(e => console.warn(e)).finally(() => { this.#locked = false })
     }
+    // LEER: while text is being selected the finger moves the selection, not the page
+    #isSelecting() {
+        const sel = this.#view?.document?.getSelection?.()
+        return !!sel && sel.type === 'Range' && !!sel.toString()
+    }
     #onTouchStart(e) {
         const touch = e.changedTouches[0]
         this.#touchState = {
@@ -839,7 +845,7 @@ export class Paginator extends HTMLElement {
         const state = this.#touchState
         if (state.pinched) return
         state.pinched = globalThis.visualViewport.scale > 1
-        if (this.scrolled || state.pinched) return
+        if (this.scrolled || state.pinched || this.#isSelecting()) return
         if (e.touches.length > 1) {
             if (this.#touchScrolled) e.preventDefault()
             return
@@ -858,8 +864,9 @@ export class Paginator extends HTMLElement {
         this.scrollBy(dx, dy)
     }
     #onTouchEnd() {
+        const moved = this.#touchScrolled
         this.#touchScrolled = false
-        if (this.scrolled) return
+        if (this.scrolled || (!moved && this.#isSelecting())) return
 
         // XXX: Firefox seems to report scale as 1... sometimes...?
         // at this point I'm basically throwing `requestAnimationFrame` at
@@ -898,7 +905,9 @@ export class Paginator extends HTMLElement {
     async #scrollTo(offset, reason, smooth) {
         const element = this.#container
         const { scrollProp, size } = this
-        if (element[scrollProp] === offset) {
+        // LEER: browsers round the scroll position; half a pixel is not a move worth animating,
+        // and while it was animated the tap that wanted to turn the page was ignored
+        if (Math.abs(element[scrollProp] - offset) < 1) {
             this.#scrollBounds = [offset, this.atStart ? 0 : size, this.atEnd ? 0 : size]
             this.#afterScroll(reason)
             return
@@ -906,7 +915,7 @@ export class Paginator extends HTMLElement {
         // FIXME: vertical-rl only, not -lr
         if (this.scrolled && this.#vertical) offset = -offset
         if ((reason === 'snap' || smooth) && this.hasAttribute('animated')) return animate(
-            element[scrollProp], offset, 300, easeOutQuad,
+            element[scrollProp], offset, 220, easeOutQuad, // LEER: was 300
             x => element[scrollProp] = x,
         ).then(() => {
             this.#scrollBounds = [offset, this.atStart ? 0 : size, this.atEnd ? 0 : size]
@@ -1120,11 +1129,12 @@ export class Paginator extends HTMLElement {
         } else $style.textContent = styles
 
         // NOTE: needs `requestAnimationFrame` in Chromium
-        requestAnimationFrame(() =>
-            this.#background.style.background = getBackground(this.#view.document))
+        requestAnimationFrame(() => {
+            if (this.#view?.document?.body) this.#background.style.background = getBackground(this.#view.document) // LEER
+        })
 
         // needed because the resize observer doesn't work in Firefox
-        this.#view?.document?.fonts?.ready?.then(() => this.#view.expand())
+        this.#view?.document?.fonts?.ready?.then(() => this.#view?.expand()) // LEER
     }
     focusView() {
         this.#view.document.defaultView.focus()

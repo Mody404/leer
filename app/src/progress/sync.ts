@@ -101,7 +101,8 @@ async function flushOutbox(owner: string) {
       } catch (e) {
         if (!refusedForGood(e)) throw e
       }
-      await db.outbox.delete(r.id)
+      // Changed while it was being sent: the new version still has to go.
+      await db.outbox.where('id').equals(r.id).and(now => now.createdAt === r.createdAt).delete()
     }
   } catch { /* offline or signed out: what is left stays queued, in order */ }
 }

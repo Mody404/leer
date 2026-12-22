@@ -15,11 +15,14 @@ interface Props {
   onSearch?(): void
   onBookmark?(): void
   onSettings(): void
+  onListen?(): void
+  /** Said at the foot of the page, before the percentage. */
+  foot?: string
   children?: ReactNode
 }
 
 /** The bars that appear over the page when the reader taps the middle of the screen. */
-export function ReaderChrome({ bookId, title, visible, label, fraction, bookmarked, onSeek, onToc, onSearch, onBookmark, onSettings }: Props) {
+export function ReaderChrome({ bookId, title, visible, label, fraction, bookmarked, onSeek, onToc, onSearch, onBookmark, onSettings, onListen, foot }: Props) {
   const [dragging, setDragging] = useState<number | null>(null)
   useEffect(() => { setDragging(null) }, [fraction])
   const commit = () => { if (dragging !== null) onSeek(dragging) }
@@ -33,6 +36,7 @@ export function ReaderChrome({ bookId, title, visible, label, fraction, bookmark
         <Link className="round plain" to={`/book/${bookId}`} replace aria-label="Cerrar el libro"><Icon name="back" /></Link>
         <span className="title">{title}</span>
         <button type="button" className="round plain" aria-label="Índice" onClick={onToc}><Icon name="list" /></button>
+        {onListen && <button type="button" className="round plain" aria-label="Leer en voz alta" onClick={onListen}><Icon name="speaker" /></button>}
         {onSearch && <button type="button" className="round plain" aria-label="Buscar en el libro" onClick={onSearch}><Icon name="search" /></button>}
         {onBookmark && (
           <button type="button" className="round plain" aria-label={bookmarked ? 'Quitar marcador' : 'Añadir marcador'} aria-pressed={!!bookmarked} onClick={onBookmark}>
@@ -46,7 +50,7 @@ export function ReaderChrome({ bookId, title, visible, label, fraction, bookmark
         <input type="range" min={0} max={1000} value={Math.round(shown * 1000)} aria-label="Posición en el libro"
           onChange={e => setDragging(Number(e.target.value) / 1000)} onPointerUp={commit} onKeyUp={commit} onTouchEnd={commit} />
       </div>
-      {!visible && <div className="r-foot" aria-hidden="true">{percent(fraction)}</div>}
+      {!visible && <div className="r-foot" aria-hidden="true">{foot && <span>{foot}</span>}<span>{percent(fraction)}</span></div>}
     </>
   )
 }

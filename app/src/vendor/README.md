@@ -16,4 +16,8 @@ para siempre y el lector dejaba de pasar páginas.
 - `snap()` vuelve de la página en blanco del borde cuando no hay capítulo en esa dirección.
 - `#turnPage()` libera siempre el bloqueo (`try/finally`).
 
-Al actualizar foliate-js hay que volver a aplicar estos tres cambios.
+- Mientras hay texto seleccionado, mover el dedo no pasa de página.
+- Un capítulo ya descartado no intenta recolocarse (daba errores internos).
+- Una diferencia de menos de un píxel no se anima (bloqueaba el toque que pasaba página), y la animación dura 220 ms.
+
+Al actualizar foliate-js hay que volver a aplicar estos cambios.

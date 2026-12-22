@@ -50,6 +50,17 @@ describe('sending', () => {
     stop()
   })
 
+  test('a note edited while its earlier version is uploading is sent too', async () => {
+    const put = (note: string, createdAt: number) => db.outbox.put({ id: 'bm-put-h', kind: 'bookmark-put', payload: { id: 'h', note }, createdAt })
+    await put('primera', 1)
+    api.putBookmark.mockImplementationOnce(async () => { await put('segunda', 2) })
+    await flushNow()
+    expect((await db.outbox.toArray()).map(o => (o.payload as any).note)).toEqual(['segunda'])
+    await flushNow()
+    expect(await db.outbox.count()).toBe(0)
+    expect(api.putBookmark).toHaveBeenLastCalledWith({ id: 'h', note: 'segunda' })
+  })
+
   test('an expired session keeps everything pending and never throws', async () => {
     await savePosition('b', { location: 'A', progress: 0.1 })
     await db.outbox.put({ id: 's1', kind: 'session', payload: { id: 's1' }, createdAt: 1 })

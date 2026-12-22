@@ -10,7 +10,13 @@ export interface BookSummary {
 export interface BookDetail extends BookSummary { description?: string; language?: string; year?: string; sizeBytes: number }
 export interface Page<T> { items: T[]; total: number; page: number }
 export interface Position { location: string; progress: number; updatedAt: number; finished: boolean }
-export interface Bookmark { id: string; bookId: string; location: string; label: string; createdAt: number }
+export const HIGHLIGHT_COLORS = ['amarillo', 'verde', 'azul', 'rosa'] as const
+export type HighlightColor = (typeof HIGHLIGHT_COLORS)[number]
+/** A marked place. With a colour it is a highlight: `location` is then a stretch of text, and `text` what it says. */
+export interface Bookmark {
+  id: string; bookId: string; location: string; label: string; createdAt: number
+  color?: HighlightColor; text?: string; note?: string
+}
 export interface ReadingSession {
   id: string; bookId: string; day: string; startedAt: number; endedAt: number
   seconds: number; progressFrom: number; progressTo: number

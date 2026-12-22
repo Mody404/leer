@@ -1,4 +1,4 @@
-import type { Bookmark } from '../../../shared/api'
+import type { Bookmark, HighlightColor } from '../../../shared/api'
 import { listBookmarks } from '../api/client'
 import { db } from '../db/db'
 import { scheduleFlush } from '../progress/sync'
@@ -7,14 +7,30 @@ const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(
 const putId = (id: string) => `bm-put-${id}`
 const delId = (id: string) => `bm-del-${id}`
 
-export async function addBookmark(bookId: string, location: string, label: string): Promise<Bookmark> {
-  const b: Bookmark = { id: newId(), bookId, location, label, createdAt: Date.now() }
+async function store(b: Bookmark, queuedAt: number): Promise<Bookmark> {
   await db.transaction('rw', db.bookmarks, db.outbox, async () => {
     await db.bookmarks.put(b)
-    await db.outbox.put({ id: putId(b.id), kind: 'bookmark-put', payload: b, createdAt: b.createdAt })
+    await db.outbox.put({ id: putId(b.id), kind: 'bookmark-put', payload: b, createdAt: queuedAt })
   })
   scheduleFlush()
   return b
+}
+
+export function addBookmark(bookId: string, location: string, label: string): Promise<Bookmark> {
+  const now = Date.now()
+  return store({ id: newId(), bookId, location, label, createdAt: now }, now)
+}
+
+const MAX = 5000
+export function addHighlight(bookId: string, h: { location: string; label: string; text: string; color: HighlightColor; note?: string }): Promise<Bookmark> {
+  const now = Date.now()
+  return store({ id: newId(), bookId, location: h.location, label: h.label.slice(0, 300), createdAt: now, color: h.color, text: h.text.slice(0, MAX), note: (h.note ?? '').slice(0, MAX) }, now)
+}
+
+let lastEdit = 0
+export function updateHighlight(h: Bookmark, change: { color?: HighlightColor; note?: string }): Promise<Bookmark> {
+  lastEdit = Math.max(Date.now(), lastEdit + 1) // two edits in the same millisecond are still two versions
+  return store({ ...h, ...change, note: (change.note ?? h.note ?? '').slice(0, MAX) }, lastEdit)
 }
 
 export async function removeBookmark(id: string): Promise<void> {
@@ -38,7 +54,9 @@ export async function loadBookmarks(bookId: string): Promise<Bookmark[]> {
       const onServer = new Set(remote.map(b => b.id))
       const local = await db.bookmarks.where('bookId').equals(bookId).toArray()
       await db.bookmarks.bulkDelete(local.filter(b => !onServer.has(b.id) && !waitingUpload.has(b.id)).map(b => b.id))
-      await db.bookmarks.bulkPut(remote.filter(b => !waitingDelete.has(b.id)))
+      // A server from before highlights existed answers without their colour and text: keep ours.
+      const mine = new Map(local.map(b => [b.id, b]))
+      await db.bookmarks.bulkPut(remote.filter(b => !waitingDelete.has(b.id) && !waitingUpload.has(b.id)).map(b => ({ ...mine.get(b.id), ...b })))
     })
   } catch { /* offline: what is saved here is what there is */ }
   return (await db.bookmarks.where('bookId').equals(bookId).toArray()).sort((a, b) => a.createdAt - b.createdAt)

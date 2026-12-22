@@ -73,6 +73,12 @@ create table settings (
   json text not null,
   updated_at integer not null
 );
+`, `
+create table meta (key text primary key, value text not null);
+`, `
+alter table bookmarks add column color text;
+alter table bookmarks add column text text;
+alter table bookmarks add column note text;
 `]
 
 export function openDb(path: string): Database.Database {

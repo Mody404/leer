@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { ScanResult } from '../../shared/api'
+import { cleanText, describeBook, displayAuthor } from './describe'
+
+export { displayAuthor }
 
 const COVER = /^cover\.(jpe?g|png|webp)$/i
 
@@ -10,15 +13,27 @@ interface Found {
   id: string; path: string; category: string; title: string; authors: string; author_sort: string
   series: string | null; description: string | null; language: string | null; year: string | null
   format: 'epub' | 'pdf'; size_bytes: number; has_cover: number; added_at: number
+  search_title: string // not a column: only for the search index
 }
 const FIELDS = ['path', 'category', 'title', 'authors', 'author_sort', 'series', 'description', 'language', 'year', 'format', 'size_bytes', 'has_cover', 'added_at'] as const
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
 
-/** "Apellido, Nombre" → "Nombre Apellido" */
-export function displayAuthor(raw: string): string {
-  const parts = raw.split(',').map(s => s.trim())
-  return parts.length === 2 && parts[0] && parts[1] ? `${parts[1]} ${parts[0]}` : raw.trim()
+const INDEX_VERSION = '2' // bump when what goes into the search index changes
+
+/** What a file really is: some arrive with the wrong extension, and the reader must know. */
+function sniff(file: string, byName: 'epub' | 'pdf'): 'epub' | 'pdf' {
+  let fd: number | undefined
+  try {
+    fd = openSync(file, 'r')
+    const head = Buffer.alloc(5)
+    readSync(fd, head, 0, 5, 0)
+    if (head.subarray(0, 4).toString('latin1') === '%PDF') return 'pdf'
+    if (head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && head[3] === 4) return 'epub'
+  } catch { /* unreadable: go by the name */ } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+  return byName
 }
 
 function readMeta(folder: string): Record<string, unknown> {
@@ -49,24 +64,24 @@ function readBook(booksDir: string, category: string, folderName: string): Found
     let st
     try { st = statSync(join(folder, name)) } catch { continue }
     if (!st.isFile() || st.size === 0) continue
-    const format = ext === '.epub' ? 'epub' : 'pdf'
+    const format = sniff(join(folder, name), ext === '.epub' ? 'epub' : 'pdf')
     const better = !best || (format === 'epub' && best.format === 'pdf') || (format === best.format && st.size > best.size)
     if (better) best = { name, format, size: st.size, mtime: Math.round(st.mtimeMs) }
   }
   if (!best) return null
   const meta = readMeta(folder)
   const rawAuthors = Array.isArray(meta.authors) ? meta.authors.map(str).filter((a): a is string => !!a) : []
-  const firstSeries = Array.isArray(meta.series) ? meta.series[0] : undefined
-  const series = str(firstSeries) ?? (firstSeries && typeof firstSeries === 'object' ? str((firstSeries as any).name) : null)
+  const named = describeBook(folderName, meta)
   const rel = `${category}/${folderName}`
   return {
     id: createHash('sha1').update(rel).digest('hex').slice(0, 16),
     path: join(category, folderName, best.name),
     category,
-    title: str(meta.title) ?? folderName,
-    authors: JSON.stringify(rawAuthors.map(displayAuthor)),
-    author_sort: rawAuthors.join(' & '),
-    series,
+    title: named.title,
+    authors: JSON.stringify(named.authors),
+    author_sort: rawAuthors.map(cleanText).join(' & ') || named.authors.join(' & '),
+    series: named.series,
+    search_title: named.searchTitle,
     description: str(meta.description),
     language: str(meta.language),
     year: str(meta.publishedYear) ?? (typeof meta.publishedYear === 'number' ? String(meta.publishedYear) : null),
@@ -99,6 +114,7 @@ export function scanLibrary(db: Database.Database, booksDir: string): ScanResult
     }
   }
 
+  const row = ({ search_title: _s, ...columns }: Found) => columns
   const insert = db.prepare(`insert into books(id, ${FIELDS.join(', ')}, missing) values (@id, ${FIELDS.map(f => '@' + f).join(', ')}, 0)`)
   const update = db.prepare(`update books set ${FIELDS.map(f => `${f} = @${f}`).join(', ')}, missing = 0 where id = @id`)
   const rowidOf = db.prepare('select rowid from books where id = ?').pluck()
@@ -107,26 +123,28 @@ export function scanLibrary(db: Database.Database, booksDir: string): ScanResult
   const index = (b: Found) => {
     const rowid = rowidOf.get(b.id)
     ftsDelete.run(rowid)
-    ftsInsert.run(rowid, b.title, (JSON.parse(b.authors) as string[]).join(' '), b.series ?? '')
+    ftsInsert.run(rowid, b.search_title, (JSON.parse(b.authors) as string[]).join(' '), b.series ?? '')
   }
 
   db.transaction(() => {
     const existing = new Map((db.prepare('select * from books').all() as any[]).map(r => [r.id, r]))
     const seen = new Set<string>()
+    const reindexAll = db.prepare("select value from meta where key = 'index_version'").pluck().get() !== INDEX_VERSION
     for (const b of found) {
       if (seen.has(b.id)) continue
       seen.add(b.id)
       const old = existing.get(b.id)
       if (!old) {
-        insert.run(b)
+        insert.run(row(b))
         index(b)
         result.added++
       } else if (old.missing || FIELDS.some(f => old[f] !== b[f])) {
-        update.run(b)
+        update.run(row(b))
         index(b)
         result.updated++
-      }
+      } else if (reindexAll) index(b)
     }
+    db.prepare("insert into meta(key, value) values ('index_version', ?) on conflict(key) do update set value = excluded.value").run(INDEX_VERSION)
     const markMissing = db.prepare('update books set missing = 1 where id = ?')
     for (const [id, old] of existing) {
       if (!seen.has(id) && !old.missing) {

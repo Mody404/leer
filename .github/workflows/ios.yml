@@ -27,7 +27,7 @@ jobs:
         working-directory: app
       - name: App web
         working-directory: app
-        run: LEER_TARGET=android npm run build && npx cap sync ios
+        run: npm run build && npx cap sync ios
       - name: Compilar
         working-directory: app/ios/App
         run: |
@@ -71,7 +71,7 @@ jobs:
         run: |
           set -o pipefail
           cd app && npm ci --no-audit --no-fund
-          LEER_TARGET=android npm run build && npx cap sync ios
+          npm run build && npx cap sync ios
           cd ios/App && xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build | tail -20
       - name: Maestro

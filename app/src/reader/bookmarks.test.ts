@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import * as client from '../api/client'
 import { db } from '../db/db'
-import { addBookmark, loadBookmarks, removeBookmark } from './bookmarks'
+import { addBookmark, addHighlight, loadBookmarks, removeBookmark, updateHighlight } from './bookmarks'
 
 vi.mock('../api/client')
 vi.mock('../progress/sync', () => ({ scheduleFlush: vi.fn() }))
@@ -65,4 +65,30 @@ test('without connection, loading returns what is saved here', async () => {
   const b = await addBookmark('book', 'cfi-1', 'x')
   api.listBookmarks.mockRejectedValue(new TypeError('offline'))
   expect(await loadBookmarks('book')).toEqual([b])
+})
+
+test('a highlight keeps its text; changing colour or note uploads the latest version once', async () => {
+  const h = await addHighlight('book', { location: 'cfi-r', label: 'Capítulo 2', text: 'La luz', color: 'amarillo' })
+  const next = await updateHighlight(h, { note: 'importante', color: 'azul' })
+  expect(next).toMatchObject({ id: h.id, text: 'La luz', note: 'importante', color: 'azul' })
+  expect(await db.bookmarks.get(h.id)).toEqual(next)
+  const queue = await db.outbox.toArray()
+  expect(queue).toHaveLength(1)
+  expect(queue[0].payload).toEqual(next)
+})
+
+test('a server too old to know about highlights does not strip them from this device', async () => {
+  const h = await addHighlight('book', { location: 'cfi-r', label: 'x', text: 'La luz', color: 'verde' })
+  await db.outbox.clear()
+  const { color: _c, text: _t, note: _n, ...plain } = h
+  api.listBookmarks.mockResolvedValue([plain])
+  expect(await loadBookmarks('book')).toEqual([h])
+})
+
+test('an edit still waiting to upload is not undone by the older copy on the server', async () => {
+  const h = await addHighlight('book', { location: 'cfi-r', label: 'x', text: 'La luz', color: 'verde' })
+  await db.outbox.clear()
+  await updateHighlight(h, { note: 'nueva' })
+  api.listBookmarks.mockResolvedValue([h])
+  expect((await loadBookmarks('book'))[0].note).toBe('nueva')
 })

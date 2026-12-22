@@ -132,6 +132,24 @@ describe('scanLibrary', () => {
     expect(db.prepare('select rowid from books_fts where books_fts match ?').all('cervantes')).toHaveLength(1)
   })
 
+  test('a file is what its contents say, not what its name says', () => {
+    book('2025', 'Disfrazado', { 'libro.pdf': 'PK\u0003\u0004' + 'x'.repeat(50) })
+    book('2025', 'Al revés', { 'libro.epub': '%PDF-1.7\n' + 'x'.repeat(50) })
+    book('2025', 'Normal', { 'libro.pdf': '%PDF-1.4\n' + 'x'.repeat(50) })
+    scanLibrary(db, dir)
+    expect(all().map(b => [b.title, b.format])).toEqual([['Al revés', 'pdf'], ['Disfrazado', 'epub'], ['Normal', 'pdf']])
+  })
+
+  test('search finds a book by the words of its folder even when its metadata title is damaged', () => {
+    book('2023', 'El ladrón de rostros (Inspectora Ane Cestero 3) Ibon Martín', { 'a.epub': 50, 'metadata.json': meta({ title: '(Ane Cestero 03) El ladrÃ³n de rostros', authors: ['MartA\u00adn_ Ibon'] }) })
+    scanLibrary(db, dir)
+    const hit = (q: string) => db.prepare('select count(*) from books_fts where books_fts match ?').pluck().get(q)
+    expect(hit('"ladron" "rostros"')).toBe(1)
+    expect(hit('"ibon" "martin"')).toBe(1)
+    expect(all()[0]).toMatchObject({ title: 'El ladrón de rostros', series: 'Inspectora Ane Cestero 3' })
+    expect(JSON.parse(all()[0].authors)).toEqual(['Ibon Martín'])
+  })
+
   test('a nonexistent books directory scans as empty instead of throwing', () => {
     expect(scanLibrary(db, join(dir, 'nope'))).toEqual({ added: 0, updated: 0, missing: 0 })
   })
