@@ -33,9 +33,10 @@ private struct GoTo: View {
         // The open book has shortcuts of its own.
         if model.user != nil, model.reading == nil {
             Button("Leyendo") { model.tab = .reading }.keyboardShortcut("1", modifiers: .command)
-            Button("Biblioteca") { model.tab = .library }.keyboardShortcut("2", modifiers: .command)
-            Button("Descargas") { model.tab = .downloads }.keyboardShortcut("3", modifiers: .command)
-            Button("Recap") { model.tab = .recap }.keyboardShortcut("4", modifiers: .command)
+            Button("Descubrir") { model.tab = .discover }.keyboardShortcut("2", modifiers: .command)
+            Button("Biblioteca") { model.tab = .library }.keyboardShortcut("3", modifiers: .command)
+            Button("Descargas") { model.tab = .downloads }.keyboardShortcut("4", modifiers: .command)
+            Button("Recap") { model.tab = .recap }.keyboardShortcut("5", modifiers: .command)
             Button("Buscar un libro") { model.search() }.keyboardShortcut("f", modifiers: .command)
             Button("Continuar el último libro") { if let b = model.lastBook { model.read(b) } }.keyboardShortcut("l", modifiers: .command)
             Button("Tu cuenta") { model.account = true }.keyboardShortcut(",", modifiers: .command)
@@ -71,6 +72,8 @@ struct RootView: View {
         .onChange(of: model.newListWith) { b in if let b { listBooks = b; listName = "" } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in model.newDay() }
         .onContinueUserActivity(CSSearchableItemActionType) { a in found(a) }
+        // Hung apart: two on the same view would leave only one working.
+        .background { Color.clear.fullScreenCover(isPresented: $model.askingTastes) { TastesView { model.tastesAnswered($0) }.environmentObject(model).tint(Color.ink) } }
         .fullScreenCover(item: $model.reading) { book in
             ReaderView(book: book).environmentObject(model).environmentObject(model.downloads)
         }
@@ -118,6 +121,7 @@ private struct Tabs: View {
     var body: some View {
         TabView(selection: $model.tab) {
             Tab(route: route(.reading)) { HomeView() }.tabItem { Label("Leyendo", systemImage: "book") }.tag(AppTab.reading)
+            Tab(route: route(.discover)) { DiscoverView() }.tabItem { Label("Descubrir", systemImage: "rectangle.stack") }.tag(AppTab.discover)
             Tab(route: route(.library)) { LibraryView(query: .init(), title: "Biblioteca", isRoot: true) }.tabItem { Label("Biblioteca", systemImage: "books.vertical") }.tag(AppTab.library)
             Tab(route: route(.downloads)) { DownloadsView() }.tabItem { Label("Descargas", systemImage: "arrow.down.circle") }.tag(AppTab.downloads)
             Tab(route: route(.recap)) { RecapView() }.tabItem { Label("Recap", systemImage: "chart.bar") }.tag(AppTab.recap)

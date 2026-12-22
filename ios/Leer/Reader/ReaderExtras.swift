@@ -141,6 +141,7 @@ struct Ruler: View {
 private struct ListenBar: View {
     @ObservedObject var voice: Voice
     @Binding var rate: Double
+    @State private var learning = false
     private static let rates: [Double] = [0.75, 1, 1.25, 1.5, 1.75, 2]
 
     var body: some View {
@@ -173,16 +174,41 @@ private struct ListenBar: View {
             if voice.options.count > 1 {
                 Menu {
                     Picker("Voz", selection: $voice.chosen) {
-                        Text("La del dispositivo").tag("")
+                        Text("La mejor que tengas").tag("")
                         ForEach(voice.options) { o in Text(o.name).tag(o.id) }
                     }
                 } label: { Label("Voz", systemImage: "person.wave.2") }
             }
+            Button { if voice.playing { voice.toggle() }; learning = true } label: { Label(voice.hasNatural ? "Conseguir más voces" : "Conseguir una voz mejor", systemImage: "arrow.down.circle") }
         } label: { Image(systemName: "ellipsis").frame(width: 42, height: 44) }
         .accessibilityLabel("Voz y capítulos")
+        .sheet(isPresented: $learning) { VoicesSheet() }
     }
     private func text(_ r: Double) -> String { r.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "es"))) + "×" }
     private func icon(_ name: String, _ label: String, size: CGFloat = 16, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: name).font(.system(size: size)).frame(width: 42, height: 50) }.accessibilityLabel(label)
+    }
+}
+
+/// The good voices come free with the device, but it does not bring them until they are asked for.
+private struct VoicesSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    private static let steps = ["Abre los Ajustes del dispositivo.", "Entra en Accesibilidad y busca el apartado de contenido leído en voz alta.", "Toca Voces y después el idioma del libro.", "Elige una voz y descarga la versión «Premium» o «Mejorada».", "Vuelve al libro y toca otra vez Leer en voz alta."]
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Tu dispositivo tiene voces mucho más naturales. Son gratis, pero hay que descargarlas una vez. Leer usará sola la mejor.").foregroundStyle(Color.quiet)
+                    ForEach(Array(Self.steps.enumerated()), id: \.offset) { i, t in
+                        HStack(alignment: .firstTextBaseline, spacing: 12) { Text("\(i + 1)").font(.headline).foregroundStyle(Color.leaf).frame(width: 20); Text(t) }.accessibilityElement(children: .combine)
+                    }
+                    Text("Ocupan entre 100 y 500 MB. Mejor con Wi-Fi.").font(.footnote).foregroundStyle(Color.quiet)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(24)
+            }
+            .navigationTitle("Una voz mejor").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Listo") { dismiss() } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

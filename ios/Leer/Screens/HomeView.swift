@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The parts of the first screen that can be moved or hidden.
 enum HomePart: String, CaseIterable {
-    case current = "curso", goal = "meta", wished = "quiero", ideas = "parati", surprise = "sorpresa", quote = "frase", new = "recientes"
+    case current = "curso", goal = "meta", wished = "quiero", ideas = "parati", surprise = "sorpresa", quote = "frase", mine = "tus-autores", new = "recientes"
     var name: String {
         switch self {
         case .current: return "También en curso"
@@ -12,6 +12,7 @@ enum HomePart: String, CaseIterable {
         case .ideas: return "Para ti"
         case .surprise: return "Sorpréndeme con un libro"
         case .quote: return "Una frase que subrayaste"
+        case .mine: return "Novedades de tus autores"
         case .new: return "Recién llegados"
         }
     }
@@ -108,6 +109,7 @@ struct HomeView: View {
                     .buttonStyle(Filled(secondary: true)).disabled(choosing)
             }
         case .quote: QuoteOfTheDay()
+        case .mine: NewsOfMine(books: home?.recentlyAdded ?? [])
         case .new:
             if let new = home?.recentlyAdded, !new.isEmpty {
                 row("Recién llegados") { ForEach(new) { b in NavigationLink(value: b) { Cover(book: b) }.bookMenu(b) } }
@@ -285,7 +287,7 @@ struct HomeView: View {
         if again { turn += 1 }
         let day = turn == 0 ? Day.today() : "\(Day.today())-\(turn)"
         let tastes = await store.tastes()
-        let key = day + (home?.continueReading.map(\.id).sorted().joined(separator: ",") ?? "") + "+" + tastes.liked.map(\.id).joined(separator: ",") + "-" + tastes.disliked.map(\.id).joined(separator: ",")
+        let key = day + (home?.continueReading.map(\.id).sorted().joined(separator: ",") ?? "") + "+" + tastes.liked.map(\.id).joined(separator: ",") + "-" + tastes.disliked.map(\.id).joined(separator: ",") + "/\(model.tastesChanged)"
         guard again || key != ideasFor else { return }
         thinking = true
         defer { thinking = false }
@@ -470,6 +472,29 @@ private struct QuoteOfTheDay: View {
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.2)) { mark = m; book = b }
             picture = QuoteCard.picture(text: m.text ?? "", book: b, dark: scheme == .dark)
+        }
+    }
+}
+
+/// Among the latest arrivals, those by someone this person likes.
+private struct NewsOfMine: View {
+    let books: [Book]
+    @EnvironmentObject private var model: AppModel
+    @State private var shown: [Book] = []
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if !shown.isEmpty {
+                Text("Novedades de tus autores").font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 16) { ForEach(shown) { b in NavigationLink(value: b) { Cover(book: b) }.buttonStyle(.plain).bookMenu(b) } }.padding(.bottom, 10)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: "\(model.tastesChanged)-\(model.changes)-\(books.map(\.id))") {
+            let t = await model.store?.tastes() ?? Tastes(), hidden = await model.store?.hiddenSuggestions() ?? []
+            let mine = Set(t.liked.flatMap(\.authors) + (t.likings?.authors ?? []))
+            shown = books.filter { b in !mine.isDisjoint(with: b.authors) && !hidden.contains(b.id) && b.finished != true && (b.progress ?? 0) == 0 }
         }
     }
 }

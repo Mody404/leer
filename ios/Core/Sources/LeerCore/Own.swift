@@ -30,7 +30,9 @@ public struct Opinion: Codable, Equatable, Sendable {
 public struct Tastes: Equatable, Sendable {
     public var liked: [Book]
     public var disliked: [Book]
-    public init(liked: [Book] = [], disliked: [Book] = []) { self.liked = liked; self.disliked = disliked }
+    /// What was answered about tastes; nil when it was never asked.
+    public var likings: Likings?
+    public init(liked: [Book] = [], disliked: [Book] = [], likings: Likings? = nil) { self.liked = liked; self.disliked = disliked; self.likings = likings }
 }
 
 /// A word met while reading, with the sentence it was in.
@@ -84,9 +86,10 @@ struct Backup: Codable {
     var app = Backup.mark
     var version = Backup.current
     var lists: [BookList], opinions: [String: Opinion], words: [Word], wished: [Book], hidden: [String], days: [String: Int], finished: [Finished], pace: Store.Pace?
+    var likings: Likings?
 
-    init(lists: [BookList], opinions: [String: Opinion], words: [Word], wished: [Book], hidden: [String], days: [String: Int], finished: [Finished], pace: Store.Pace?) {
-        self.lists = lists; self.opinions = opinions; self.words = words; self.wished = wished; self.hidden = hidden; self.days = days; self.finished = finished; self.pace = pace
+    init(lists: [BookList], opinions: [String: Opinion], words: [Word], wished: [Book], hidden: [String], days: [String: Int], finished: [Finished], pace: Store.Pace?, likings: Likings? = nil) {
+        self.lists = lists; self.opinions = opinions; self.words = words; self.wished = wished; self.hidden = hidden; self.days = days; self.finished = finished; self.pace = pace; self.likings = likings
     }
     func data() throws -> Data {
         let e = JSONEncoder()

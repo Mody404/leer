@@ -86,6 +86,15 @@ public enum Suggestions {
             for a in b.authors { authors.add(a, w) }
             if isGenre(b.category) { categories.add(b.category, w) }
         }
+        // What was answered when asked, for the kinds this library has a name for.
+        if let l = tastes.likings {
+            for a in l.authors { authors.add(a, 2.5) }
+            for c in genres where isGenre(c.name) {
+                let k = Genre.of(c.name)
+                if l.avoids(k) { categories.add(c.name, -8) } else if !k.isDisjoint(with: l.genres) { categories.add(c.name, 1.5 + Double(dice(day, c.name) % 100) / 100) }
+                if let n = k.compactMap({ l.lean[$0.rawValue] }).max(), n != 0 { categories.add(c.name, n / 2) }
+            }
+        }
         var votes: [String: Int] = [:]
         for (b, w) in known {
             for a in b.authors { authors.add(a, w); times[a, default: 0] += 1 }

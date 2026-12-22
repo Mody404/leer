@@ -332,6 +332,7 @@ extension View {
     func destinations() -> some View {
         navigationDestination(for: Book.self) { BookView(summary: $0) }
             .navigationDestination(for: Shelf.self) { LibraryView(query: $0.query, title: $0.title) }
+            .navigationDestination(for: GenreRoom.self) { GenreView(genre: $0.genre) }
             .navigationDestination(for: Room.self) { $0.view }
             .navigationDestination(for: SeriesRoom.self) { SeriesView(name: $0.name) }
     }

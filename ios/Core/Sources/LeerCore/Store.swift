@@ -45,6 +45,7 @@ public actor Store {
         var words: [Word]?
         var finished: [Finished]?
         var furthest: [String: Position]?
+        var likings: Likings?
     }
     struct Pace: Codable { var positions: Double; var seconds: Double }
 
@@ -65,6 +66,7 @@ public actor Store {
         var finished: [Finished]?, furthest: [String: Position]?
         /// From a backup: `wished` and `listed` go behind what is there, and `leastDays` only raises.
         var behind: Bool?, leastDays: [String: Int]?
+        var likings: Likings?, unhidden: [String]?
     }
     struct ListName: Codable { var id: String; var name: String }
     struct InList: Codable { var list: String; var book: Book }
@@ -157,6 +159,8 @@ public actor Store {
         }
         if let gone = s.unwished { c.wished?.removeAll { gone.contains($0.id) } }
         for id in s.hidden ?? [] where !(c.hidden ?? []).contains(id) { c.hidden = (c.hidden ?? []) + [id] }
+        if let gone = s.unhidden { c.hidden?.removeAll { gone.contains($0) } }
+        if let l = s.likings { c.likings = l }
         if let p = s.pace { c.pace = p }
         if let r = s.refusedMarks { c.refusedMarks = r }
         if let t = s.clock { c.clock = t }
@@ -428,6 +432,11 @@ public actor Store {
         guard !(c.hidden ?? []).contains(bookId) else { return }
         commit(Step(hidden: [bookId]))
     }
+    /// Changed one's mind.
+    public func showSuggestion(_ bookId: String) { if (c.hidden ?? []).contains(bookId) { commit(Step(unhidden: [bookId])) } }
+    /// nil when it was never asked.
+    public func likings() -> Likings? { c.likings }
+    public func setLikings(_ l: Likings) { if l != c.likings { commit(Step(likings: l)) } }
     /// What not to suggest: the hidden ones, those not liked, and those already put by for later.
     public func hiddenSuggestions() -> Set<String> { Set(c.hidden ?? []).union(wished().map(\.id)).union((c.opinions ?? [:]).filter { $0.value.liked == false }.keys) }
 
@@ -472,7 +481,7 @@ public actor Store {
     }
     public func tastes() -> Tastes {
         let with = (c.opinions ?? [:]).values.compactMap { o in o.liked.flatMap { l in o.book.map { (l, $0) } } }.sorted { ($0.1.title, $0.1.id) < ($1.1.title, $1.1.id) }
-        return Tastes(liked: with.filter(\.0).map(\.1), disliked: with.filter { !$0.0 }.map(\.1))
+        return Tastes(liked: with.filter(\.0).map(\.1), disliked: with.filter { !$0.0 }.map(\.1), likings: c.likings)
     }
     private func write(_ bookId: String, _ o: Opinion?) {
         if let o = o?.fitted { if o != opinion(bookId) { commit(Step(opinions: [bookId: o])) } } else if opinion(bookId) != nil { commit(Step(unopinions: [bookId])) }
@@ -516,7 +525,7 @@ public actor Store {
     public func backup() throws -> Data {
         // Better no backup than an empty one that looks right.
         guard waiting == nil else { throw BackupError.notReady }
-        return try Backup(lists: lists(), opinions: c.opinions ?? [:], words: words(), wished: wished(), hidden: c.hidden ?? [], days: c.days ?? [:], finished: c.finished ?? [], pace: c.pace).data()
+        return try Backup(lists: lists(), opinions: c.opinions ?? [:], words: words(), wished: wished(), hidden: c.hidden ?? [], days: c.days ?? [:], finished: c.finished ?? [], pace: c.pace, likings: c.likings).data()
     }
     /// Adds to what is here and never deletes: where both say something, what is here stays. Returns how many things were added.
     public func restore(_ data: Data) throws -> Int {
@@ -551,8 +560,10 @@ public actor Store {
         step.finished = finished
         if c.pace == nil, let p = b.pace, p.positions.isFinite, p.seconds.isFinite, p.positions > 0, (5.0...400).contains(p.seconds / p.positions) { step.pace = p }
 
+        if c.likings == nil { step.likings = b.likings }
+
         let count = names.count + books.count + opinions.count + (words.count - had) + wishes.count + hidden.count + days.count + finished.count
-        if count > 0 || step.pace != nil { commit(step) }
+        if count > 0 || step.pace != nil || step.likings != nil { commit(step) }
         return count
     }
 }

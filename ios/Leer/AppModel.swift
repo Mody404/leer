@@ -3,7 +3,7 @@ import LeerCore
 import SwiftUI
 import UIKit
 
-enum AppTab: Hashable { case reading, library, downloads, recap }
+enum AppTab: Hashable { case reading, discover, library, downloads, recap }
 
 /// How deep a tab is. Kept apart from the screens, so that they can be drawn again without losing where the person was.
 @MainActor
@@ -41,8 +41,12 @@ final class AppModel: ObservableObject {
     @Published var newListWith: [Book]?
     /// A book just finished, to ask what it was like.
     @Published var asking: Book?
+    /// The questions about tastes are on screen.
+    @Published var askingTastes = false
+    /// Goes up when they are answered anew.
+    @Published private(set) var tastesChanged = 0
     let downloads = Downloads()
-    let routes: [AppTab: Route] = [.reading: Route(), .library: Route(), .downloads: Route(), .recap: Route()]
+    let routes: [AppTab: Route] = [.reading: Route(), .discover: Route(), .library: Route(), .downloads: Route(), .recap: Route()]
 
     private(set) var server: URL?
     private(set) var api: API?
@@ -99,6 +103,7 @@ final class AppModel: ObservableObject {
             wished = wishes
             await readThumbs()
             lists = await store.lists()
+            if await store.likings() == nil, !UserDefaults.standard.bool(forKey: askedKey), !UserDefaults.standard.bool(forKey: "sin-preguntas") { askingTastes = true }
             await sync.now()
             reload()
             await downloads.catchUp(onlyWifi: Preferences.onlyWifi)
@@ -111,6 +116,13 @@ final class AppModel: ObservableObject {
         if resuming, let last = d.data(forKey: "ultimo-libro"), d.data(forKey: lastKey) == nil { d.set(last, forKey: lastKey) }
         if resuming, let old = d.string(forKey: "busquedas"), d.object(forKey: "busquedas-\(owner)") == nil { d.set(old.split(separator: "\n").map(String.init), forKey: "busquedas-\(owner)") }
         d.removeObject(forKey: "ultimo-libro"); d.removeObject(forKey: "busquedas")
+    }
+    private var askedKey: String { "gustos-preguntados-\(owner)" }
+    /// They are asked by themselves only once; afterwards, from Descubrir or from the profile.
+    func tastesAnswered(_ yes: Bool) {
+        UserDefaults.standard.set(true, forKey: askedKey)
+        askingTastes = false
+        if yes { tastesChanged += 1; tab = .discover }
     }
     private var lastKey: String { "ultimo-libro-\(owner)" }
 
@@ -128,11 +140,12 @@ final class AppModel: ObservableObject {
     }
     private func forget() {
         Secret.write(nil)
-        account = false; openAt = nil; opens = []; wished = []; thumbs = [:]; known = [:]
+        account = false; askingTastes = false; openAt = nil; opens = []; wished = []; thumbs = [:]; known = [:]
         lists = []; newListWith = nil; asking = nil; reading = nil
         user = nil; api = nil; store = nil; sync = nil
         searches = []
         downloads.leave()
+        Task { await Learned.shared.forget() }
         Finder.clear()
         UIApplication.shared.shortcutItems = []
     }

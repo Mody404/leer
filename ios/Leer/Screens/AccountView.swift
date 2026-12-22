@@ -38,7 +38,7 @@ struct AccountView: View {
                 }
                 Section {
                     Toggle("Datos de los libros en internet", isOn: $online).tint(Color.leaf)
-                } footer: { Text("Al abrir la ficha de un libro, busca su valoración, su resumen y su autor en Apple Books, Open Library y Wikipedia. Se les envía el título y el autor, nunca quién eres ni lo que lees.") }
+                } footer: { Text("Al abrir la ficha de un libro o verlo en Descubrir, busca su valoración, su resumen y su autor en Apple Books, Open Library y Wikipedia. Se les envía el título y el autor, nunca quién eres ni lo que lees.") }
                 Section {
                     Toggle("Recordatorio diario", isOn: Binding<Bool>(get: { reminder }, set: { turn($0) })).tint(Color.leaf)
                     if reminder { DatePicker("Hora", selection: hour, displayedComponents: .hourAndMinute) }

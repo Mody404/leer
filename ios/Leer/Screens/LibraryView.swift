@@ -402,24 +402,41 @@ struct GenresView: View {
     @State private var problem = ""
     @State private var typed = ""
     @State private var byCount = false
+    @State private var learned: [Genre: Int] = [:]
 
     private var shown: [LeerCore.Category] {
         let found = typed.isEmpty ? all : all.filter { $0.name.localizedStandardContains(typed) }
         return byCount ? found.sorted { ($1.count, $0.name) < ($0.count, $1.name) } : found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    /// Folders by the kind of book they speak of, the kinds with most books first.
+    private var kinds: [(genre: Genre, count: Int)] {
+        var n: [Genre: Int] = learned
+        for c in all { for g in Genre.of(c.name) { n[g, default: 0] += c.count } }
+        return n.sorted { ($1.value, $0.key.name) < ($0.value, $1.key.name) }.map { ($0.key, $0.value) }
+    }
+    private var others: [LeerCore.Category] { typed.isEmpty ? shown.filter { Genre.of($0.name).isEmpty } : shown }
+
     var body: some View {
         List {
             if !problem.isEmpty { Trouble(text: problem) { await load() }.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
+            if typed.isEmpty, !kinds.isEmpty {
+                Section {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
+                        ForEach(kinds, id: \.genre) { k in tile(k.genre, k.count) }
+                    }
+                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                }
+            }
             Section {
                 if !ready && problem.isEmpty { ForEach(0..<10, id: \.self) { _ in Ghost(height: 20).padding(.vertical, 6) } }
-                ForEach(shown, id: \.name) { c in
+                ForEach(others, id: \.name) { c in
                     NavigationLink(value: Shelf(title: c.name, category: c.name)) {
                         HStack { Text(c.name).foregroundStyle(Color.ink); Spacer(); Text(c.count.formatted(.number.locale(Locale(identifier: "es")))).monospacedDigit().foregroundStyle(Color.quiet) }
                     }
                     .accessibilityLabel("\(c.name), \(c.count) libros")
                 }
-            }
+            } header: { if typed.isEmpty, !kinds.isEmpty, !others.isEmpty { Text("Otras carpetas") } }
             .listRowBackground(Color.surface)
         }
         .scrollContentBackground(.hidden).background(Color.page)
@@ -428,12 +445,97 @@ struct GenresView: View {
         .navigationTitle("Géneros")
         .whenBack(!problem.isEmpty) { await load() }
         .toolbar {
-            Menu { Picker("Orden", selection: $byCount) { Text("Por nombre").tag(false); Text("Con más libros").tag(true) } } label: { Image(systemName: "arrow.up.arrow.down") }.accessibilityLabel("Ordenar")
+            Menu { Picker("Orden de las carpetas", selection: $byCount) { Text("Por nombre").tag(false); Text("Con más libros").tag(true) } } label: { Image(systemName: "arrow.up.arrow.down") }.accessibilityLabel("Ordenar")
         }
         .task { if !ready { await load() } }
     }
+    private func tile(_ g: Genre, _ n: Int) -> some View {
+        // Each link by itself: in a list, a row with several would open them all.
+        Button { model.go(GenreRoom(genre: g)) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: g.icon).font(.system(size: 18)).foregroundStyle(Color.leaf).frame(width: 26).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(g.name).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(n == 1 ? "1 libro" : "\(n.formatted(.number.locale(Locale(identifier: "es")))) libros").font(.caption).foregroundStyle(Color.quiet)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12).frame(maxWidth: .infinity, minHeight: 60)
+            .background(Color.surface, in: RoundedRectangle(cornerRadius: min(14, Appearance.shared.corners.block), style: .continuous)).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityElement(children: .combine)
+    }
     private func load() async {
+        learned = await Learned.shared.counts()
         do { all = try await model.api?.categories() ?? []; ready = true; problem = "" } catch { if !Task.isCancelled { problem = model.message(error) } }
+    }
+}
+
+/// One kind of book: its folders, each with some of its books, and those that turned out to be of this kind.
+struct GenreRoom: Hashable { let genre: Genre }
+struct GenreView: View {
+    let genre: Genre
+    @EnvironmentObject private var model: AppModel
+    @State private var rows: [(folder: LeerCore.Category, books: [Book])] = []
+    @State private var learned: [Book] = []
+    @State private var ready = false
+    @State private var problem = ""
+    @State private var unread = false
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 28) {
+                Toggle("Solo sin empezar", isOn: $unread).tint(Color.leaf)
+                if !problem.isEmpty { Trouble(text: problem) { await load() } }
+                else if !ready { ForEach(0..<3, id: \.self) { _ in GhostRow() } }
+                ForEach(rows, id: \.folder.name) { r in
+                    if !r.books.isEmpty {
+                        VStack(alignment: .leading, spacing: 14) {
+                            NavigationLink(value: Shelf(title: r.folder.name, category: r.folder.name)) {
+                                HStack(spacing: 6) {
+                                    Text(r.folder.name).font(.headline).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
+                                    Text(r.folder.count.formatted(.number.locale(Locale(identifier: "es")))).font(.subheadline).foregroundStyle(Color.quiet)
+                                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet).accessibilityHidden(true)
+                                }.frame(minHeight: 36)
+                            }.buttonStyle(.plain)
+                            row(r.books)
+                        }
+                    }
+                }
+                if !learned.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) { Text(rows.isEmpty ? "Los que conocemos" : "En otras carpetas").font(.headline).foregroundStyle(Color.ink); row(learned) }
+                }
+                if ready, learned.isEmpty, rows.allSatisfy({ $0.books.isEmpty }) { Blank(icon: genre.icon, title: "Nada por aquí", text: unread ? "Ya has empezado todos." : "") }
+            }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+        }
+        .background(Color.page)
+        .navigationTitle(genre.name)
+        .whenBack(!problem.isEmpty) { await load() }
+        .task(id: unread) { await load() }
+    }
+    private func row(_ books: [Book]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 14) { ForEach(books) { b in NavigationLink(value: b) { Cover(book: b, width: 104) }.buttonStyle(.plain).bookMenu(b) } }.padding(.bottom, 10)
+        }
+    }
+    private func load() async {
+        guard let api = model.api else { return }
+        let onlyNew = unread
+        do {
+            let folders = try await api.categories().filter { Genre.of($0.name).contains(genre) }.sorted { ($1.count, $0.name) < ($0.count, $1.name) }
+            var out: [(folder: LeerCore.Category, books: [Book])] = []
+            for f in folders.prefix(12) {
+                var q = Query(category: f.name); q.sort = .added
+                if onlyNew { q.status = .notStarted }
+                out.append((f, Array(try await api.books(q, page: 0).items.prefix(30))))
+                guard !Task.isCancelled else { return }
+                rows = out
+            }
+            rows = out
+            learned = await model.withProgress(await Learned.shared.books(genre)).filter { !onlyNew || ($0.finished != true && ($0.progress ?? 0) == 0) }
+            ready = true; problem = ""
+        } catch { if !Task.isCancelled { problem = model.message(error) } }
     }
 }
 

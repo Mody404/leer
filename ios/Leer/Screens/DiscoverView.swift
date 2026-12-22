@@ -1,0 +1,238 @@
+import LeerCore
+import SwiftUI
+
+/// Books one at a time: to the right the one that appeals, to the left the one that does not.
+struct DiscoverView: View {
+    struct Card: Identifiable {
+        var suggestion: Suggestion, book: Book, facts: Facts?, kinds: Set<Genre>
+        var id: String { book.id }
+        var summary: String {
+            let mine = Note.text(book.description ?? "")
+            if mine.count < 120, let s = facts?.summary, s.count > mine.count { return s }
+            return mine.isEmpty ? facts?.work?.text ?? "" : mine
+        }
+    }
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var still
+    @AppStorage(FactsBook.key) private var online = true
+    @State private var rest: [Suggestion] = []
+    /// Ready to be shown, the one in sight first.
+    @State private var cards: [Card] = []
+    @State private var last: (card: Card, wanted: Bool)?
+    @State private var mood: Mood?
+    @State private var drag = CGSize.zero
+    @State private var batch = 0
+    @State private var turn = 0
+    @State private var filling = false
+    @State private var over = false
+    @State private var problem = ""
+    @State private var likings = Likings()
+    @State private var leaving = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            moods
+            GeometryReader { g in
+                ZStack {
+                    if let c = cards.first {
+                        if cards.count > 1 { face(cards[1], g.size).scaleEffect(0.96).allowsHitTesting(false).accessibilityHidden(true) }
+                        face(c, g.size)
+                            .overlay(alignment: .top) { verdict }
+                            .offset(x: drag.width, y: drag.height * 0.15).rotationEffect(.degrees(still ? 0 : Double(drag.width / 28)))
+                            .simultaneousGesture(swipe(g.size.width)).id(c.id)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityAction(named: Text("Me interesa")) { choose(true) }
+                            .accessibilityAction(named: Text("Pasar")) { choose(false) }
+                    } else if !problem.isEmpty {
+                        Blank(icon: "wifi.slash", title: "No se han podido traer libros", text: problem) { Button("Reintentar") { Task { await start() } }.buttonStyle(Filled(secondary: true)).padding(.top, 6) }
+                    } else if over {
+                        Blank(icon: "checkmark.circle", title: "No hay más por ahora", text: mood == nil ? "Vuelve mañana o pide otra tanda." : "Prueba con otra cosa que te apetezca.") {
+                            Button("Otra tanda") { turn += 1; Task { await start() } }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
+                        }
+                    } else { Ghost(height: g.size.height).accessibilityLabel("Buscando libros para ti") }
+                }
+                .frame(width: g.size.width, height: g.size.height)
+            }
+            .frame(maxWidth: 560).padding(.horizontal, 20)
+            buttons.padding(.bottom, 12)
+        }
+        .frame(maxWidth: .infinity)
+        .background(Color.page)
+        .navigationTitle("Descubrir").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            Button { model.askingTastes = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("Cambiar tus gustos")
+        }
+        .task(id: "\(model.day)-\(model.tastesChanged)") { await start() }
+        .whenBack(!problem.isEmpty) { await start() }
+    }
+
+    // MARK: What is seen
+
+    private var moods: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip("Todo", on: mood == nil) { mood = nil }
+                ForEach(Mood.allCases) { m in chip(m.name, on: mood == m) { mood = mood == m ? nil : m } }
+            }
+            .padding(.horizontal, 20)
+        }
+        .onChange(of: mood) { _ in Task { await start() } }
+    }
+    private func chip(_ name: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button { action(); Haptic.tap() } label: {
+            Text(name).font(.subheadline.weight(on ? .semibold : .regular)).padding(.horizontal, 14).frame(minHeight: 40)
+                .foregroundStyle(on ? Color.onInk : Color.ink).background(on ? Color.ink : Color.surface, in: Capsule()).contentShape(Capsule())
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func face(_ c: Card, _ size: CGSize) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Appearance.shared.corners.block, style: .continuous)
+        return ScrollView {
+            VStack(spacing: 12) {
+                Cover(book: c.book, width: min(190, size.width * 0.46, max(90, size.height * 0.3))).padding(.top, 20)
+                VStack(spacing: 4) {
+                    Text(c.book.title).font(.title(.title2)).foregroundStyle(Color.ink)
+                    if !c.book.authors.isEmpty { Text(c.book.authors.joined(separator: ", ")).font(.subheadline).foregroundStyle(Color.quiet) }
+                }
+                .multilineTextAlignment(.center)
+                Text(facts(c)).font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.center)
+                if !c.suggestion.reason.isEmpty { Text(c.suggestion.reason).font(.footnote.weight(.semibold)).foregroundStyle(Color.leaf).multilineTextAlignment(.center) }
+                if !c.summary.isEmpty {
+                    Text(c.summary).font(.system(.body, design: .serif)).lineSpacing(4).foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+                } else { Text("Este libro no tiene resumen.").font(.footnote).foregroundStyle(Color.quiet).padding(.top, 4) }
+            }
+            .padding(.horizontal, 20).padding(.bottom, 24)
+        }
+        .frame(width: min(size.width, 560), height: size.height)
+        .background(Color.surface, in: shape).clipShape(shape)
+        .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
+    }
+    private func facts(_ c: Card) -> String {
+        let kinds = c.kinds.map(\.name).sorted()
+        let score = c.facts?.scores.max { $0.votes < $1.votes }.map { "\($0.stars.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "es")))) de 5 en \($0.source)" }
+        return ([kinds.isEmpty ? (c.book.category.isEmpty ? nil : c.book.category) : kinds.prefix(3).joined(separator: ", "), c.book.series, c.facts?.pages.map { "unas \($0) páginas" }, c.book.year ?? c.facts?.year.map(String.init), score] as [String?]).compactMap { $0 }.joined(separator: "\n")
+    }
+    @ViewBuilder private var verdict: some View {
+        if abs(drag.width) > 30 {
+            let yes = drag.width > 0
+            Label(yes ? "Me interesa" : "Pasar", systemImage: yes ? "bookmark.fill" : "xmark").font(.headline).foregroundStyle(Color.onInk)
+                .padding(.horizontal, 18).padding(.vertical, 10).background(yes ? Color.leaf : Color.ink, in: Capsule())
+                .padding(.top, 16).opacity(min(1, Double(abs(drag.width) - 30) / 60)).accessibilityHidden(true)
+        }
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 18) {
+            round("arrow.uturn.backward", "Deshacer", small: true) { undo() }.disabled(last == nil || leaving).opacity(last == nil ? 0.4 : 1)
+            round("xmark", "Pasar") { choose(false) }.disabled(cards.isEmpty || leaving)
+            round("bookmark.fill", "Me interesa", filled: true) { choose(true) }.disabled(cards.isEmpty || leaving)
+            round("info", "Ver la ficha", small: true) { if let b = cards.first?.book { model.go(b, in: .discover) } }.disabled(cards.isEmpty)
+        }
+    }
+    private func round(_ icon: String, _ label: String, small: Bool = false, filled: Bool = false, action: @escaping () -> Void) -> some View {
+        let side: CGFloat = small ? 48 : 62
+        return Button(action: action) {
+            Image(systemName: icon).font(.system(size: small ? 17 : 23, weight: .semibold)).frame(width: side, height: side)
+                .foregroundStyle(filled ? Color.onLeaf : Color.ink).background(filled ? Color.leaf : Color.surface, in: Circle()).contentShape(Circle())
+        }
+        .buttonStyle(.plain).accessibilityLabel(label)
+    }
+
+    // MARK: Choosing
+
+    private func swipe(_ width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 18)
+            .onChanged { d in
+                // Up and down is for reading the summary.
+                if drag != .zero || abs(d.translation.width) > abs(d.translation.height) * 1.3 { drag = d.translation }
+            }
+            .onEnded { d in
+                guard drag != .zero else { return }
+                if abs(d.translation.width) > width * 0.28 || abs(d.predictedEndTranslation.width) > width * 0.8 { choose(d.translation.width > 0) }
+                else { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { drag = .zero } }
+            }
+    }
+    private func choose(_ wanted: Bool) {
+        guard let c = cards.first, !leaving else { return }
+        leaving = true
+        Haptic.tap()
+        withAnimation(.easeIn(duration: still ? 0 : 0.18)) { drag = CGSize(width: wanted ? 700 : -700, height: drag.height) }
+        likings.learn(c.kinds, wanted: wanted)
+        let learned = likings
+        Task {
+            if wanted { model.wish(c.book, true, quietly: true); model.say("Guardado en Quiero leer") } else { await model.store?.hideSuggestion(c.id) }
+            await model.store?.setLikings(learned)
+            if !still { try? await Task.sleep(for: .milliseconds(190)) }
+            if cards.first?.id == c.id { cards.removeFirst() }
+            last = (c, wanted); drag = .zero; leaving = false
+            await fill()
+        }
+    }
+    private func undo() {
+        guard let (c, wanted) = last else { return }
+        last = nil
+        likings.learn(c.kinds, wanted: wanted, back: true)
+        let learned = likings
+        withAnimation(.easeOut(duration: 0.2)) { cards.insert(c, at: 0) }
+        Haptic.tap()
+        Task {
+            if wanted { model.wish(c.book, false, quietly: true) } else { await model.store?.showSuggestion(c.id) }
+            await model.store?.setLikings(learned)
+        }
+    }
+
+    // MARK: Fetching
+
+    private func start() async {
+        guard let api = model.api, let store = model.store else { return }
+        batch += 1
+        let mine = batch
+        cards = []; rest = []; over = false; problem = ""; last = nil; filling = false
+        let day = "\(Day.today())-\(turn)", tastes = await store.tastes(), hidden = await store.hiddenSuggestions()
+        likings = tastes.likings ?? Likings()
+        do {
+            let h = try await api.history(day: Day.today())
+            let suited = await api.suggestions(from: h, day: day, hidden: hidden, tastes: tastes)
+            let deck = await Suggestions.deck(suited: suited, from: h, tastes: tastes, hidden: hidden, day: day) { try await api.books($0, page: $1) }
+            guard mine == batch, !Task.isCancelled else { return }
+            rest = deck
+            await fill()
+        } catch { if mine == batch, !Task.isCancelled { problem = model.message(error) } }
+    }
+
+    /// Keeps a few ready, so that the next one is there at once.
+    private func fill() async {
+        guard !filling else { return }
+        filling = true
+        let mine = batch, wantsMood = mood
+        var spare: [Card] = [], misses = 0
+        while mine == batch, cards.count < 3, !rest.isEmpty {
+            let s = rest.removeFirst()
+            guard let c = await prepare(s), mine == batch else { continue }
+            if likings.avoids(c.kinds) { continue }
+            if let wantsMood {
+                switch wantsMood.fits(c.kinds, pages: c.facts?.pages) {
+                case true?: break
+                case false?: misses += 1; if misses > 25 { rest = [] }; continue
+                case nil: spare.append(c); misses += 1; if misses > 25 { rest = [] }; continue
+                }
+            }
+            cards.append(c)
+        }
+        guard mine == batch else { return }
+        // Of these nothing is known. Better than nothing at all.
+        if cards.isEmpty { cards = Array(spare.prefix(3)) }
+        over = cards.isEmpty
+        filling = false
+    }
+    private func prepare(_ s: Suggestion) async -> Card? {
+        async let full = try? model.api?.book(s.id)
+        async let facts = online ? FactsBook.shared.facts(for: s.book) : nil
+        let book = await full ?? s.book, f = await facts
+        var kinds = Genre.of(book.category)
+        if kinds.isEmpty { kinds = Genre.of(f?.genres ?? []) }
+        if !kinds.isEmpty { await Learned.shared.note(book, kinds) }
+        return Card(suggestion: s, book: book, facts: f, kinds: kinds)
+    }
+}

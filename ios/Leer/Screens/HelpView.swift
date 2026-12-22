@@ -42,6 +42,10 @@ struct NewsView: View {
         List {
             Section("Lo último") {
                 Explained(icon: "hand.thumbsup", title: "Me gusta y no me gusta", text: "En la ficha de cada libro. Las sugerencias lo tienen en cuenta.")
+                Explained(icon: "rectangle.stack", title: "Descubrir", text: "Libros de uno en uno, con su resumen. Desliza a la derecha los que te interesen y a la izquierda los que no.")
+                Explained(icon: "slider.horizontal.3", title: "Tus gustos", text: "Unas preguntas para acertar más. Puedes cambiarlas en Descubrir.")
+                Explained(icon: "square.grid.2x2", title: "Géneros ordenados", text: "Las carpetas de la biblioteca, juntas por género.")
+                Explained(icon: "waveform", title: "Mejor voz", text: "Leer en voz alta elige sola la mejor voz que tengas, y te explica cómo bajar otras gratis.")
                 Explained(icon: "person.text.rectangle", title: "Tu perfil de lector", text: "En Recap: tus géneros y autores preferidos, libros elegidos para ti y otros para cambiar.")
                 Explained(icon: "books.vertical", title: "Parecidos a este", text: "En cada ficha, otros libros de tu biblioteca del mismo estilo y de otros autores.")
                 Explained(icon: "calendar.badge.clock", title: "Cuándo lo acabarás", text: "Con lo que lees al día, la fecha en que terminarás el libro.")

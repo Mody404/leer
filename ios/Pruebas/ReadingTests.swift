@@ -4,6 +4,8 @@ import XCTest
 /// order against a server with the books of ci/ios/library.mjs; test2Offline runs on its own afterwards, with the server off.
 final class ReadingTests: XCTestCase {
     private let app = XCUIApplication()
+    /// The questions of the first time would be over everything else.
+    private func launch(asking: Bool = false) { app.launchArguments = asking ? [] : ["-sin-preguntas", "YES"]; app.launch() }
 
     override func setUp() { continueAfterFailure = false }
 
@@ -57,7 +59,7 @@ final class ReadingTests: XCTestCase {
 
     /// Starts the app, and signs in if it asks to.
     private func enter(picture: Bool = false, line: UInt = #line) {
-        app.launch()
+        launch()
         let server = app.textFields["Servidor"], library = app.buttons["Biblioteca"].firstMatch
         if !until(60, { server.exists || library.exists }) { fail("la app no arranca", line: line) }
         guard server.exists else { return }
@@ -383,6 +385,31 @@ final class ReadingTests: XCTestCase {
         down.tap(); XCTAssertTrue(until { !down.isSelected && !up.isSelected }, "no se puede quitar")
     }
 
+    /// The questions, and choosing books by sliding them.
+    func testGDiscover() {
+        enter(); tab("Descubrir")
+        see(app.buttons["Cambiar tus gustos"]).tap()
+        see(text("¿Qué te gusta leer?")); still(); photo("35-gustos")
+        app.buttons["Suspense"].tap(); XCTAssertTrue(until { self.app.buttons["Suspense"].isSelected })
+        for _ in 0..<5 { app.buttons["Seguir"].tap() }
+        see(text("¿Tienes autores favoritos?")); still(); photo("36-autores")
+        app.buttons["Empezar a descubrir"].tap()
+        let yes = see(app.buttons["Me interesa"]), no = app.buttons["Pasar"]
+        XCTAssertTrue(until(60) { yes.isEnabled }, "no sale ningún libro"); still(); photo("37-descubrir")
+        no.tap()
+        let back = app.buttons["Deshacer"]
+        XCTAssertTrue(until(20) { back.isEnabled }, "no se puede deshacer"); back.tap()
+        XCTAssertTrue(until(20) { yes.isEnabled })
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.42)))
+        see(text("Guardado en Quiero leer"), 10); still(); photo("38-siguiente")
+        XCTAssertTrue(until(20) { back.isEnabled }); back.tap() // as it was, for the other tests
+    }
+
+    func testGGenres() {
+        enter(); tab("Biblioteca"); see(button("Géneros")).tap()
+        see(app.navigationBars["Géneros"]); still(); photo("39-generos")
+    }
+
     func testGProfile() {
         enter(); tab("Recap")
         let way = button("Tu perfil de lector")
@@ -435,7 +462,7 @@ final class ReadingTests: XCTestCase {
     // MARK: Without it
 
     func test2Offline() {
-        app.launch()
+        launch()
         tab("Descargas")
         see(button("El faro")); photo("21-sin-conexion")
         button("El faro").tap()

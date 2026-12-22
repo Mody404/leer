@@ -10,14 +10,16 @@ import UIKit
 @MainActor
 final class Voice: NSObject, ObservableObject {
     enum Sleep: Hashable { case off, minutes(Int), chapter }
-    struct Option: Identifiable, Hashable { let id: String; let name: String }
+    struct Option: Identifiable, Hashable { let id: String; let name: String; let natural: Bool }
 
     @Published private(set) var playing = false { didSet { if playing != oldValue { showOutside() } } }
     @Published var sleep = Sleep.off { didSet { armTimer() } }
     /// The voices of this device for the language of the book, the best first.
     let options: [Option]
-    /// Empty for the one the device chooses. Remembered for each language.
-    @Published var chosen: String { didSet { if chosen != oldValue { UserDefaults.standard.set(chosen, forKey: key); synthesizer.config.voiceIdentifier = chosen.isEmpty ? nil : chosen; sayAgain() } } }
+    /// Whether this device has one of the good ones for this language. They are free, but have to be fetched in its Settings.
+    var hasNatural: Bool { options.contains(where: \.natural) }
+    /// Empty for the best there is. Remembered for each language.
+    @Published var chosen: String { didSet { if chosen != oldValue { UserDefaults.standard.set(chosen, forKey: key); synthesizer.config.voiceIdentifier = chosen.isEmpty ? best : chosen; sayAgain() } } }
     var rate: Double { didSet { if rate != oldValue { rater.rate = rate; sayAgain() } } }
     var cover: UIImage? { didSet { showOutside() } }
     var chapterTitle = "" { didSet { if chapterTitle != oldValue { showOutside() } } }
@@ -35,6 +37,7 @@ final class Voice: NSObject, ObservableObject {
     private let book: Book
     private let rater: Rater
     private let key: String
+    private let best: String?
     private let ended: (String?) -> Void
     private var timer: Task<Void, Never>?
     private var starting: Task<Void, Never>?
@@ -56,16 +59,26 @@ final class Voice: NSObject, ObservableObject {
         guard let s = PublicationSpeechSynthesizer(publication: publication, config: .init(defaultLanguage: language, voiceIdentifier: saved.isEmpty ? nil : saved),
                                                    engineFactory: { AVTTSEngine(delegate: rater) }) else { return nil }
         let spanish = Locale(identifier: "es")
-        let voices: [TTSVoice] = s.availableVoices.filterByLanguage(language.removingRegion()).sorted(displayLocale: spanish)
+        // Not the toy ones, nor those that sound like a robot when there is anything else.
+        let all: [TTSVoice] = s.availableVoices.filterByLanguage(language.removingRegion()).filter { !$0.identifier.contains("speech.synthesis.voice") }
+        let plain = all.filter { !$0.identifier.contains(".eloquence.") }
+        func rank(_ v: TTSVoice) -> Int { v.identifier.contains(".premium.") ? 0 : v.identifier.contains(".enhanced.") ? 1 : v.identifier.contains(".super-compact.") ? 3 : 2 }
+        /// Of two as good, the one that speaks as in the book or, failing that, as on this device.
+        let here = [language.code.bcp47, Locale.current.identifier.replacingOccurrences(of: "_", with: "-"), "es-ES"]
+        func near(_ v: TTSVoice) -> Int { here.firstIndex(of: v.language.code.bcp47) ?? here.count }
+        let voices: [TTSVoice] = (plain.isEmpty ? all : plain).sorted(displayLocale: spanish).enumerated().sorted { (rank($0.element), near($0.element), $0.offset) < (rank($1.element), near($1.element), $1.offset) }.map(\.element)
+        let best = voices.first?.identifier
+        self.best = best
         options = voices.map { v in
             let region: String = v.language.localizedRegion(in: spanish).map { " (\($0))" } ?? ""
-            return Option(id: v.identifier, name: v.name + region)
+            let grade = [", la mejor", ", mejorada"]
+            return Option(id: v.identifier, name: v.name + region + (rank(v) < 2 ? grade[rank(v)] : ""), natural: rank(v) < 2)
         }
         // One that has since been removed from the device would leave the list with nothing ticked.
         chosen = voices.contains { $0.identifier == saved } ? saved : ""
         synthesizer = s; self.navigator = navigator; self.book = book; self.rater = rater; self.rate = rate; self.key = key; self.ended = ended
         super.init()
-        if chosen.isEmpty { s.config.voiceIdentifier = nil }
+        if chosen.isEmpty { s.config.voiceIdentifier = best }
         s.delegate = self
         takeControls()
         let center = NotificationCenter.default
@@ -211,6 +224,8 @@ private final class Rater: AVTTSEngineDelegate {
     var rate: Double
     init(rate: Double) { self.rate = rate }
     func avTTSEngine(_ engine: AVTTSEngine, didCreateUtterance u: AVSpeechUtterance) {
+        // A breath between sentences.
+        u.postUtteranceDelay = 0.12
         // Apple's scale is not a plain multiple: 0.5 is normal and little above 0.6 is already twice as fast.
         let normal = AVSpeechUtteranceDefaultSpeechRate
         u.rate = rate <= 1 ? normal * Float(0.5 + rate / 2) : normal + Float(rate - 1) * 0.12

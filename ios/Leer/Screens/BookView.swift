@@ -75,6 +75,8 @@ struct BookView: View {
         .task(id: online) {
             guard online else { facts = nil; return }
             let f = await FactsBook.shared.facts(for: summary)
+            let kinds = Genre.of(f.genres)
+            if !kinds.isEmpty { await Learned.shared.note(summary, kinds) }
             if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { facts = f } }
         }
         .task(id: !coming && downloads.has(summary.id)) {

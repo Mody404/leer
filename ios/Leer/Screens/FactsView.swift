@@ -33,6 +33,33 @@ actor FactsBook {
     }
 }
 
+/// What kind of book each one has turned out to be, for libraries kept in folders that do not say.
+actor Learned {
+    static let shared = Learned()
+    private struct Entry: Codable { var book: Book; var kinds: Set<Genre> }
+    private let file = AppModel.folder.appendingPathComponent("generos-aprendidos.json")
+    private var all: [String: Entry]?
+    private func read() -> [String: Entry] {
+        if let all { return all }
+        let r = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
+        all = r
+        return r
+    }
+    func note(_ b: Book, _ kinds: Set<Genre>) {
+        // The folder already says it.
+        guard Genre.of(b.category).isEmpty else { return }
+        var now = read()
+        guard now[b.id]?.kinds != kinds else { return }
+        now[b.id] = Entry(book: b, kinds: kinds); all = now
+        try? JSONEncoder().encode(now).write(to: file, options: .atomic)
+    }
+    func kinds(_ id: String) -> Set<Genre> { read()[id]?.kinds ?? [] }
+    func books(_ g: Genre) -> [Book] { read().values.filter { $0.kinds.contains(g) }.map(\.book).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } }
+    func counts() -> [Genre: Int] { read().values.reduce(into: [:]) { t, e in for g in e.kinds { t[g, default: 0] += 1 } } }
+    /// Another server gives the same numbers to other books.
+    func forget() { all = [:]; try? FileManager.default.removeItem(at: file) }
+}
+
 /// Like it or not. The one chosen is filled, and touching it again takes it back.
 struct ThumbButtons: View {
     let book: Book
