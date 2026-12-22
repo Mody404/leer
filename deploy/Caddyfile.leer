@@ -1,0 +1,8 @@
+# Ejemplo para Caddy, que consigue el certificado https por su cuenta.
+libros.ejemplo.com {
+	redir / /leer/
+	redir /leer /leer/ permanent
+	handle /leer/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+}

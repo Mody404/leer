@@ -1,0 +1,104 @@
+# Builds the iPhone and iPad app on one of GitHub's Macs, and tries it out in the simulators.
+# Run it by hand: Actions → iOS → Run workflow.
+#
+# The result, Leer.ipa, is NOT signed: install it with Sideloadly or AltStore and any Apple ID.
+name: iOS
+on:
+  workflow_dispatch:
+    inputs:
+      probar:
+        description: Probar también en los simuladores de iPhone y iPad
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency: { group: ios, cancel-in-progress: true }
+
+jobs:
+  app:
+    name: Leer.ipa
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+        working-directory: app
+      - name: App web
+        working-directory: app
+        run: LEER_TARGET=android npm run build && npx cap sync ios
+      - name: Compilar
+        working-directory: app/ios/App
+        run: |
+          set -o pipefail
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$(date +%Y.%-m.%-d)" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" build | tail -40
+      - name: Empaquetar
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/App.app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa" && zip -qry Leer.ipa Payload
+          plutil -p Payload/App.app/Info.plist | grep -E 'Version|Identifier|MinimumOS|DeviceFamily' -A2
+          ls -lh Leer.ipa
+      - uses: actions/upload-artifact@v4
+        with: { name: Leer-ipa, path: '${{ runner.temp }}/ipa/Leer.ipa', if-no-files-found: error }
+
+  prueba:
+    name: Prueba en iPhone y iPad
+    if: inputs.probar
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      PORT: 8099
+      MAESTRO_CLI_NO_ANALYTICS: 1
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: 240000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm, cache-dependency-path: '*/package-lock.json' }
+      - name: Servidor de prueba
+        run: |
+          (cd server && npm ci --no-audit --no-fund && npm run build)
+          export BOOKS_DIR="$RUNNER_TEMP/books" DATA_DIR="$RUNNER_TEMP/data"; mkdir -p "$DATA_DIR"
+          node ci/ios/library.mjs "$BOOKS_DIR"
+          cd server
+          LEER_ADMIN_PASS=prueba-local-123 node dist/cli.js create-admin prueba
+          node dist/cli.js scan
+          nohup node dist/server.js > "$RUNNER_TEMP/server.log" 2>&1 & echo $! > "$RUNNER_TEMP/server.pid"
+      - name: App para el simulador
+        run: |
+          set -o pipefail
+          cd app && npm ci --no-audit --no-fund
+          LEER_TARGET=android npm run build && npx cap sync ios
+          cd ios/App && xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build | tail -20
+      - name: Maestro
+        run: |
+          curl -fsSL https://get.maestro.mobile.dev | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Probar
+        run: |
+          curl -fsS http://localhost:8099/leer/api/health; echo
+          mkdir -p "$RUNNER_TEMP/fotos"; cd "$RUNNER_TEMP/fotos"
+          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/App.app"
+          pick() { xcrun simctl list devices available -j | jq -r --arg n "$1" '[.devices|to_entries[]|select(.key|contains("iOS"))|.value[]|select(.name|startswith($n))]|last|.udid'; }
+          IPHONE="$(pick 'iPhone 16')"; IPAD="$(pick 'iPad Air 11')"
+          for D in "$IPHONE" "$IPAD"; do xcrun simctl boot "$D"; done
+          for D in "$IPHONE" "$IPAD"; do xcrun simctl bootstatus "$D" > /dev/null; xcrun simctl install "$D" "$APP"; done
+          bad=0
+          maestro --device "$IPHONE" test -e DEVICE=iphone "$GITHUB_WORKSPACE/ci/ios/online.yaml" || bad=1
+          maestro --device "$IPAD" test -e DEVICE=ipad "$GITHUB_WORKSPACE/ci/ios/online.yaml" || bad=1
+          kill "$(cat "$RUNNER_TEMP/server.pid")"
+          maestro --device "$IPHONE" test -e DEVICE=iphone "$GITHUB_WORKSPACE/ci/ios/offline.yaml" || bad=1
+          maestro --device "$IPAD" test -e DEVICE=ipad "$GITHUB_WORKSPACE/ci/ios/offline.yaml" || bad=1
+          cp -R ~/.maestro/tests maestro || true
+          exit $bad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas
+          path: |
+            ${{ runner.temp }}/fotos
+            ${{ runner.temp }}/server.log

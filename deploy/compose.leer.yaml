@@ -1,0 +1,16 @@
+# compose.yaml del servidor. Cambia /opt/books por la carpeta de tus libros.
+# El puerto solo se abre para la propia máquina: delante va un proxy con https (ver Caddyfile.leer).
+services:
+  leer:
+    build:
+      context: /opt/leer/src
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    environment:
+      BOOKS_DIR: /books
+      DATA_DIR: /data
+    volumes:
+      - /opt/books:/books:ro
+      - /opt/leer/data:/data
+    ports: ['127.0.0.1:8080:8080']
+    mem_limit: 512m

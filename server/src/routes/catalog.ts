@@ -1,0 +1,121 @@
+import { createReadStream, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import type { FastifyInstance } from 'fastify'
+import type Database from 'better-sqlite3'
+import { PAGE_SIZE, type BookDetail, type BookSummary, type Category, type Home, type Page } from '../../../shared/api'
+import type { Ctx } from '../app'
+import { HttpError } from '../errors'
+import { findCover } from '../scan'
+import { thumbnail } from '../thumbs'
+
+const SELECT = `select b.*, p.progress as p_progress, p.finished as p_finished, p.user_id as p_user
+  from books b left join progress p on p.book_id = b.id and p.user_id = ?`
+const STARTED = '(p.user_id is not null and (p.progress > 0 or p.finished = 1))'
+
+export function toSummary(r: any): BookSummary {
+  const s: BookSummary = {
+    id: r.id, title: r.title, authors: JSON.parse(r.authors), category: r.category,
+    format: r.format, addedAt: r.added_at,
+  }
+  if (r.series) s.series = r.series
+  if (r.p_user != null) {
+    s.progress = r.p_progress
+    s.finished = !!r.p_finished
+  }
+  return s
+}
+
+function toDetail(r: any): BookDetail {
+  const d: BookDetail = { ...toSummary(r), sizeBytes: r.size_bytes }
+  if (r.description) d.description = r.description
+  if (r.language) d.language = r.language
+  if (r.year) d.year = r.year
+  return d
+}
+
+/** Turns free text into a safe FTS5 prefix query; null when there is nothing to search. */
+export function ftsQuery(q: string): string | null {
+  const tokens = q.normalize('NFC').match(/[\p{L}\p{N}]+/gu)
+  if (!tokens) return null
+  return tokens.slice(0, 8).map(t => `"${t}"*`).join(' ')
+}
+
+export function summariesByIds(db: Database.Database, userId: number, ids: string[]): BookSummary[] {
+  if (!ids.length) return []
+  const rows = db.prepare(`${SELECT} where b.id in (${ids.map(() => '?').join(',')})`).all(userId, ...ids) as any[]
+  const byId = new Map(rows.map(r => [r.id, toSummary(r)]))
+  return ids.map(id => byId.get(id)).filter((b): b is BookSummary => !!b)
+}
+
+export default function catalogRoutes(app: FastifyInstance, { db, auth, booksDir, dataDir }: Ctx) {
+  const pre = { preHandler: auth.requireUser }
+  const visible = (id: string) => {
+    const row = db.prepare('select * from books where id = ? and missing = 0').get(id) as any
+    if (!row) throw new HttpError(404, 'Ese libro no existe')
+    return row
+  }
+
+  app.get('/categories', pre, async (): Promise<Category[]> =>
+    db.prepare('select category as name, count(*) as count from books where missing = 0 group by category order by category').all() as Category[])
+
+  app.get('/books', pre, async (req): Promise<Page<BookSummary>> => {
+    const q = req.query as Record<string, string | undefined>
+    const page = Math.max(0, Math.floor(Number(q.page)) || 0)
+    const where = ['b.missing = 0']
+    const args: unknown[] = []
+    if (q.status === 'in-progress') where.push(`${STARTED} and p.finished = 0`)
+    else if (q.status === 'finished') where.push('p.finished = 1')
+    else if (q.status === 'not-started') where.push(`not ${STARTED}`)
+    if (q.category) { where.push('b.category = ?'); args.push(q.category) }
+    if (q.series) { where.push('b.series = ?'); args.push(q.series) }
+    if (q.author) { where.push('exists (select 1 from json_each(b.authors) where value = ?)'); args.push(q.author) }
+    const match = q.q ? ftsQuery(q.q) : null
+    if (match) { where.push('b.rowid in (select rowid from books_fts where books_fts match ?)'); args.push(match) }
+    const order = q.sort === 'author' ? 'b.author_sort collate nocase, b.title collate nocase'
+      : q.sort === 'added' ? 'b.added_at desc, b.title collate nocase'
+      : 'b.title collate nocase'
+    const from = `from books b left join progress p on p.book_id = b.id and p.user_id = ? where ${where.join(' and ')}`
+    const total = db.prepare(`select count(*) ${from}`).pluck().get(req.user.id, ...args) as number
+    const rows = db.prepare(`select b.*, p.progress as p_progress, p.finished as p_finished, p.user_id as p_user ${from} order by ${order}, b.id limit ? offset ?`)
+      .all(req.user.id, ...args, PAGE_SIZE, page * PAGE_SIZE)
+    return { items: rows.map(toSummary), total, page }
+  })
+
+  app.get('/home', pre, async (req): Promise<Home> => ({
+    continueReading: (db.prepare(`${SELECT} where b.missing = 0 and ${STARTED} and p.finished = 0 order by p.updated_at desc limit 10`).all(req.user.id) as any[]).map(toSummary),
+    recentlyAdded: (db.prepare(`${SELECT} where b.missing = 0 order by b.added_at desc, b.title limit 20`).all(req.user.id) as any[]).map(toSummary),
+  }))
+
+  app.get('/books/:id', pre, async (req): Promise<BookDetail> => {
+    const { id } = req.params as { id: string }
+    const row = db.prepare(`${SELECT} where b.id = ? and b.missing = 0`).get(req.user.id, id)
+    if (!row) throw new HttpError(404, 'Ese libro no existe')
+    return toDetail(row)
+  })
+
+  app.get('/books/:id/cover', pre, async (req, reply) => {
+    const row = visible((req.params as { id: string }).id)
+    const width = (req.query as { w?: string }).w === '480' ? 480 : 240
+    const buf = await thumbnail(dataDir, row.id, width, () => (row.has_cover ? findCover(dirname(join(booksDir, row.path))) : null))
+    if (!buf) throw new HttpError(404, 'Sin portada')
+    return reply.header('content-type', 'image/jpeg').header('cache-control', 'private, max-age=604800').send(buf)
+  })
+
+  app.get('/books/:id/file', pre, async (req, reply) => {
+    const row = visible((req.params as { id: string }).id)
+    const file = join(booksDir, row.path)
+    let size: number
+    try { size = statSync(file).size } catch { throw new HttpError(404, 'El archivo de este libro no está disponible') }
+    reply.header('content-type', row.format === 'epub' ? 'application/epub+zip' : 'application/pdf')
+      .header('accept-ranges', 'bytes').header('cache-control', 'private, no-store')
+    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
+    if (m && (m[1] || m[2])) {
+      let start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]))
+      let end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1
+      if (start > end || start >= size) return reply.status(416).header('content-range', `bytes */${size}`).send()
+      return reply.status(206).header('content-range', `bytes ${start}-${end}/${size}`).header('content-length', end - start + 1)
+        .send(createReadStream(file, { start, end }))
+    }
+    return reply.header('content-length', size).send(createReadStream(file))
+  })
+}

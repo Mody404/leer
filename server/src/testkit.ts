@@ -1,0 +1,63 @@
+// Test-only helpers.
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type Database from 'better-sqlite3'
+import type { FastifyInstance, LightMyRequestResponse } from 'fastify'
+import { openDb } from './db'
+import { buildApp } from './app'
+import { createUser } from './auth'
+
+export const API = '/leer/api'
+
+export interface Kit {
+  db: Database.Database
+  app: FastifyInstance
+  booksDir: string
+  dataDir: string
+  tokens: { ana: string; luis: string; jefa: string }
+  ids: { ana: number; luis: number; jefa: number }
+  req(method: string, url: string, token?: string, payload?: unknown, headers?: Record<string, string>): Promise<LightMyRequestResponse>
+}
+
+export async function makeKit(): Promise<Kit> {
+  const db = openDb(':memory:')
+  const booksDir = mkdtempSync(join(tmpdir(), 'leer-books-'))
+  const dataDir = mkdtempSync(join(tmpdir(), 'leer-data-'))
+  const app = buildApp({ db, booksDir, dataDir })
+  const tokens: any = {}
+  const ids: any = {}
+  for (const [username, role] of [['ana', 'user'], ['luis', 'user'], ['jefa', 'admin']] as const) {
+    const u = await createUser(db, { username, password: `clave-de-${username}`, role })
+    ids[username] = u.id
+    const res = await app.inject({ method: 'POST', url: `${API}/auth/login`, payload: { username, password: `clave-de-${username}` } })
+    tokens[username] = res.json().token
+  }
+  const req: Kit['req'] = (method, url, token, payload, headers = {}) =>
+    app.inject({
+      method: method as any, url: API + url, payload: payload as any,
+      headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers },
+    })
+  return { db, app, booksDir, dataDir, tokens, ids, req }
+}
+
+export interface SeedBook {
+  id: string; title: string; authors?: string[]; authorSort?: string; category?: string; series?: string
+  format?: 'epub' | 'pdf'; addedAt?: number; missing?: number; path?: string; sizeBytes?: number; hasCover?: number
+}
+
+export function seedBook(db: Database.Database, b: SeedBook) {
+  const authors = b.authors ?? []
+  db.prepare(`insert into books(id, path, category, title, authors, author_sort, series, description, language, year, format, size_bytes, has_cover, added_at, missing)
+    values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    b.id, b.path ?? `${b.category ?? 'General'}/${b.id}/${b.id}.${b.format ?? 'epub'}`, b.category ?? 'General', b.title,
+    JSON.stringify(authors), b.authorSort ?? authors.join(' & '), b.series ?? null, null, 'es', null,
+    b.format ?? 'epub', b.sizeBytes ?? 1000, b.hasCover ?? 0, b.addedAt ?? 1000, b.missing ?? 0)
+  const { rowid } = db.prepare('select rowid from books where id = ?').get(b.id) as any
+  db.prepare('insert into books_fts(rowid, title, authors, series) values (?,?,?,?)').run(rowid, b.title, authors.join(' '), b.series ?? '')
+}
+
+export function seedProgress(db: Database.Database, userId: number, bookId: string, progress: number, updatedAt: number, finished = false, finishedAt: number | null = null) {
+  db.prepare('insert into progress(user_id, book_id, location, progress, updated_at, finished, finished_at) values (?,?,?,?,?,?,?)')
+    .run(userId, bookId, 'loc', progress, updatedAt, finished ? 1 : 0, finished ? (finishedAt ?? updatedAt) : null)
+}

@@ -1,0 +1,13 @@
+# After online.yaml, with the test server switched off: the app is opened again from cold.
+appId: io.github.mody404.leer
+---
+- launchApp: { stopApp: true }
+- extendedWaitUntil: { visible: "Descargas", timeout: 60000 }
+- tapOn: "Descargas"
+- extendedWaitUntil: { visible: "El faro.*", timeout: 20000 }
+- takeScreenshot: ${DEVICE}-09-descargas-sin-conexion
+- tapOn: "El faro.*"
+- extendedWaitUntil: { visible: "Continuar", timeout: 20000 }
+- tapOn: "Continuar"
+- extendedWaitUntil: { visible: "Párrafo .* del capítulo dos.*", timeout: 30000 }
+- takeScreenshot: ${DEVICE}-10-reabierto-sin-conexion

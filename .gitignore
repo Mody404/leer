@@ -1,0 +1,8 @@
+node_modules
+dist
+.superpowers
+app/android
+.env*
+*.log
+dist-android
+*.apk

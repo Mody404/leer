@@ -1,0 +1,7 @@
+{
+  "appId": "io.github.mody404.leer",
+  "appName": "Leer",
+  "webDir": "dist-android",
+  "backgroundColor": "#F2F1EE",
+  "android": { "allowMixedContent": false }
+}

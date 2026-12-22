@@ -1,0 +1,11 @@
+.git
+.superpowers
+docs
+deploy
+**/node_modules
+server/dist
+app/src
+app/android
+app/public
+**/*.log
+.env*
