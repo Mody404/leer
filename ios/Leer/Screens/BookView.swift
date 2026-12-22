@@ -77,7 +77,8 @@ struct BookView: View {
         }
         let mine = await model.store?.position(summary.id)
         // A position this device has not sent yet is newer than anything the server knows.
-        let useMine = mine != nil && (book.progress == nil || (await model.store?.isDirty(summary.id) ?? false))
+        let unsent = await model.store?.isDirty(summary.id) ?? false
+        let useMine = mine != nil && (book.progress == nil || unsent)
         progress = (useMine ? mine?.progress : book.progress) ?? 0
         finished = (useMine ? mine?.finished : book.finished) ?? false
         location = mine?.location ?? ""

@@ -76,7 +76,7 @@ final class Voice: NSObject, ObservableObject {
         // Once a second at most: this runs for every word.
         guard !following, Date().timeIntervalSince(lastMove) > 1, UIApplication.shared.applicationState == .active else { return }
         following = true; lastMove = Date()
-        Task { await navigator.go(to: l, options: .none); following = false }
+        Task { _ = await navigator.go(to: l, options: .none); following = false }
     }
 }
 

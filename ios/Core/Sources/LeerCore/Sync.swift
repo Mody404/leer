@@ -4,6 +4,7 @@ public struct Opening: Equatable, Sendable {
     public var position: Position?
     /// Where this device was, when another one has read further since.
     public var previous: Position?
+    public init(position: Position? = nil, previous: Position? = nil) { self.position = position; self.previous = previous }
 }
 
 /// Keeps the device and the server in step. Everything is saved on the device first; a failure here loses nothing.

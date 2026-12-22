@@ -17,7 +17,7 @@ final class AppModel: ObservableObject {
     private(set) var sync: Sync?
 
     private struct Saved: Codable { var server: URL; var user: User; var token: String }
-    static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("leer", isDirectory: true)
+    nonisolated static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("leer", isDirectory: true)
 
     init() {
         try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)

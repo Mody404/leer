@@ -23,10 +23,12 @@ jobs:
   app:
     name: Leer.ipa
     runs-on: ${{ inputs.mac }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: ci/ios/project.sh
+      - uses: actions/cache/restore@v4
+        with: { path: '${{ runner.temp }}/dd', key: 'app-${{ inputs.mac }}-${{ github.run_id }}', restore-keys: 'app-${{ inputs.mac }}-' }
       - name: Compilar
         working-directory: ios
         run: |
@@ -35,6 +37,10 @@ jobs:
             CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$(date +%Y.%-m.%-d)" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" build > "$RUNNER_TEMP/build.log" 2>&1 && ok=1 || ok=0
           grep -E "(error|warning): " "$RUNNER_TEMP/build.log" | grep -E "error: |/ios/Leer/" | sort -u | head -80
           tail -5 "$RUNNER_TEMP/build.log"; [ $ok = 1 ]
+      # Kept even when it fails: most of the time goes into Readium, which does not change.
+      - uses: actions/cache/save@v4
+        if: always()
+        with: { path: '${{ runner.temp }}/dd', key: 'app-${{ inputs.mac }}-${{ github.run_id }}' }
       - name: Empaquetar
         run: |
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
@@ -49,7 +55,7 @@ jobs:
     name: Prueba en ${{ matrix.device }}
     if: inputs.probar
     runs-on: ${{ inputs.mac }}
-    timeout-minutes: 50
+    timeout-minutes: 80
     strategy: { fail-fast: false, matrix: { device: [iPhone 17, iPad Air 11] } }
     steps:
       - uses: actions/checkout@v4
@@ -65,13 +71,23 @@ jobs:
           node dist/cli.js scan
           nohup node dist/server.js > "$RUNNER_TEMP/server.log" 2>&1 & echo $! > "$RUNNER_TEMP/server.pid"
       - run: ci/ios/project.sh
+      - uses: actions/cache/restore@v4
+        with: { path: '${{ runner.temp }}/dd', key: 'prueba-${{ inputs.mac }}-${{ github.run_id }}-${{ matrix.device }}', restore-keys: 'prueba-${{ inputs.mac }}-' }
+      - name: Compilar para el simulador
+        working-directory: ios
+        run: |
+          xcodebuild -project Leer.xcodeproj -scheme Leer -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -skipPackagePluginValidation \
+            ARCHS="$(uname -m)" build-for-testing > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E "error: " "$RUNNER_TEMP/build.log" | sort -u; tail -5 "$RUNNER_TEMP/build.log"; exit 1; }
+      # Kept even when it fails: most of the time goes into Readium, which does not change.
+      - uses: actions/cache/save@v4
+        if: always()
+        with: { path: '${{ runner.temp }}/dd', key: 'prueba-${{ inputs.mac }}-${{ github.run_id }}-${{ matrix.device }}' }
       - name: Probar
         working-directory: ios
         run: |
           curl -fsS http://localhost:8099/leer/api/health; echo
           ID="$(xcrun simctl list devices available -j | jq -r --arg n "${{ matrix.device }}" '[.devices|to_entries[]|select(.key|contains("iOS"))|.value[]|select(.name|startswith($n))]|last|.udid')"
           run() { xcodebuild -project Leer.xcodeproj -scheme Leer -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -skipPackagePluginValidation -parallel-testing-enabled NO ARCHS="$(uname -m)" "$@"; }
-          run build-for-testing > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E "error: " "$RUNNER_TEMP/build.log" | sort -u; tail -5 "$RUNNER_TEMP/build.log"; exit 1; }
           xcrun simctl bootstatus "$ID" -b > /dev/null
           bad=0
           run test-without-building -only-testing:Pruebas/ReadingTests/test1Reading -resultBundlePath "$RUNNER_TEMP/1.xcresult" 2>&1 | grep -vE '^\s+(t =|\})' | tail -60; [ "${PIPESTATUS[0]}" = 0 ] || bad=1

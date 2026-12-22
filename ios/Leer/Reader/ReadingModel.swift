@@ -3,8 +3,8 @@ import Foundation
 import LeerCore
 import UIKit
 
-struct TocEntry: Identifiable { let id: Int; let title: String; let depth: Int; let go: () -> Void; var isCurrent: () -> Bool = { false } }
-struct Hit: Identifiable { let id: Int; let before: String; let match: String; let after: String; let place: String; let go: () -> Void }
+struct TocEntry: Identifiable { let id: Int; let title: String; let depth: Int; let go: @MainActor () -> Void; var isCurrent: @MainActor () -> Bool = { false } }
+struct Hit: Identifiable { let id: Int; let before: String; let match: String; let after: String; let place: String; let go: @MainActor () -> Void }
 
 /// What both readers share: where the reader is, what is saved, and the way back after a jump.
 @MainActor

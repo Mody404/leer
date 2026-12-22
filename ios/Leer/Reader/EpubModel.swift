@@ -109,9 +109,9 @@ final class EpubModel: ReadingModel {
     private func jump(to link: Link) {
         if let here = navigator.currentLocation { leaving { [weak self] in self?.show(here) } }
         bars = false
-        Task { await navigator.go(to: link, options: .none) }
+        Task { _ = await navigator.go(to: link, options: .none) }
     }
-    private func show(_ l: Locator) { Task { await navigator.go(to: l, options: .none) } }
+    private func show(_ l: Locator) { Task { _ = await navigator.go(to: l, options: .none) } }
 
     // MARK: Taps
 

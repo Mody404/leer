@@ -26,14 +26,18 @@ struct Cover: View {
     @EnvironmentObject private var downloads: Downloads
     @State private var image: UIImage?
 
-    private static let colors: [Color] = [0x7E4A42, 0x4C6159, 0x55555A, 0x4B5F73, 0x5F6B52, 0x6B5C70, 0x84705A, 0x75525B, 0x4F566E].map {
-        Color(red: Double($0 >> 16) / 255, green: Double($0 >> 8 & 255) / 255, blue: Double($0 & 255) / 255)
+    private static let colors: [Int] = [0x7E4A42, 0x4C6159, 0x55555A, 0x4B5F73, 0x5F6B52, 0x6B5C70, 0x84705A, 0x75525B, 0x4F566E]
+    /// Always the same one for the same book.
+    private var color: Color {
+        var hash = 0
+        for c in book.id.unicodeScalars { hash = (hash &* 31 &+ Int(c.value)) & 0xFFFFFF }
+        return Color(rgb: Self.colors[hash % Self.colors.count])
     }
     private var size: Int { width > 150 ? 480 : 240 }
 
     var body: some View {
         ZStack {
-            Self.colors[book.id.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFFFF } % Self.colors.count]
+            color
             if let image = image ?? downloads.cached(book.id, width: size) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
