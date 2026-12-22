@@ -124,6 +124,20 @@ public struct API: SyncAPI {
         }
         return try await get("/books", items)
     }
+    public func suggestions(day: String) async throws -> [Suggestion] {
+        var done = Query(), now = Query()
+        done.status = .finished; done.sort = .added; now.status = .inProgress; now.sort = .added
+        let finished = try await books(done, page: 0).items, reading = try await books(now, page: 0).items
+        return await Suggestions.make(finished: finished, reading: reading, day: day) { try await books($0, page: $1) }
+    }
+    /// Any book that has not been started.
+    public func surprise() async throws -> Book? {
+        var q = Query(); q.status = .notStarted
+        let first = try await books(q, page: 0)
+        guard !first.items.isEmpty else { return nil }
+        let pages = (first.total + first.items.count - 1) / first.items.count
+        return try await books(q, page: Int.random(in: 0..<pages)).items.randomElement() ?? first.items.randomElement()
+    }
     public func fileRequest(_ id: String) -> URLRequest { request("/books/\(enc(id))/file") }
     public func cover(_ id: String, width: Int) async throws -> Data {
         try await send(request("/books/\(enc(id))/cover", query: [URLQueryItem(name: "w", value: String(width))])).0

@@ -37,7 +37,7 @@ struct RecapView: View {
     @ViewBuilder private func content(_ r: Recap) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Tiempo leído").font(.footnote).foregroundStyle(Color.quiet)
-            Text(Format.duration(r.seconds)).font(.system(size: 40, weight: .medium, design: .serif))
+            Text(Format.duration(r.seconds)).font(.title(size: 40))
             if r.streakDays > 0 { Label(r.streakDays == 1 ? "1 día seguido" : "\(r.streakDays) días seguidos", systemImage: "flame").font(.subheadline.weight(.medium)) }
             days(r).padding(.top, 8)
         }.card()
@@ -47,7 +47,7 @@ struct RecapView: View {
                     Cover(book: Book(id: top.id, title: top.title), width: 48)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Lo que más has leído").font(.footnote).foregroundStyle(Color.quiet)
-                        Text(top.title).font(.system(.body, design: .serif).weight(.medium)).multilineTextAlignment(.leading)
+                        Text(top.title).font(.title(.body).weight(.medium)).multilineTextAlignment(.leading)
                         Text(Format.duration(top.seconds)).font(.footnote).foregroundStyle(Color.quiet)
                     }
                 }.card()

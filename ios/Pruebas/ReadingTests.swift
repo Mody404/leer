@@ -52,8 +52,9 @@ final class ReadingTests: XCTestCase {
         see(app.buttons["Cerrar el libro"]); photo("06-barras")
         app.buttons["Ajustes de lectura"].tap()
         see(app.buttons["Tema sepia"]).tap(); pause(1); photo("07-ajustes")
-        app.navigationBars["Ajustes de lectura"].swipeDown(velocity: .fast); gone(app.navigationBars["Ajustes de lectura"])
-        point(0.5, 0.6).tap(); gone(app.buttons["Índice"])
+        point(0.5, 0.2).tap(); gone(app.navigationBars["Ajustes de lectura"])
+        if app.buttons["Índice"].exists { point(0.5, 0.6).tap() }
+        gone(app.buttons["Índice"])
 
         // Two taps at the edge bring the bars and leave the page where it was.
         pause(1)
@@ -69,6 +70,10 @@ final class ReadingTests: XCTestCase {
         let underline = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Subrayar'")).firstMatch
         see(underline, 8); photo("09-menu"); underline.tap()
         pause(1.5); photo("10-subrayado")
+        point(0.35, 0.7).tap()
+        see(app.buttons["Estilo Ondas"], 8).tap(); pause(1); photo("10b-estilos")
+        app.buttons["Color rosa"].tap(); pause(0.5)
+        app.swipeDown(velocity: .fast); pause(1.5); photo("10c-ondas")
         point(0.5, 0.88).tap()
         see(app.buttons["Índice"]).tap()
         see(app.buttons["Subrayados"]).tap(); pause(1); photo("11-lista")
@@ -111,7 +116,13 @@ final class ReadingTests: XCTestCase {
         see(app.buttons["Cerrar el libro"]).tap()
         tab("Recap"); pause(2); photo("18-recap")
         tab("Leyendo"); see(text("También en curso")); pause(1); photo("19-inicio")
-        app.buttons["Tu cuenta"].tap(); see(app.buttons["Cerrar sesión"]); photo("20-cuenta")
+        app.buttons["Tus subrayados"].tap(); see(button("Compartir los de")); photo("20-cuaderno")
+        app.navigationBars.buttons.firstMatch.tap()
+        see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Cerrar sesión"]); photo("20b-cuenta")
+        app.buttons["Aspecto de la app"].tap()
+        see(app.buttons["Plantilla Rosa"]).tap(); pause(1); photo("20c-plantillas")
+        app.navigationBars.buttons.firstMatch.tap(); see(app.buttons["Listo"]).tap(); pause(1); photo("20d-inicio-rosa")
+        tab("Biblioteca"); pause(1.5); photo("20e-biblioteca-rosa")
     }
 
     func test2Offline() {

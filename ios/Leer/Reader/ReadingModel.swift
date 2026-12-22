@@ -46,6 +46,9 @@ class ReadingModel: ObservableObject {
     var view: UIViewController { fatalError() }
     var currentPlace: (location: String, label: String)? { nil }
     var canListen: Bool { false }
+    /// Free space above and below the text inside `view`, so that the bars never have to cover any of it.
+    func margins(safe: (top: CGFloat, bottom: CGFloat)) -> (top: CGFloat, bottom: CGFloat) { safe }
+    var pageIsWhole: Bool { true }
     func applySettings() {}
     func drawMarks() {}
     func go(to location: String, text: String?) {}

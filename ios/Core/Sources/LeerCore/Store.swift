@@ -12,6 +12,8 @@ public actor Store {
         var sessions: [ReadingSession] = []
         /// Positions that lost to another device while their book was closed.
         var replaced: [String: Position] = [:]
+        /// Seconds read each day on this device. Not in the files of the first version.
+        var days: [String: Int]?
     }
 
     private let file: URL
@@ -77,6 +79,8 @@ public actor Store {
     public func marks(_ bookId: String) -> [Mark] {
         c.marks.values.filter { $0.bookId == bookId }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
+    /// Every highlight on this device, the latest first.
+    public func highlights() -> [Mark] { c.marks.values.filter { $0.color != nil }.sorted { $0.createdAt > $1.createdAt } }
     public func put(_ m: Mark) {
         version += 1
         c.marks[m.id] = m
@@ -107,7 +111,8 @@ public actor Store {
 
     // MARK: Reading time
 
-    public func add(_ s: ReadingSession) { c.sessions.append(s); save() }
+    public func add(_ s: ReadingSession) { c.sessions.append(s); c.days = (c.days ?? [:]).merging([s.day: s.seconds], uniquingKeysWith: +); save() }
+    public func seconds(on day: String) -> Int { c.days?[day] ?? 0 }
     func sessions() -> [ReadingSession] { c.sessions }
     func sent(_ ids: Set<String>) { c.sessions.removeAll { ids.contains($0.id) }; save() }
 }

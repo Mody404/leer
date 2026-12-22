@@ -16,6 +16,7 @@ struct AccountView: View {
                     LabeledContent("Servidor", value: model.lastServer)
                     if model.user?.role == .admin { NavigationLink("Administración") { AdminView() } }
                 }
+                Section { NavigationLink { AppearanceView() } label: { Label("Aspecto de la app", systemImage: "paintpalette") } }
                 Section("Cambiar la contraseña") {
                     SecureField("Contraseña actual", text: $current).textContentType(.password)
                     SecureField("Contraseña nueva (8 o más caracteres)", text: $next).textContentType(.newPassword)

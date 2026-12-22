@@ -13,7 +13,11 @@ struct LibraryView: View {
     @State private var problem = ""
     @State private var categories: [LeerCore.Category] = []
 
-    private let columns = [GridItem(.adaptive(minimum: 100, maximum: 130), spacing: 16, alignment: .top)]
+    @EnvironmentObject private var look: Appearance
+    private var width: CGFloat { look.shelf == .big ? 156 : 104 }
+    private var columns: [GridItem] {
+        look.shelf == .list ? [GridItem(.adaptive(minimum: 320), spacing: 20, alignment: .leading)] : [GridItem(.adaptive(minimum: width, maximum: width + 26), spacing: 14, alignment: .top)]
+    }
     private static let statuses: [(Status, String)] = [(.all, "Todos"), (.inProgress, "En curso"), (.notStarted, "Sin empezar"), (.finished, "Terminados")]
     private static let sorts: [(Sort, String)] = [(.title, "Título"), (.author, "Autor"), (.added, "Añadidos hace poco")]
 
@@ -24,9 +28,9 @@ struct LibraryView: View {
                 if let total { Text(total == 1 ? "1 libro" : "\(total.formatted(.number.locale(Locale(identifier: "es")))) libros").font(.footnote).foregroundStyle(Color.quiet) }
                 if !problem.isEmpty { Text(problem).font(.subheadline).foregroundStyle(Color.quiet).card() }
                 if total == 0 { Blank(icon: "magnifyingglass", title: query.text.isEmpty ? "No hay libros aquí" : "Nada con «\(query.text)»") }
-                LazyVGrid(columns: columns, spacing: 22) {
+                LazyVGrid(columns: columns, spacing: look.shelf == .list ? 14 : 22) {
                     ForEach(books) { b in
-                        NavigationLink(value: b) { cell(b) }.buttonStyle(.plain)
+                        NavigationLink(value: b) { if look.shelf == .list { line(b) } else { cell(b) } }.buttonStyle(.plain).bookMenu(b)
                             .onAppear { if b.id == books.last?.id { Task { await more() } } }
                     }
                 }
@@ -40,6 +44,7 @@ struct LibraryView: View {
         .autocorrectionDisabled()
         .toolbar {
             Menu {
+                Picker("Ver como", selection: $look.shelf) { ForEach(ShelfLayout.allCases, id: \.self) { Label($0.name, systemImage: $0.icon).tag($0) } }
                 Picker("Orden", selection: $query.sort) { ForEach(Self.sorts, id: \.0) { Text($0.1).tag($0.0) } }
                 if !categories.isEmpty {
                     Picker("Categoría", selection: $query.category) {
@@ -65,12 +70,27 @@ struct LibraryView: View {
 
     private func cell(_ b: Book) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Cover(book: b)
+            Cover(book: b, width: width)
             Text(b.title).font(.footnote.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
             if b.finished == true { Label("Leído", systemImage: "checkmark").font(.caption2).foregroundStyle(Color.leaf) }
             else if let p = b.progress, p > 0 { Meter(value: p) }
         }
-        .frame(width: 104, alignment: .leading)
+        .frame(width: width, alignment: .leading)
+        .accessibilityElement(children: .ignore).accessibilityLabel(b.title).accessibilityAddTraits(.isButton)
+    }
+
+    private func line(_ b: Book) -> some View {
+        HStack(spacing: 14) {
+            Cover(book: b, width: 48)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(b.title).font(.callout.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
+                Text([b.authors.joined(separator: ", "), b.series].compactMap { $0 }.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet).lineLimit(1)
+                if b.finished == true { Label("Leído", systemImage: "checkmark").font(.caption2).foregroundStyle(Color.leaf) }
+                else if let p = b.progress, p > 0 { Meter(value: p).frame(maxWidth: 160) }
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
         .accessibilityElement(children: .ignore).accessibilityLabel(b.title).accessibilityAddTraits(.isButton)
     }
 

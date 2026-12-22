@@ -8,8 +8,8 @@ struct BookView: View {
     @State private var full: Book?
     @State private var progress = 0.0
     @State private var finished = false
-    @State private var location = ""
     @State private var problem = ""
+    @State private var removing = false
 
     private var book: Book { full ?? downloads.items.first { $0.id == summary.id }?.book ?? summary }
     private var started: Bool { progress > 0 && !finished }
@@ -19,7 +19,7 @@ struct BookView: View {
             VStack(spacing: 18) {
                 Cover(book: book, width: 168).padding(.top, 8)
                 VStack(spacing: 6) {
-                    Text(book.title).font(.system(.title2, design: .serif).weight(.medium)).multilineTextAlignment(.center)
+                    Text(book.title).font(.title(.title2).weight(.medium)).foregroundStyle(Color.ink).multilineTextAlignment(.center)
                     ForEach(book.authors, id: \.self) { a in NavigationLink(value: Shelf(title: a, author: a)) { Text(a).underline(color: Color.soft) } }
                     HStack(spacing: 14) {
                         if !book.category.isEmpty { NavigationLink(value: Shelf(title: book.category, category: book.category)) { Label(book.category, systemImage: "folder") } }
@@ -50,6 +50,7 @@ struct BookView: View {
             } label: { Image(systemName: "ellipsis.circle") }
             .accessibilityLabel("Más opciones")
         }
+        .confirmationDialog("¿Quitar la descarga?", isPresented: $removing, titleVisibility: .visible) { Button("Quitar descarga", role: .destructive) { downloads.remove(summary.id) } } message: { Text("Podrás volver a descargarlo. Tu progreso y tus subrayados no se borran.") }
         .task(id: model.changes) { await load() }
     }
 
@@ -57,7 +58,7 @@ struct BookView: View {
         if let fraction = downloads.busy[summary.id] {
             Button {} label: { Text("\(Int(fraction * 100)) %").monospacedDigit().frame(maxWidth: .infinity) }.buttonStyle(Filled(secondary: true)).disabled(true)
         } else if downloads.has(summary.id) {
-            Button { downloads.remove(summary.id) } label: { Label("Quitar descarga", systemImage: "checkmark").frame(maxWidth: .infinity) }.buttonStyle(Filled(secondary: true))
+            Button { removing = true } label: { Label("Descargado", systemImage: "checkmark").frame(maxWidth: .infinity) }.buttonStyle(Filled(secondary: true))
         } else {
             Button { Task { await keep() } } label: { Label("Descargar", systemImage: "arrow.down").frame(maxWidth: .infinity) }.buttonStyle(Filled(secondary: true))
         }
@@ -81,13 +82,10 @@ struct BookView: View {
         let useMine = mine != nil && (book.progress == nil || unsent)
         progress = (useMine ? mine?.progress : book.progress) ?? 0
         finished = (useMine ? mine?.finished : book.finished) ?? false
-        location = mine?.location ?? ""
     }
 
     private func mark(_ done: Bool) async {
-        await model.store?.save(summary.id, location: done ? location : "", progress: done ? 1 : 0, finished: done)
         progress = done ? 1 : 0; finished = done
-        await model.sync?.now()
-        model.touched()
+        await model.mark(book, done: done)
     }
 }

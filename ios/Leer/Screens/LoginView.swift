@@ -15,7 +15,7 @@ struct LoginView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Leer").font(.system(size: 44, weight: .medium, design: .serif))
+                Text("Leer").font(.title(size: 44))
                 Text("Tu biblioteca, para seguir donde lo dejaste.").foregroundStyle(Color.quiet).padding(.bottom, 12)
                 field("Servidor") {
                     TextField("libros.ejemplo.com", text: $server).keyboardType(.URL).textContentType(.URL).focused($focus, equals: .server)

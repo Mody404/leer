@@ -23,12 +23,13 @@ extension UIColor {
 extension SwiftUI.Color { init(rgb: Int) { self.init(uiColor: UIColor(rgb: rgb)) } }
 
 struct ReaderSettings: Codable, Equatable {
-    static let fonts: [(name: String, family: String?)] = [
-        ("La del libro", nil), ("Iowan", "Iowan Old Style"), ("Georgia", "Georgia"), ("Palatino", "Palatino"), ("Athelas", "Athelas"), ("Charter", "Charter"),
+    static let fonts: [(name: String, family: String)] = [
+        ("La del libro", ""), ("Iowan", "Iowan Old Style"), ("Georgia", "Georgia"), ("Palatino", "Palatino"), ("Athelas", "Athelas"), ("Charter", "Charter"),
         ("Seravek", "Seravek"), ("Avenir", "Avenir Next"), ("Para dislexia", "OpenDyslexic"),
     ]
     var theme = ReaderTheme.auto
-    var font: String? = "Iowan Old Style"
+    /// Empty for the one the book comes with.
+    var font = "Iowan Old Style"
     /// 1 is the size the book was made with.
     var size = 1.1
     var bold = false
@@ -43,10 +44,21 @@ struct ReaderSettings: Codable, Equatable {
     var brightness = 1.0
     var voiceRate = 1.0
     var pdfTint = true
-    var pdfPages = false
+    /// Each page whole, one at a time; otherwise all of them in a row, to scroll through.
+    var wholePages = true
+    /// Touching either side goes forward.
+    var oneHand = false
+    var foot = Foot.pages
+    enum Foot: String, Codable, CaseIterable { case pages, time, percent, none
+        var name: String { ["pages": "Página", "time": "Minutos de capítulo", "percent": "Porcentaje", "none": "Nada"][rawValue]! }
+    }
 
     static func load() -> ReaderSettings {
-        UserDefaults.standard.data(forKey: "lector").flatMap { try? JSONDecoder().decode(ReaderSettings.self, from: $0) } ?? .init()
+        // Over the usual values: what an earlier version saved lacks the newer settings.
+        guard let saved = UserDefaults.standard.data(forKey: "lector").flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any],
+              let usual = (try? JSONEncoder().encode(ReaderSettings())).flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any],
+              let both = try? JSONSerialization.data(withJSONObject: usual.merging(saved) { $1 }) else { return .init() }
+        return (try? JSONDecoder().decode(ReaderSettings.self, from: both)) ?? .init()
     }
     func save() { UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: "lector") }
 }
@@ -79,7 +91,7 @@ struct SettingsSheet: View {
                 if isPDF {
                     Section {
                         Toggle("Colores del tema en las páginas", isOn: $settings.pdfTint)
-                        Toggle("Pasar de página en página", isOn: $settings.pdfPages)
+                        Toggle("Ver cada página entera", isOn: $settings.wholePages)
                     }
                 } else {
                     Section {
@@ -98,6 +110,10 @@ struct SettingsSheet: View {
                         Toggle("Deslizar al pasar página", isOn: $settings.animated).disabled(settings.scroll)
                     }
                 }
+                Section {
+                    Toggle("Avanzar tocando cualquier lado", isOn: $settings.oneHand)
+                    if !isPDF { Picker("Al pie de la página", selection: $settings.foot) { ForEach(ReaderSettings.Foot.allCases, id: \.self) { Text($0.name).tag($0) } } }
+                } footer: { Text("Para leer con una mano: deslizar hacia la derecha sigue volviendo atrás.") }
                 Section { Toggle("Pantalla siempre encendida", isOn: $settings.awake) }
             }
             .tint(Color.leaf)

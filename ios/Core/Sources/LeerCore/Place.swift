@@ -47,13 +47,13 @@ public struct Taps {
 
     public static func zone(x: Double, width: Double) -> Zone { x < width * 0.3 ? .left : x > width * 0.7 ? .right : .middle }
 
-    public mutating func tap(at t: Double, x: Double, y: Double, width: Double, barsShown: Bool, turnsPages: Bool) -> Action {
+    public mutating func tap(at t: Double, x: Double, y: Double, width: Double, barsShown: Bool, turnsPages: Bool, oneHand: Bool = false) -> Action {
         if let l = last, t - l.at < Self.gap, abs(l.x - x) < 40, abs(l.y - y) < 40 {
             last = nil
             return l.turned ? .undoAndShowBars : .showBars
         }
         let zone = Self.zone(x: x, width: width)
-        let action: Action = barsShown ? .hideBars : !turnsPages || zone == .middle ? .showBars : zone == .left ? .turnLeft : .turnRight
+        let action: Action = barsShown ? .hideBars : !turnsPages || zone == .middle ? .showBars : zone == .left && !oneHand ? .turnLeft : .turnRight
         last = (t, x, y, action == .turnLeft || action == .turnRight)
         return action
     }

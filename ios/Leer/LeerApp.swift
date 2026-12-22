@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct LeerApp: App {
     @StateObject private var model = AppModel()
+    @StateObject private var look = Appearance.shared
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -10,7 +11,8 @@ struct LeerApp: App {
             RootView()
                 .environmentObject(model)
                 .environmentObject(model.downloads)
-                .tint(Color("Tinta"))
+                .environmentObject(look)
+                .preferredColorScheme(look.dark.map { $0 ? .dark : .light })
         }
         .onChange(of: phase) { now in
             if now == .active { Task { await model.sync?.now() } }
@@ -21,11 +23,15 @@ struct LeerApp: App {
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var look: Appearance
 
     var body: some View {
         Group {
             if model.user == nil { LoginView() } else { Tabs() }
         }
+        .id(look.signature)
+        .tint(Color.ink)
+        .sheet(isPresented: $model.account) { AccountView().tint(Color.ink) }
         .fullScreenCover(item: $model.reading) { book in
             ReaderView(book: book).environmentObject(model).environmentObject(model.downloads)
         }

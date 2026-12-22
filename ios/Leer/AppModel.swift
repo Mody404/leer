@@ -7,6 +7,7 @@ import UIKit
 final class AppModel: ObservableObject {
     @Published private(set) var user: User?
     @Published var reading: Book?
+    @Published var account = false
     /// Goes up when something was read or marked, so the lists know to look again.
     @Published private(set) var changes = 0
     let downloads = Downloads()
@@ -70,6 +71,13 @@ final class AppModel: ObservableObject {
     }
 
     func touched() { changes += 1 }
+
+    func mark(_ b: Book, done: Bool) async {
+        let place = await store?.position(b.id)?.location ?? ""
+        await store?.save(b.id, location: done ? place : "", progress: done ? 1 : 0, finished: done)
+        await sync?.now()
+        touched()
+    }
 
     /// The app is going to the background: ask for the time it takes to send what is pending.
     func leaving() {

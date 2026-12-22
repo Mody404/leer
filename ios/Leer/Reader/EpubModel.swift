@@ -17,9 +17,9 @@ final class EpubModel: ReadingModel {
     @Published var offered: UIImage?
     @Published var voice: Voice?
 
-    private let publication: Publication
+    fileprivate let publication: Publication
     private let navigator: EPUBNavigatorViewController
-    private let host: EpubHost
+    fileprivate let host: EpubHost
     private var taps = Taps()
     private var beforeTurn: Locator?
     private var chapterSizes: [String: Int] = [:]
@@ -64,7 +64,9 @@ final class EpubModel: ReadingModel {
                 EditingAction(title: "Nota", action: #selector(EpubHost.annotateSelection)),
                 EditingAction(title: "Escuchar", action: #selector(EpubHost.listenSelection)),
             ] + EditingAction.defaultActions,
-            contentInset: [.compact: (top: 24, bottom: 34), .regular: (top: 48, bottom: 52)]
+            decorationTemplates: HTMLDecorationTemplate.defaultTemplates().merging([Self.drawn: HTMLDecorationTemplate(layout: .boxes, element: { d in
+                "<div style=\"box-sizing:border-box;\((d.style.config as? String) ?? "")\"/>"
+            })]) { $1 }
         ))
         host = EpubHost(navigator: navigator)
         super.init(book: book, app: app, opening: opening)
@@ -84,6 +86,8 @@ final class EpubModel: ReadingModel {
         navigator.observeDecorationInteractions(inGroup: "notas") { [weak self] e in self?.touch(e.decoration.id) }
         Task { await readContents() }
     }
+
+    private static let drawn: Decoration.Style.Id = "leer"
 
     private func touch(_ id: String) { bars = false; touched = marks.first { $0.id == id } }
 
@@ -117,7 +121,7 @@ final class EpubModel: ReadingModel {
 
     private func tapped(_ event: PointerEvent) async {
         offered = nil
-        let action = taps.tap(at: ProcessInfo.processInfo.systemUptime, x: event.location.x, y: event.location.y, width: navigator.view.bounds.width, barsShown: bars, turnsPages: !settings.scroll)
+        let action = taps.tap(at: ProcessInfo.processInfo.systemUptime, x: event.location.x, y: event.location.y, width: navigator.view.bounds.width, barsShown: bars, turnsPages: !settings.scroll, oneHand: settings.oneHand)
         switch action {
         case .showBars:
             bars = true
@@ -139,6 +143,12 @@ final class EpubModel: ReadingModel {
     // MARK: ReadingModel
 
     override var view: UIViewController { host }
+    override var pageIsWhole: Bool { !settings.scroll }
+    /// The same with the status bar on or off: if they changed, so would every page. The line at the foot needs its own room.
+    override func margins(safe: (top: CGFloat, bottom: CGFloat)) -> (top: CGFloat, bottom: CGFloat) {
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        return (max(safe.top, pad ? 48 : 28), max(safe.bottom, pad ? 20 : 0) + 34)
+    }
     override var canListen: Bool { PublicationSpeechSynthesizer.canSpeak(publication: publication) }
 
     /// Short enough for the server, and without the text around it: that is only of use for a highlight.
@@ -162,7 +172,7 @@ final class EpubModel: ReadingModel {
     static func preferences(_ s: ReaderSettings, paper: ReaderTheme.Paper) -> EPUBPreferences {
         EPUBPreferences(
             backgroundColor: ReadiumNavigator.Color(rawValue: paper.background),
-            fontFamily: s.font.map { FontFamily(rawValue: $0) },
+            fontFamily: s.font.isEmpty ? nil : FontFamily(rawValue: s.font),
             fontSize: s.size,
             fontWeight: s.bold ? 1.6 : nil,
             lineHeight: s.spacing,
@@ -179,17 +189,17 @@ final class EpubModel: ReadingModel {
         navigator.submitPreferences(Self.preferences(settings, paper: paper))
         host.view.backgroundColor = UIColor(rgb: paper.background)
         voice?.rate = settings.voiceRate
+        if let l = navigator.currentLocation { describe(l) }
     }
 
-    static let ink: [HighlightColor: Int] = [.amarillo: 0xE0B23C, .verde: 0x7FA867, .azul: 0x6C9BD1, .rosa: 0xDA7F9B]
     override func drawMarks() {
         let list = highlights
         Task {
             var tints: [Decoration] = [], lines: [Decoration] = []
             for m in list {
                 guard let l = await Self.locator(m.location, text: m.text, progress: nil, in: publication) else { continue }
-                let tint = UIColor(rgb: Self.ink[m.color ?? .amarillo]!)
-                tints.append(Decoration(id: m.id, locator: l, style: .highlight(tint: tint)))
+                let tint = UIColor(rgb: (m.color ?? .amarillo).rgb)
+                tints.append(Decoration(id: m.id, locator: l, style: .init(id: Self.drawn, config: m.style.css((m.color ?? .amarillo).rgb))))
                 if !(m.note ?? "").isEmpty { lines.append(Decoration(id: m.id, locator: l, style: .underline(tint: tint))) }
             }
             navigator.apply(decorations: tints, in: "subrayados")
@@ -223,8 +233,9 @@ final class EpubModel: ReadingModel {
     func highlightSelection(_ color: HighlightColor = .init(rawValue: UserDefaults.standard.string(forKey: "color") ?? "") ?? .amarillo) -> Mark? {
         guard let s = navigator.currentSelection, let json = Self.write(s.locator, keepText: true) else { return nil }
         navigator.clearSelection()
-        if let same = highlights.first(where: { $0.location == json }) { return same }
-        let m = Mark(bookId: book.id, location: json, label: s.locator.title ?? chapter, color: color, text: s.locator.text.highlight ?? "", note: "")
+        if let same = highlights.first(where: { var plain = $0; plain.style = .relleno; var new = Mark(bookId: "", location: json, label: ""); new.style = .relleno; return plain.location == new.location }) { return same }
+        var m = Mark(bookId: book.id, location: json, label: s.locator.title ?? chapter, color: color, text: s.locator.text.highlight ?? "", note: "")
+        m.style = HighlightStyle(rawValue: UserDefaults.standard.string(forKey: "estilo") ?? "") ?? .relleno
         put(m)
         return m
     }
@@ -250,14 +261,22 @@ final class EpubModel: ReadingModel {
         // One position is about 1024 characters, most of a minute's reading.
         let left = Double(chapterSizes[href] ?? 0) * (1 - (l.locations.progression ?? 0)) * 0.85
         let minutes = Int(left.rounded(.up))
+        guard settings.foot != .none else { foot = ""; return }
+        if settings.foot == .percent { foot = LeerCore.Format.percent(l.locations.totalProgression ?? progress); return }
         var parts: [String] = []
-        if let p = l.locations.position, total > 0 { parts.append("\(p) de \(total)") }
-        if minutes > 0, chapterSizes[href] != nil { parts.append(minutes == 1 ? "1 min para acabar el capítulo" : "\(minutes) min para acabar el capítulo") }
+        if settings.foot == .pages, let p = l.locations.position, total > 0 { parts.append("\(p) de \(total)") }
+        if settings.foot == .time, minutes > 0, chapterSizes[href] != nil { parts.append(minutes == 1 ? "1 min para acabar el capítulo" : "\(minutes) min para acabar el capítulo") }
         foot = parts.joined(separator: "   ")
     }
 }
 
 extension EpubModel: EPUBNavigatorDelegate {
+    func navigatorContentInset(_ navigator: VisualNavigator) -> UIEdgeInsets? {
+        // Books with a fixed page draw it whole inside the screen by themselves.
+        guard publication.metadata.layout != .fixed else { return nil }
+        let safe = host.view.window?.safeAreaInsets ?? .zero, m = margins(safe: (safe.top, safe.bottom))
+        return UIEdgeInsets(top: m.top, left: 0, bottom: m.bottom, right: 0)
+    }
     func navigator(_ navigator: Navigator, locationDidChange l: Locator) {
         describe(l)
         if let json = Self.write(l) { moved(to: json, progress: l.locations.totalProgression ?? progress) }

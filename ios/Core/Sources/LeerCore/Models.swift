@@ -35,7 +35,10 @@ public struct Book: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-public struct BookPage: Codable, Sendable { public var items: [Book]; public var total: Int; public var page: Int }
+public struct BookPage: Codable, Sendable {
+    public var items: [Book]; public var total: Int; public var page: Int
+    public init(items: [Book], total: Int, page: Int) { self.items = items; self.total = total; self.page = page }
+}
 public struct Home: Codable, Sendable { public var continueReading: [Book]; public var recentlyAdded: [Book] }
 public struct Category: Codable, Hashable, Sendable { public var name: String; public var count: Int }
 
@@ -50,6 +53,22 @@ public struct Position: Codable, Equatable, Sendable {
 }
 
 public enum HighlightColor: String, Codable, CaseIterable, Sendable { case amarillo, verde, azul, rosa }
+
+/// How a highlight is drawn.
+public enum HighlightStyle: String, CaseIterable, Sendable { case relleno, marcador, subrayado, doble, punteado, ondas, rayas, lunares, cuadros, recuadro, tachado }
+
+extension Mark {
+    /// Kept inside the place, where every server lets it through. Only this app's own places have room for it.
+    public var style: HighlightStyle {
+        get { (place?["estilo"] as? String).flatMap(HighlightStyle.init) ?? .relleno }
+        set {
+            guard var p = place else { return }
+            p["estilo"] = newValue.rawValue
+            if let d = try? JSONSerialization.data(withJSONObject: p, options: [.sortedKeys, .withoutEscapingSlashes]) { location = String(decoding: d, as: UTF8.self) }
+        }
+    }
+    private var place: [String: Any]? { location.hasPrefix("{") ? (try? JSONSerialization.jsonObject(with: Data(location.utf8))) as? [String: Any] : nil }
+}
 
 /// A marked place. With a colour it is a highlight: `location` is then a stretch of text, and `text` what it says.
 public struct Mark: Codable, Identifiable, Equatable, Sendable {

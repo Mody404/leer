@@ -68,10 +68,10 @@ private struct Reading: View {
         let paper = model.paper
         ZStack {
             Color(rgb: paper.background).ignoresSafeArea()
-            Page(controller: model.view).ignoresSafeArea()
+            GeometryReader { g in page(g) }
             if model.settings.brightness < 1 { Color.black.opacity(1 - model.settings.brightness).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) }
         }
-        .overlay(alignment: .bottom) { if !model.bars { Text(model.foot).font(.caption2).monospacedDigit().foregroundStyle(Color(rgb: paper.text).opacity(0.55)).padding(.bottom, 2).allowsHitTesting(false) } }
+        .overlay(alignment: .bottom) { if !model.bars, model.pageIsWhole { Text(model.foot).font(.caption2).monospacedDigit().foregroundStyle(Color(rgb: paper.text).opacity(0.55)).lineLimit(1).padding(.bottom, 4).allowsHitTesting(false) } }
         .overlay(alignment: .top) { if model.bars { top.transition(.move(edge: .top).combined(with: .opacity)) } }
         .overlay(alignment: .bottom) {
             VStack(spacing: 10) {
@@ -82,6 +82,7 @@ private struct Reading: View {
             }
             .padding(.bottom, model.bars ? 0 : 26)
         }
+        .ignoresSafeArea(.keyboard)
         .animation(.easeOut(duration: 0.2), value: model.bars)
         .statusBarHidden(!model.bars)
         .persistentSystemOverlays(model.bars ? .automatic : .hidden)
@@ -99,6 +100,24 @@ private struct Reading: View {
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .accessibilityAction(.escape) { close() }
     }
+
+    /// With the bars up, the page steps back until all of it fits between them: they never hide a line.
+    private func page(_ g: GeometryProxy) -> some View {
+        let isPDF = model is PdfModel
+        let safe = (top: g.safeAreaInsets.top, bottom: g.safeAreaInsets.bottom), height = g.size.height + safe.top + safe.bottom
+        // A PDF stays clear of the notch and of the line at the foot by itself.
+        let room = isPDF ? (top: CGFloat(0), bottom: CGFloat(0)) : model.margins(safe: safe)
+        let frame = isPDF ? (y: CGFloat(0), height: g.size.height - 22) : (y: -safe.top, height: height)
+        let text = max(1, frame.height - room.top - room.bottom), free = g.size.height - Self.topBar - bottomBar - 20
+        let small = model.bars && model.pageIsWhole && free > 120
+        let scale = small ? min(1, free / text) : 1
+        return Page(controller: model.view)
+            .frame(width: g.size.width, height: frame.height)
+            .scaleEffect(scale, anchor: .top)
+            .offset(y: small ? Self.topBar + 10 - room.top * scale : frame.y)
+    }
+    private static let topBar: CGFloat = 48
+    private let bottomBar: CGFloat = 80
 
     private func awake() { UIApplication.shared.isIdleTimerDisabled = model.settings.awake }
 
@@ -188,30 +207,50 @@ private struct MarkSheet: View {
     let model: EpubModel
     @State var mark: Mark
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @State private var card: Image?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text(mark.text ?? "").font(.system(.callout, design: .serif)).lineLimit(3)
-            if let n = mark.note, !n.isEmpty { Text(n).font(.subheadline).foregroundStyle(Color.quiet) }
-            HStack {
-                ForEach(HighlightColor.allCases, id: \.self) { c in
-                    Button { mark.color = c; UserDefaults.standard.set(c.rawValue, forKey: "color"); model.put(mark) } label: {
-                        Circle().fill(Color(rgb: EpubModel.ink[c]!)).frame(width: 36, height: 36).overlay { if mark.color == c { Image(systemName: "checkmark").foregroundStyle(.white).font(.footnote.bold()) } }
-                    }.frame(maxWidth: .infinity).accessibilityLabel("Color \(c.rawValue)").accessibilityAddTraits(mark.color == c ? .isSelected : [])
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(mark.text ?? "").font(.system(.callout, design: .serif)).lineLimit(3)
+                if let n = mark.note, !n.isEmpty { Text(n).font(.subheadline).foregroundStyle(Color.quiet) }
+                HStack {
+                    ForEach(HighlightColor.allCases, id: \.self) { c in
+                        Button { mark.color = c; UserDefaults.standard.set(c.rawValue, forKey: "color"); model.put(mark) } label: {
+                            Circle().fill(Color(rgb: c.rgb)).frame(width: 36, height: 36).overlay { if mark.color == c { Image(systemName: "checkmark").foregroundStyle(.white).font(.footnote.bold()) } }
+                        }.frame(maxWidth: .infinity).accessibilityLabel("Color \(c.rawValue)").accessibilityAddTraits(mark.color == c ? .isSelected : [])
+                    }
+                }
+                if mark.location.hasPrefix("{") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(HighlightStyle.allCases, id: \.self) { s in
+                                Button { mark.style = s; UserDefaults.standard.set(s.rawValue, forKey: "estilo"); model.put(mark) } label: {
+                                    VStack(spacing: 8) { StyleSample(style: s, color: mark.color ?? .amarillo); Text(s.name).font(.caption2) }
+                                        .padding(.horizontal, 10).frame(minWidth: 78, minHeight: 66)
+                                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(mark.style == s ? Color.ink : .gray.opacity(0.3), lineWidth: mark.style == s ? 2 : 1))
+                                }.buttonStyle(.plain).accessibilityLabel("Estilo \(s.name)").accessibilityAddTraits(mark.style == s ? .isSelected : [])
+                            }
+                        }.padding(.horizontal, 24)
+                    }.padding(.horizontal, -24)
+                }
+                HStack {
+                    action("Nota", "square.and.pencil") { let m = mark; dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { model.writingNote = m } }
+                    action("Copiar", "doc.on.doc") { UIPasteboard.general.string = mark.text; dismiss(); model.say("Copiado") }
+                    if let card {
+                        ShareLink(item: card, preview: SharePreview(model.book.title, image: card)) { label("Imagen", "photo") }.buttonStyle(.plain)
+                    }
+                    action("Quitar", "trash") { model.remove(mark); dismiss() }
                 }
             }
-            HStack {
-                action("Nota", "square.and.pencil") { let m = mark; dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { model.writingNote = m } }
-                action("Copiar", "doc.on.doc") { UIPasteboard.general.string = mark.text; dismiss(); model.say("Copiado") }
-                action("Quitar", "trash") { model.remove(mark); dismiss() }
-            }
+            .padding(24)
         }
-        .padding(24)
-        .presentationDetents([.height(250)]).presentationDragIndicator(.visible)
+        .presentationDetents([.height(350), .large]).presentationDragIndicator(.visible)
+        .task { card = QuoteCard.picture(text: mark.text ?? "", book: model.book, dark: scheme == .dark) }
     }
-    private func action(_ title: String, _ icon: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { VStack(spacing: 6) { Image(systemName: icon).font(.title3); Text(title).font(.caption) }.frame(maxWidth: .infinity, minHeight: 48) }.buttonStyle(.plain)
-    }
+    private func label(_ title: String, _ icon: String) -> some View { VStack(spacing: 6) { Image(systemName: icon).font(.title3); Text(title).font(.caption) }.frame(maxWidth: .infinity, minHeight: 48) }
+    private func action(_ title: String, _ icon: String, _ run: @escaping () -> Void) -> some View { Button(action: run) { label(title, icon) }.buttonStyle(.plain) }
 }
 
 private struct NoteSheet: View {
@@ -253,7 +292,7 @@ private struct ContentsSheet: View {
                 default:
                     list(model.highlights, empty: "Mantén el dedo sobre el texto para subrayarlo") { m in
                         HStack(alignment: .top, spacing: 12) {
-                            Capsule().fill(Color(rgb: EpubModel.ink[m.color ?? .amarillo]!)).frame(width: 4)
+                            Capsule().fill(Color(rgb: (m.color ?? .amarillo).rgb)).frame(width: 4)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(m.text ?? "").font(.system(.callout, design: .serif)).lineLimit(5)
                                 if let n = m.note, !n.isEmpty { Text(n).font(.footnote).foregroundStyle(Color.quiet) }
