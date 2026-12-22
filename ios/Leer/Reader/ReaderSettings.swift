@@ -88,13 +88,30 @@ struct ReaderSettings: Codable, Equatable {
     var wholePages = true
     /// Touching either side goes forward.
     var oneHand = false
+    /// Whether the screen turns with the phone.
+    var way = Way.free
+    enum Way: String, Codable, CaseIterable { case free, upright, side
+        var name: String { ["free": "Libre", "upright": "En vertical", "side": "En horizontal"][rawValue]! }
+    }
+    /// Minutes of reading after which to suggest a rest. 0 for never.
+    var rest = 0
+    /// A finger along the left edge changes the brightness.
+    var edgeLight = false
+    /// A swipe down puts a bookmark, or takes it away.
+    var swipeMark = false
     var foot = Foot.pages
     enum Foot: String, Codable, CaseIterable { case pages, time, book, percent, none
         var name: String { ["pages": "Página", "time": "Tiempo de capítulo", "book": "Tiempo de libro", "percent": "Porcentaje", "none": "Nada"][rawValue]! }
     }
 
-    static func load() -> ReaderSettings { UserDefaults.standard.data(forKey: "lector").map(read) ?? .init() }
-    func save() { UserDefaults.standard.set(data, forKey: "lector") }
+    /// A book can have settings of its own. Any other goes by the ones for all.
+    private static func key(_ bookId: String?) -> String { bookId.map { "lector-\($0)" } ?? "lector" }
+    static func hasOwn(_ bookId: String) -> Bool { UserDefaults.standard.data(forKey: key(bookId)) != nil }
+    static func load(for bookId: String? = nil) -> ReaderSettings {
+        (bookId.flatMap { UserDefaults.standard.data(forKey: key($0)) } ?? UserDefaults.standard.data(forKey: key(nil))).map(read) ?? .init()
+    }
+    func save(for bookId: String? = nil) { UserDefaults.standard.set(data, forKey: Self.key(bookId)) }
+    static func forgetOwn(_ bookId: String) { UserDefaults.standard.removeObject(forKey: key(bookId)) }
     var data: Data? { try? JSONEncoder().encode(self) }
 
     static func read(_ data: Data) -> ReaderSettings {

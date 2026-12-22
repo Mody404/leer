@@ -39,6 +39,12 @@ public actor Store {
         var refusedMarks: [String]?
         /// What has to be added to this device's clock to get the server's.
         var clock: Int64?
+        // Kept only on this device, like the wishes.
+        var lists: [BookList]?
+        var opinions: [String: Opinion]?
+        var words: [Word]?
+        var finished: [Finished]?
+        var furthest: [String: Position]?
     }
     struct Pace: Codable { var positions: Double; var seconds: Double }
 
@@ -53,7 +59,16 @@ public actor Store {
         var wished: [Book]?, unwished: [String]?, hidden: [String]?
         var pace: Pace?
         var refusedMarks: [String]?, clock: Int64?
+        var lists: [ListName]?, unlists: [String]?, listed: [InList]?, unlisted: [OutOfList]?
+        var opinions: [String: Opinion]?, unopinions: [String]?
+        var words: [Word]?, unwords: [String]?
+        var finished: [Finished]?, furthest: [String: Position]?
+        /// From a backup: `wished` and `listed` go behind what is there, and `leastDays` only raises.
+        var behind: Bool?, leastDays: [String: Int]?
     }
+    struct ListName: Codable { var id: String; var name: String }
+    struct InList: Codable { var list: String; var book: Book }
+    struct OutOfList: Codable { var list: String; var book: String }
 
     private static let journalLimit = 400_000
     private let file: URL, journal: URL
@@ -67,6 +82,18 @@ public actor Store {
     /// When each mark was last touched, counting changes: an answer asked for before that says nothing about it.
     private var touches: [String: Int64] = [:]
     private var tick: Int64 = 0
+
+    private static let registry = Registry()
+    private final class Registry: @unchecked Sendable { let lock = NSLock(); var open: [String: Store] = [:] }
+    /// The one for this person in the whole app, however many times they sign in: two on the same files would write over each other.
+    public static func shared(directory: URL, owner: String) -> Store {
+        registry.lock.lock(); defer { registry.lock.unlock() }
+        let key = directory.appendingPathComponent(owner).path
+        if let s = registry.open[key] { return s }
+        let s = Store(directory: directory, owner: owner)
+        registry.open[key] = s
+        return s
+    }
 
     public init(directory: URL, owner: String) {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -125,7 +152,7 @@ public actor Store {
         for (id, p) in s.replaced ?? [:] { c.replaced[id] = p }
         for b in s.wished ?? [] {
             var list = c.wished ?? []
-            if let i = list.firstIndex(where: { $0.id == b.id }) { list[i] = b } else { list.insert(b, at: 0) }
+            Self.put(b, in: &list, behind: s.behind == true)
             c.wished = list
         }
         if let gone = s.unwished { c.wished?.removeAll { gone.contains($0.id) } }
@@ -133,6 +160,36 @@ public actor Store {
         if let p = s.pace { c.pace = p }
         if let r = s.refusedMarks { c.refusedMarks = r }
         if let t = s.clock { c.clock = t }
+        if let d = s.leastDays { c.days = (c.days ?? [:]).merging(d) { max($0, $1) } }
+        applyOwn(s, to: &c)
+    }
+    private static func put(_ b: Book, in list: inout [Book], behind: Bool) {
+        if let i = list.firstIndex(where: { $0.id == b.id }) { list[i] = b } else { list.insert(b, at: behind ? list.count : 0) }
+    }
+    /// Lists, opinions, words, and what was finished when.
+    private static func applyOwn(_ s: Step, to c: inout Contents) {
+        if s.lists != nil || s.listed != nil {
+            var all = c.lists ?? []
+            for l in s.lists ?? [] { if let i = all.firstIndex(where: { $0.id == l.id }) { all[i].name = l.name } else { all.append(BookList(id: l.id, name: l.name)) } }
+            for l in s.listed ?? [] { if let i = all.firstIndex(where: { $0.id == l.list }) { put(l.book, in: &all[i].books, behind: s.behind == true) } }
+            c.lists = all
+        }
+        for l in s.unlisted ?? [] { if let i = c.lists?.firstIndex(where: { $0.id == l.list }) { c.lists?[i].books.removeAll { $0.id == l.book } } }
+        if let gone = s.unlists { c.lists?.removeAll { gone.contains($0.id) } }
+        if let o = s.opinions { c.opinions = (c.opinions ?? [:]).merging(o) { $1 } }
+        for id in s.unopinions ?? [] { c.opinions?[id] = nil }
+        if let new = s.words {
+            var all = c.words ?? []
+            for w in new {
+                if let i = all.firstIndex(where: { $0.id == w.id }) { all[i] = w; continue }
+                if all.contains(where: { $0.isSame(as: w) }) { continue }
+                all.insert(w, at: all.firstIndex { $0.savedAt <= w.savedAt } ?? all.count)
+            }
+            c.words = all
+        }
+        if let gone = s.unwords { c.words?.removeAll { gone.contains($0.id) } }
+        for f in s.finished ?? [] where !(c.finished ?? []).contains(where: { $0.isSame(as: f) }) { c.finished = (c.finished ?? []) + [f] }
+        if let f = s.furthest { c.furthest = (c.furthest ?? [:]).merging(f) { $1.progress > $0.progress ? $1 : $0 } }
     }
 
     private func commit(_ step: Step) {
@@ -179,19 +236,41 @@ public actor Store {
     private static func base(_ e: Entry) -> Int64? { e.base ?? (e.dirty ? nil : e.position.updatedAt) }
     private func set(_ bookId: String, _ e: Entry) { commit(Step(positions: [bookId: e])) }
 
+    /// `jumped`: got there by going somewhere else in the book, not by reading on.
     @discardableResult
-    public func save(_ bookId: String, location: String, progress: Double, finished: Bool = false, at now: Int64 = nowMs()) -> Position {
+    public func save(_ bookId: String, location: String, progress: Double, finished: Bool = false, jumped: Bool = false, at now: Int64 = nowMs()) -> Position {
         let before = c.positions[bookId], last = before?.position.updatedAt ?? 0
         let t = now + (c.clock ?? 0)
         // Strictly increasing, so "which save did the server confirm" is never ambiguous. A moment that has yet to come was
         // written with the clock wrong, and would beat every other device until then.
         let stamp = c.clock != nil && last > t + Self.slack ? t : max(t, last + 1)
         let p = Position(location: location, progress: progress.isNaN ? 0 : min(1, max(0, progress)), updatedAt: stamp, finished: finished)
-        set(bookId, Entry(position: p, dirty: true, base: before.map(Self.base) ?? 0))
+        commit(Step(positions: [bookId: Entry(position: p, dirty: true, base: before.map(Self.base) ?? 0)], furthest: reached(bookId, p, jumped: jumped)))
         return p
     }
+    /// The furthest place, when `p` changes it. Marking a book by hand moves nobody: the place is none, or the one there was.
+    private func reached(_ bookId: String, _ p: Position, jumped: Bool = false) -> [String: Position]? {
+        let p = Self.whereItIs(p)
+        let known = c.furthest?[bookId], before = known ?? c.positions[bookId].map { Self.whereItIs($0.position) } ?? Position(location: "", progress: 0, updatedAt: 0)
+        let read = !jumped && !p.location.isEmpty && p.location != c.positions[bookId]?.position.location && (p.progress > before.progress || before.location.isEmpty)
+        // The first time, where it was before is written down too: a jump must not pass for reading.
+        return read ? [bookId: p] : known == nil ? [bookId: before] : nil
+    }
+    /// One marked as finished by hand says 100 % and keeps the place it had.
+    private static func whereItIs(_ p: Position) -> Position {
+        guard p.finished, p.progress >= 1, p.location.hasPrefix("{"), let o = try? JSONSerialization.jsonObject(with: Data(p.location.utf8)) as? [String: Any],
+              let whole = ((o["locations"] as? [String: Any])?["totalProgression"] as? NSNumber)?.doubleValue, whole < 0.97 else { return p }
+        var q = p
+        q.progress = max(0, whole)
+        return q
+    }
+    /// The furthest place ever reached by reading, kept even after going back.
+    public func furthest(_ bookId: String) -> Position? {
+        let p = c.furthest?[bookId] ?? c.positions[bookId].map { Self.whereItIs($0.position) }
+        return p?.location.isEmpty == false ? p : nil
+    }
     static let slack: Int64 = 10 * 60_000
-    func adopt(_ bookId: String, _ p: Position) { set(bookId, Entry(position: p, dirty: false, base: p.updatedAt)) }
+    func adopt(_ bookId: String, _ p: Position) { commit(Step(positions: [bookId: Entry(position: p, dirty: false, base: p.updatedAt)], furthest: reached(bookId, p))) }
     func dirty() -> [(String, Position)] { c.positions.filter(\.value.dirty).map { ($0.key, $0.value.position) }.sorted { ($0.1.updatedAt, $0.0) < ($1.1.updatedAt, $1.0) } }
     /// Only if nothing newer was saved while the upload was in flight.
     func markSynced(_ bookId: String, _ updatedAt: Int64) {
@@ -214,14 +293,14 @@ public actor Store {
     /// The server had something newer than `sent`. Adopts it unless the reader has moved on meanwhile.
     func lost(_ bookId: String, sent: Position, to server: Position) {
         guard c.positions[bookId]?.position.updatedAt == sent.updatedAt else { overtaken(bookId, by: server); return }
-        commit(Step(positions: [bookId: Entry(position: server, dirty: false, base: server.updatedAt)], replaced: server.location != sent.location ? [bookId: sent] : nil))
+        commit(Step(positions: [bookId: Entry(position: server, dirty: false, base: server.updatedAt)], replaced: server.location != sent.location ? [bookId: sent] : nil, furthest: reached(bookId, server)))
     }
     /// Another device read on, and this one is about to write over it: keeps the way there, and that the book was finished.
     func overtaken(_ bookId: String, by server: Position) {
         guard var e = c.positions[bookId], e.dirty else { return }
         e.base = server.updatedAt
         if server.finished, e.position.progress > 0 { e.position.finished = true }
-        commit(Step(positions: [bookId: e], replaced: server.progress > e.position.progress && server.location != e.position.location ? [bookId: server] : nil))
+        commit(Step(positions: [bookId: e], replaced: server.progress > e.position.progress && server.location != e.position.location ? [bookId: server] : nil, furthest: reached(bookId, server)))
     }
     func takeReplaced(_ bookId: String) -> Position? {
         guard let p = c.replaced[bookId] else { return nil }
@@ -351,4 +430,114 @@ public actor Store {
     }
     /// What not to suggest: the hidden ones, and those already put by for later.
     public func hiddenSuggestions() -> Set<String> { Set(c.hidden ?? []).union(wished().map(\.id)) }
+
+    // MARK: Lists of one's own, only on this device
+
+    /// In the order they were made.
+    public func lists() -> [BookList] { c.lists ?? [] }
+    private static func named(_ name: String) -> String {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty ? "Lista" : String(n.prefix(80))
+    }
+    public func createList(_ name: String) -> BookList {
+        let l = BookList(name: Self.named(name))
+        commit(Step(lists: [ListName(id: l.id, name: l.name)]))
+        return l
+    }
+    public func renameList(_ id: String, _ name: String) {
+        guard lists().contains(where: { $0.id == id }) else { return }
+        commit(Step(lists: [ListName(id: id, name: Self.named(name))]))
+    }
+    public func deleteList(_ id: String) { if lists().contains(where: { $0.id == id }) { commit(Step(unlists: [id])) } }
+    /// The latest book goes first.
+    public func setInList(_ id: String, _ book: Book, _ on: Bool) {
+        guard let l = lists().first(where: { $0.id == id }) else { return }
+        if on { commit(Step(listed: [InList(list: id, book: book)])) } else if l.books.contains(where: { $0.id == book.id }) { commit(Step(unlisted: [OutOfList(list: id, book: book.id)])) }
+    }
+
+    // MARK: Opinions, only on this device
+
+    public func opinion(_ bookId: String) -> Opinion? { c.opinions?[bookId] }
+    /// One without stars or words is none.
+    public func setOpinion(_ bookId: String, _ o: Opinion?) {
+        if let o = o?.fitted { if o != opinion(bookId) { commit(Step(opinions: [bookId: o])) } } else if opinion(bookId) != nil { commit(Step(unopinions: [bookId])) }
+    }
+
+    // MARK: Words, only on this device
+
+    /// The latest first.
+    public func words() -> [Word] { c.words ?? [] }
+    /// The same word in the same book is kept once, as it was first saved. One with nothing in it is not kept.
+    @discardableResult
+    public func addWord(_ text: String, sentence: String, book: Book) -> Word {
+        let new = Word(text: text, sentence: sentence, bookId: book.id, bookTitle: book.title, savedAt: max(nowMs(), (words().first?.savedAt ?? 0) + 1))
+        if let known = words().first(where: { $0.isSame(as: new) }) { return known }
+        if !new.text.isEmpty { commit(Step(words: [new])) }
+        return new
+    }
+    public func setWordKnown(_ id: String, _ known: Bool) {
+        guard var w = words().first(where: { $0.id == id }), w.known != known else { return }
+        w.known = known
+        commit(Step(words: [w]))
+    }
+    public func removeWord(_ id: String) { if words().contains(where: { $0.id == id }) { commit(Step(unwords: [id])) } }
+
+    // MARK: Books finished, and when
+
+    /// Once per book and day.
+    public func noteFinished(_ book: Book, day: String) {
+        let f = Finished(book: book, day: day)
+        guard Day.date(day) != nil, !(c.finished ?? []).contains(where: { $0.isSame(as: f) }) else { return }
+        commit(Step(finished: [f]))
+    }
+    /// The latest first.
+    public func finished(year: String) -> [Finished] {
+        (c.finished ?? []).enumerated().filter { $0.element.day.hasPrefix(year + "-") }.sorted { ($0.element.day, $0.offset) > ($1.element.day, $1.offset) }.map(\.element)
+    }
+
+    // MARK: Backup
+
+    /// What is only on this device, to be kept somewhere else. Neither the session nor a password.
+    public func backup() throws -> Data {
+        // Better no backup than an empty one that looks right.
+        guard waiting == nil else { throw BackupError.notReady }
+        return try Backup(lists: lists(), opinions: c.opinions ?? [:], words: words(), wished: wished(), hidden: c.hidden ?? [], days: c.days ?? [:], finished: c.finished ?? [], pace: c.pace).data()
+    }
+    /// Adds to what is here and never deletes: where both say something, what is here stays. Returns how many things were added.
+    public func restore(_ data: Data) throws -> Int {
+        let b = try Backup(data)
+        var step = Step(behind: true)
+        func once<T, K: Hashable>(_ list: [T], but known: some Sequence<K>, _ key: (T) -> K) -> [T] { var seen = Set(known); return list.filter { seen.insert(key($0)).inserted } }
+
+        var names: [ListName] = [], books: [InList] = [], all = lists()
+        for l in b.lists {
+            let name = Self.named(l.name), i: Int
+            // On a new device the same list may have been made again by hand.
+            if let known = all.firstIndex(where: { $0.id == l.id }) ?? all.firstIndex(where: { Titles.fold($0.name) == Titles.fold(name) && $0.name.count == name.count }) { i = known } else {
+                i = all.count
+                all.append(BookList(id: l.id, name: name)); names.append(ListName(id: l.id, name: name))
+            }
+            let new = once(l.books, but: all[i].books.map(\.id)) { $0.id }
+            all[i].books += new
+            books += new.map { InList(list: all[i].id, book: $0) }
+        }
+        step.lists = names; step.listed = books
+        let opinions = b.opinions.compactMapValues(\.fitted).filter { opinion($0.key) == nil }
+        step.opinions = opinions
+        var words = self.words()
+        let had = words.count
+        for w in b.words.map(\.fitted) where !w.text.isEmpty && !words.contains(where: { $0.id == w.id || $0.isSame(as: w) }) { words.append(w) }
+        step.words = Array(words[had...])
+        let wishes = once(b.wished, but: wished().map(\.id)) { $0.id }, hidden = once(b.hidden, but: c.hidden ?? []) { $0 }
+        step.wished = wishes; step.hidden = hidden
+        let days = b.days.mapValues { min($0, 86_400) }.filter { Day.date($0.key) != nil && $0.value > seconds(on: $0.key) }
+        step.leastDays = days
+        let finished = once(b.finished.filter { Day.date($0.day) != nil }, but: (c.finished ?? []).map { $0.day + $0.book.id }) { $0.day + $0.book.id }
+        step.finished = finished
+        if c.pace == nil, let p = b.pace, p.positions.isFinite, p.seconds.isFinite, p.positions > 0, (5.0...400).contains(p.seconds / p.positions) { step.pace = p }
+
+        let count = names.count + books.count + opinions.count + (words.count - had) + wishes.count + hidden.count + days.count + finished.count
+        if count > 0 || step.pace != nil { commit(step) }
+        return count
+    }
 }

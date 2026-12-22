@@ -56,18 +56,6 @@ final class CoreTests: XCTestCase {
         _ = t.activity(0.1, at: 1000)
         XCTAssertNil(t.stop(at: 6000))
     }
-    func testTaps() {
-        var t = Taps()
-        func tap(_ at: Double, _ x: Double, bars: Bool = false) -> Taps.Action { t.tap(at: at, x: x, y: 300, width: 390, barsShown: bars, turnsPages: true) }
-        XCTAssertEqual(tap(1, 360), .turnRight)
-        XCTAssertEqual(tap(2, 360), .turnRight)
-        XCTAssertEqual(tap(2.2, 360), .undoAndShowBars)
-        XCTAssertEqual(tap(3, 200, bars: true), .hideBars)
-        XCTAssertEqual(tap(4, 200), .showBars)
-        XCTAssertEqual(tap(4.2, 200, bars: true), .showBars) // the second tap must not hide them again
-        XCTAssertEqual(tap(5, 30), .turnLeft)
-        XCTAssertEqual(tap(5.2, 360), .turnRight) // far apart: two separate taps
-    }
 
     /// Against a real server, when one is given: LEER_TEST_SERVER, LEER_TEST_USER, LEER_TEST_PASS.
     func testAgainstARealServer() async throws {

@@ -4,10 +4,6 @@ import SwiftUI
 struct AccountView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    @State private var current = ""
-    @State private var next = ""
-    @State private var answer = ""
-    @State private var changing = false
     @State private var leaving = false
     @State private var refused = false
     @AppStorage(Reminder.onKey) private var reminder = false
@@ -30,9 +26,15 @@ struct AccountView: View {
                 Section {
                     LabeledContent("Usuario", value: model.user?.username ?? "")
                     LabeledContent("Servidor", value: model.lastServer)
+                    NavigationLink("Cambiar la contraseña") { PasswordView() }
                     if model.user?.role == .admin { NavigationLink("Administración") { AdminView() } }
                 }
-                Section { NavigationLink { AppearanceView() } label: { Label("Aspecto de la app", systemImage: "paintpalette") } }
+                Section {
+                    NavigationLink { AppearanceView() } label: { Label("Aspecto de la app", systemImage: "paintpalette") }
+                    NavigationLink { BackupView() } label: { Label("Copia de seguridad", systemImage: "arrow.down.doc") }
+                    NavigationLink { GesturesView() } label: { Label("Cómo se usa", systemImage: "hand.tap") }
+                    NavigationLink { NewsView() } label: { Label("Novedades", systemImage: "sparkles") }
+                }
                 Section {
                     Toggle("Recordatorio diario", isOn: Binding<Bool>(get: { reminder }, set: { turn($0) })).tint(Color.leaf)
                     if reminder { DatePicker("Hora", selection: hour, displayedComponents: .hourAndMinute) }
@@ -43,12 +45,6 @@ struct AccountView: View {
                             Button("Abrir los Ajustes del dispositivo") { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.font(.footnote.weight(.semibold))
                         }
                     } else { Text("Un aviso al día para leer un rato. Lo pone el propio dispositivo.") }
-                }
-                Section("Cambiar la contraseña") {
-                    SecureField("Contraseña actual", text: $current).textContentType(.password)
-                    SecureField("Contraseña nueva (8 o más caracteres)", text: $next).textContentType(.newPassword)
-                    Button("Cambiar") { change() }.disabled(changing || current.isEmpty || next.count < 8)
-                    if !answer.isEmpty { Text(answer).font(.subheadline).foregroundStyle(Color.quiet) }
                 }
                 Section {
                     Button(leaving ? "Cerrando la sesión…" : "Cerrar sesión", role: .destructive) { leaving = true; Task { await model.signOut() } }.disabled(leaving)
@@ -74,6 +70,29 @@ struct AccountView: View {
         let ok = await Reminder.start(minutes: minutes)
         if !reminder { Reminder.stop() } // turned off while asking
         else if !ok { reminder = false; refused = true }
+    }
+
+}
+
+private struct PasswordView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var current = ""
+    @State private var next = ""
+    @State private var answer = ""
+    @State private var changing = false
+
+    var body: some View {
+        Form {
+            Section {
+                SecureField("Contraseña actual", text: $current).textContentType(.password)
+                SecureField("Contraseña nueva", text: $next).textContentType(.newPassword)
+            } footer: { Text("8 o más caracteres.") }
+            Section {
+                Button("Cambiar") { change() }.disabled(changing || current.isEmpty || next.count < 8)
+                if !answer.isEmpty { Text(answer).font(.subheadline).foregroundStyle(Color.quiet) }
+            }
+        }
+        .navigationTitle("Cambiar la contraseña").navigationBarTitleDisplayMode(.inline)
     }
 
     private func change() {

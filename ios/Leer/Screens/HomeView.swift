@@ -22,6 +22,10 @@ struct HomeView: View {
     @Environment(\.horizontalSizeClass) private var wide
     @Environment(\.dynamicTypeSize) private var letters
     @State private var home: Home?
+    /// Read last on this device, and not sent yet.
+    @State private var pending: Book?
+    /// Finished without the server knowing.
+    @State private var gone: Set<String> = []
     @State private var unsent: [String: Double] = [:]
     @State private var problem = ""
     @State private var ideas: [Suggestion] = []
@@ -29,7 +33,6 @@ struct HomeView: View {
     @State private var thinking = false
     @State private var week: [DayAmount] = []
     @State private var streak = 0
-    @State private var chosen: Book?
     @State private var choosing = false
     @State private var arranging = false
     @State private var seen: (changes: Int, at: Date)?
@@ -42,15 +45,20 @@ struct HomeView: View {
 
     private func progress(_ b: Book) -> Double { unsent[b.id] ?? b.progress ?? 0 }
     private var parts: [HomePart] { Arrangement(saved, all: HomePart.ids).shown.compactMap(HomePart.init) }
-    private var others: [Book] { Array((home?.continueReading ?? []).dropFirst()) }
+    /// What the server says, put right with what it does not know yet.
+    private var current: [Book] {
+        let known = (home?.continueReading ?? []).filter { $0.id != pending?.id && !gone.contains($0.id) }
+        return (pending.map { [$0] } ?? []) + known
+    }
+    private var others: [Book] { Array(current.dropFirst()) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 if !problem.isEmpty { Trouble(text: problem) { await load() } }
-                if home == nil && problem.isEmpty { placeholder }
-                if let current = home?.continueReading.first { hero(current) }
-                if let home, home.continueReading.isEmpty { empty }
+                if home == nil && pending == nil && problem.isEmpty { placeholder }
+                if let first = current.first { hero(first) }
+                if home != nil, current.isEmpty { empty }
                 if !hintsSeen, home != nil { hints }
                 ForEach(parts, id: \.self) { p in part(p) }
                 if home != nil {
@@ -67,9 +75,9 @@ struct HomeView: View {
                 Button { model.account = true } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Tu cuenta")
             }
         }
-        .navigationDestination(isPresented: Binding(get: { chosen != nil }, set: { if !$0 { chosen = nil } })) { if let chosen { BookView(summary: chosen) } }
         .sheet(isPresented: $arranging) { ArrangeHome(saved: $saved) }
         .refreshable { await load() }
+        .whenBack(!problem.isEmpty) { await load() }
         .task(id: model.changes) { await loadIfNeeded() }
         .onChange(of: goal) { _ in Task { await loadTime() } }
     }
@@ -80,7 +88,7 @@ struct HomeView: View {
             if !others.isEmpty {
                 row("También en curso") {
                     ForEach(others) { b in
-                        NavigationLink(value: b) { VStack(spacing: 8) { Cover(book: b); Meter(value: progress(b)).frame(width: 104) } }.bookMenu(b)
+                        NavigationLink(value: b) { VStack(spacing: 8) { Cover(book: b); Meter(value: progress(b)).frame(width: 104) } }.bookMenu(b).accessibilityValue(Format.percent(progress(b)))
                     }
                 }
             }
@@ -159,7 +167,7 @@ struct HomeView: View {
         return Menu {
             Picker("Meta diaria", selection: $goal) { ForEach([10, 15, 20, 30, 45, 60, 90, 120], id: \.self) { Text("\($0) minutos al día").tag($0) } }
         } label: {
-            HStack(alignment: .center, spacing: 18) {
+            goalLayout {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         if reached { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.leaf) }
@@ -178,6 +186,9 @@ struct HomeView: View {
         .frame(maxWidth: 680, alignment: .leading)
         .accessibilityLabel(goalSpoken)
         .accessibilityHint("Cambia la meta")
+    }
+    private var goalLayout: AnyLayout {
+        letters.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) : AnyLayout(HStackLayout(alignment: .center, spacing: 18))
     }
     private var goalSpoken: String {
         let now = "Meta diaria: \(today / 60) de \(goal) minutos"
@@ -239,15 +250,20 @@ struct HomeView: View {
         let day = Day.today()
         week = await store.dailySeconds(last: 7, until: day)
         streak = await store.goalStreak(minutes: goal, today: day)
-        unsent = await store.unsentProgress()
+        let waiting = await store.unsentProgress()
+        var last: Book?
+        if let b = model.lastBook, waiting[b.id] != nil, let p = await store.position(b.id), !p.finished, !p.location.isEmpty { last = b }
+        var ended: Set<String> = []
+        for b in home?.continueReading ?? [] where waiting[b.id] != nil { if await store.position(b.id)?.finished == true { ended.insert(b.id) } }
+        unsent = waiting; pending = last; gone = ended
     }
 
     private func load() async {
         guard let api = model.api else { return }
         let changes = model.changes
-        await loadTime()
         // What was there last time, while the news arrive.
         if home == nil { home = try? JSONDecoder().decode(Home.self, from: Data(contentsOf: model.file("inicio"))) }
+        await loadTime()
         if ideas.isEmpty, let old = try? JSONDecoder().decode(Ideas.self, from: Data(contentsOf: model.file("ideas"))) { ideas = old.list; ideasFor = old.key }
         do {
             let h = try await api.home()
@@ -295,8 +311,7 @@ struct HomeView: View {
         Task {
             defer { choosing = false }
             do {
-                chosen = try await model.api?.surprise()
-                if chosen == nil { model.say("Ya has empezado todos los libros") }
+                if let b = try await model.api?.surprise() { model.go(b, in: .reading) } else { model.say("Ya has empezado todos los libros") }
             } catch { model.say(model.message(error)) }
         }
     }

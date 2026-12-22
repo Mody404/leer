@@ -13,12 +13,13 @@ struct Hit: Identifiable { let id: Int; let before: String; let match: String; l
 
 /// The one sheet over the page. There is never more than one, so none can get in another's way.
 enum Panel: Identifiable {
-    case contents, search, settings, mark(Mark), note(Mark), footnote(String)
+    case contents, search, settings, who, mark(Mark), note(Mark), footnote(String)
     var id: String {
         switch self {
         case .contents: return "indice"
         case .search: return "buscar"
         case .settings: return "ajustes"
+        case .who: return "quien"
         case .mark(let m): return "marca-\(m.id)"
         case .note(let m): return "nota-\(m.id)"
         case .footnote(let t): return "pie-\(t)"
@@ -33,18 +34,28 @@ class ReadingModel: ObservableObject {
     let app: AppModel
     @Published var bars = false { didSet { if bars { fresh = nil } } }
     @Published var panel: Panel?
-    @Published var settings = ReaderSettings.load() { didSet { if settings != oldValue { settings.save(); night = settings.isNight; applySettings() } } }
+    @Published var settings: ReaderSettings { didSet { if settings != oldValue { settings.save(for: ownSettings ? book.id : nil); night = settings.isNight; applySettings() } } }
+    /// What is changed here stays in this book.
+    @Published private(set) var ownSettings: Bool
     @Published var progress = 0.0
     @Published var chapter = ""
     @Published var foot = ""
     /// How long is left, for the bar at the bottom.
     @Published var remaining = ""
     @Published var toc: [TocEntry] = []
+    /// The contents have been looked for, whether there were any or not.
+    @Published var tocReady = false
+    /// Where another device has got to while this one was away.
+    @Published var elsewhere: Position?
     @Published var chapters = ChapterList([])
     @Published var marks: [Mark] = [] { didSet { drawMarks() } }
     @Published var hits: [Hit] = []
     @Published var searching = false
     @Published var searched = ""
+    /// Where a name has come up so far.
+    @Published private(set) var mentions: [Hit] = []
+    @Published private(set) var askedName = ""
+    @Published private(set) var asking = false
     @Published private(set) var trail = Trail()
     /// The way back, offered for a few pages after a jump. Older ones stay in the contents.
     @Published var offersBack = false
@@ -70,8 +81,18 @@ class ReadingModel: ObservableObject {
     private var saving: Task<Void, Never>?
     private var clock = BookClock()
     private var finished = false
+    /// Its end has been written down. Someone reading it again has to come from further back for it to count again.
+    private var noted: Bool
+    private var rest = RestClock()
+    private var asker: Task<Void, Never>?
     private var closed = false
+    private var away: Date?
+    private var moves = 0
+    /// Pages turned since the last jump. A look at the last pages is not having read the book.
+    private var turnsInARow = 1000
     private var turnsSinceJump = 0
+    private var turnsSinceNews = 0
+    private var lightHeld = 0.0
     private var search: Task<Void, Never>?
     private var freshTimer: Task<Void, Never>?
     private var watchers: Set<AnyCancellable> = []
@@ -80,16 +101,20 @@ class ReadingModel: ObservableObject {
 
     init(book: Book, app: AppModel, opening: Opening) {
         self.book = book; self.app = app
+        settings = ReaderSettings.load(for: book.id)
+        ownSettings = ReaderSettings.hasOwn(book.id)
         tracker = Tracker(bookId: book.id)
         finished = opening.position?.finished ?? false
-        let start = opening.position?.progress ?? 0
+        // One marked as finished by hand has no place, and opens at the beginning.
+        let start = opening.position.map { $0.finished && $0.location.isEmpty ? 0 : $0.progress } ?? 0
+        noted = finished && start > 0.9
         progress = start
         clock = UserDefaults.standard.data(forKey: clockKey).flatMap { try? JSONDecoder().decode(BookClock.self, from: $0) } ?? BookClock()
-        clock.open(at: start)
+        clock.open(at: start, finished: finished)
         night = settings.isNight
-        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self] _ in self?.putAwayTime() }.store(in: &watchers)
-        NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.lookAtTheTime(); self?.cameBack() }.store(in: &watchers)
-        Timer.publish(every: 60, on: .main, in: .common).autoconnect().sink { [weak self] _ in self?.lookAtTheTime() }.store(in: &watchers)
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self] _ in self?.goingAway() }.store(in: &watchers)
+        NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.lookAtTheTime(); self?.isBack(); self?.cameBack() }.store(in: &watchers)
+        Timer.publish(every: 60, on: .main, in: .common).autoconnect().sink { [weak self] _ in self?.lookAtTheTime(); self?.thinkOfResting() }.store(in: &watchers)
         // What is on the device first: the server may take long to answer, or never do it.
         Task { [weak self] in
             if let mine = await app.store?.marks(book.id) { self?.take(mine) }
@@ -107,6 +132,54 @@ class ReadingModel: ObservableObject {
         if now != night { night = now; applySettings() }
     }
 
+    private func thinkOfResting() {
+        guard UIApplication.shared.applicationState == .active, !ending, rest.tick(minutes: settings.rest, at: Date().timeIntervalSinceReferenceDate) else { return }
+        say("Llevas \(settings.rest) minutos leyendo. Mira un momento a lo lejos.", for: 8)
+    }
+    /// The page says where it is a little after being turned, and the app may be put to sleep before that.
+    private func goingAway() {
+        away = Date()
+        putAwayTime()
+        let system = UIApplication.shared
+        var id = UIBackgroundTaskIdentifier.invalid
+        id = system.beginBackgroundTask { system.endBackgroundTask(id); id = .invalid }
+        Task {
+            try? await Task.sleep(for: .milliseconds(900))
+            await saving?.value
+            if id != .invalid { system.endBackgroundTask(id); id = .invalid }
+        }
+    }
+    private func isBack() {
+        guard let since = away, !closed else { return }
+        away = nil
+        // The page is being read again, before any is turned.
+        if !ending, let s = tracker.activity(progress) { count(s); save { [app] in await app.store?.add(s) } }
+        guard Date().timeIntervalSince(since) > 60 else { return }
+        let id = book.id, before = moves
+        Task { [weak self, app] in
+            guard let o = await app.sync?.open(id), o.previous != nil, let there = o.position, let self, !self.closed else { return }
+            if there.finished { self.finished = true; self.noted = true }
+            guard abs(there.progress - self.progress) > 0.001 else { return }
+            // The other place is already the good one. This page must not be written over it just for being drawn again.
+            if self.moves == before { self.standStill() }
+            self.offersBack = false
+            self.elsewhere = there
+        }
+    }
+    func goElsewhere() {
+        guard let p = elsewhere else { return }
+        elsewhere = nil
+        jump(toRead: p)
+    }
+    func keepSettings(here: Bool) {
+        guard here != ownSettings else { return }
+        ownSettings = here
+        if here { settings.save(for: book.id) } else {
+            ReaderSettings.forgetOwn(book.id)
+            settings = ReaderSettings.load()
+        }
+    }
+
     // For each kind of book to fill in.
     var view: UIViewController { fatalError() }
     var currentPlace: (location: String, label: String)? { nil }
@@ -117,6 +190,10 @@ class ReadingModel: ObservableObject {
     /// How much of the book the smallest step is, to tell the start of a chapter from what follows.
     var step: Double { 0.001 }
     func applySettings() {}
+    /// What is on screen counts as just opened again: only moving from here is reading.
+    func standStill() { travel = .none }
+    /// So little is left that the book is as good as read.
+    func isNearEnd(_ p: Double) -> Bool { false }
     /// The app is in front again.
     func cameBack() {}
     func drawMarks() {}
@@ -125,13 +202,25 @@ class ReadingModel: ObservableObject {
     func go(toChapter c: ChapterList.Item) { go(toProgress: c.start) }
     func results(for query: String) -> AsyncStream<Hit> { AsyncStream { $0.finish() } }
     func pageLabel(at p: Double) -> String { "" }
+    /// For VoiceOver, which has no sides to touch.
+    func turn(onward: Bool) {}
+    /// Where a name comes up from the beginning to the page in sight, and never a word further.
+    func mentions(of name: String) -> AsyncStream<Hit> { AsyncStream { $0.finish() } }
+    /// Whether a bookmark is on the page in sight.
+    func isHere(_ m: Mark) -> Bool { m.location == currentPlace?.location }
 
     /// The reader is at a new place. Saved here first; sent on its own a little later.
-    func moved(to location: String, progress p: Double, end: Bool = false) {
+    func moved(to location: String, progress p: Double, end: Bool = false, sure: Bool = false) {
         progress = p
+        if travel == .jumped { turnsInARow = 0 } else if travel == .turned { turnsInARow += 1 }
+        if travel != .none { moves += 1 }
         // Only by turning pages: a jump to the end is someone having a look. It stays finished until they say otherwise on the book's page.
-        if travel == .turned, end || p >= 0.99 { finished = true }
-        let done = finished, id = book.id
+        let reached = sure || (travel == .turned && turnsInARow >= 3 && (end || isNearEnd(p)))
+        if reached { finished = true }
+        let done = finished, first = reached && !noted
+        if first { noted = true }
+        // A page or two turned after a jump is still looking around, not the furthest they have read.
+        let id = book.id, looking = travel == .jumped || turnsInARow < 3, book = self.book
         // The last page may arrive once the book is already closed: it is saved, but no more time is counted.
         let session = closed ? nil : tracker.activity(p)
         if let session { count(session) }
@@ -139,9 +228,11 @@ class ReadingModel: ObservableObject {
         save { [app] in
             if let session { await app.store?.add(session) }
             guard real else { return }
-            await app.store?.save(id, location: location, progress: p, finished: done)
+            await app.store?.save(id, location: location, progress: p, finished: done, jumped: looking)
+            if first { await app.store?.noteFinished(book, day: Day.today()) }
             await app.sync?.later()
         }
+        if elsewhere != nil, real { turnsSinceNews += 1; if turnsSinceNews > 6 { elsewhere = nil } } else { turnsSinceNews = 0 }
         if offersBack { turnsSinceJump += 1; if turnsSinceJump > 6 { offersBack = false } }
     }
 
@@ -152,7 +243,8 @@ class ReadingModel: ObservableObject {
 
     func close() {
         guard !closed else { return }
-        search?.cancel(); freshTimer?.cancel()
+        search?.cancel(); freshTimer?.cancel(); asker?.cancel()
+        ScreenLock.hold(.free)
         putAwayTime()
         closed = true
         watchers = []
@@ -160,8 +252,13 @@ class ReadingModel: ObservableObject {
         Task {
             try? await Task.sleep(for: .milliseconds(800))
             await saving?.value
-            await app.sync?.now()
             app.touched()
+            // The server may take long to answer, and the whole book need not wait with it in memory.
+            let id = book.id
+            Task { [app] in
+                await app.sync?.now()
+                app.touched(id)
+            }
         }
     }
     private func putAwayTime() {
@@ -182,7 +279,7 @@ class ReadingModel: ObservableObject {
     func finish() {
         guard !ending, !closed else { return }
         travel = .turned
-        if let here = currentPlace { moved(to: here.location, progress: progress, end: true) }
+        if let here = currentPlace { moved(to: here.location, progress: progress, end: true, sure: true) }
         putAwayTime()
         timeSpent = clock.total.map { Format.duration(Double($0)) }
         bars = false; fresh = nil
@@ -228,6 +325,19 @@ class ReadingModel: ObservableObject {
         leave()
         go(toChapter: c)
     }
+    /// The furthest page ever read, when it lies ahead of this one.
+    func furthestAhead() async -> Position? {
+        guard let p = await app.store?.furthest(book.id), p.progress > progress + max(step * 2, 0.003) else { return nil }
+        return p
+    }
+    func jump(toRead p: Position) {
+        leave()
+        bars = false
+        switch Place(p.location) {
+        case .locator, .page: go(to: p.location, text: nil)
+        default: go(toProgress: p.progress) // written by another app: how far it is says more than the chapter
+        }
+    }
     func chapterTitle(at p: Double) -> String { chapters.index(at: p).map { chapters.items[$0].title } ?? "" }
     func isCurrent(_ e: TocEntry) -> Bool {
         guard let i = chapters.index(at: progress) else { return false }
@@ -255,8 +365,25 @@ class ReadingModel: ObservableObject {
     var bookmarks: [Mark] { marks.filter { $0.color == nil } }
     var highlights: [Mark] { marks.filter { $0.color != nil } }
     var bookmarkHere: Mark? {
-        guard let here = currentPlace else { return nil }
-        return bookmarks.first { $0.location == here.location }
+        bookmarks.first { isHere($0) }
+    }
+    /// The name goes where the chapter was, so it is seen in the other apps too.
+    func name(_ m: Mark, _ name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != m.label else { return }
+        var m = m
+        m.label = String(name.prefix(200))
+        put(m)
+    }
+    /// Where in the book a bookmark is, whatever it is called.
+    func whereabouts(_ m: Mark) -> String {
+        if case .page(let n) = Place(m.location) { return "Página \(n)" }
+        return Self.part(of: m.location).map { Format.percent($0) } ?? ""
+    }
+    /// How far into the book a saved place is, from 0 to 1.
+    static func part(of location: String) -> Double? {
+        guard location.hasPrefix("{"), let o = (try? JSONSerialization.jsonObject(with: Data(location.utf8))) as? [String: Any] else { return nil }
+        return ((o["locations"] as? [String: Any])?["totalProgression"] as? NSNumber)?.doubleValue
     }
     func toggleBookmark() {
         if let b = bookmarkHere { remove(b); say("Marcador quitado"); return }
@@ -286,9 +413,59 @@ class ReadingModel: ObservableObject {
         }
     }
 
-    func say(_ text: String) {
+    func say(_ text: String, for seconds: Double = 2) {
         toast = text
-        Task { [weak self] in try? await Task.sleep(for: .seconds(2)); if self?.toast == text { self?.toast = nil } }
+        UIAccessibility.post(notification: .announcement, argument: text)
+        Task { [weak self] in try? await Task.sleep(for: .seconds(seconds)); if self?.toast == text { self?.toast = nil } }
+    }
+
+    // MARK: Gestures
+
+    func light(_ gone: Double) {
+        // In steps, or it would be written down with every point the finger moves.
+        lightHeld += gone
+        guard abs(lightHeld) >= 0.02 else { return }
+        settings.brightness = min(1, max(0.3, ((settings.brightness + lightHeld) * 50).rounded() / 50))
+        lightHeld = 0
+        let text = "Brillo \(Format.percent(settings.brightness))"
+        toast = text
+        Task { [weak self] in try? await Task.sleep(for: .seconds(1)); if self?.toast == text { self?.toast = nil } }
+    }
+
+    // MARK: Words
+
+    static func shortName(_ s: String) -> String? {
+        let words = s.split(whereSeparator: \.isWhitespace), name = words.joined(separator: " ").trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
+        return name.isEmpty || name.count > 60 || words.count > 5 ? nil : name
+    }
+    /// Who someone was, from what has been read. What comes later stays unsaid.
+    func whoIs(_ selected: String) {
+        guard let name = Self.shortName(selected) else { say("Selecciona solo un nombre"); return }
+        asker?.cancel()
+        askedName = name; mentions = []; asking = true
+        bars = false
+        panel = .who
+        asker = Task { [weak self] in
+            guard let stream = self?.mentions(of: name) else { return }
+            var n = 0
+            for await h in stream {
+                if Task.isCancelled { return }
+                self?.mentions.append(h)
+                n += 1
+                if n >= 200 { break }
+            }
+            if !Task.isCancelled { self?.asking = false }
+        }
+    }
+    func stopAsking() { asker?.cancel(); asking = false }
+    func keepWord(_ selected: String, before: String, after: String) {
+        guard let word = Self.shortName(selected) else { say("Selecciona solo una palabra"); return }
+        let sentence = Passage.sentence(before: before, word, after: after), book = self.book
+        Task { [weak self, app] in
+            guard let store = app.store else { return }
+            await store.addWord(word, sentence: sentence, book: book)
+            self?.say("«\(word)» guardada en tus palabras, en este dispositivo", for: 3)
+        }
     }
 
     // MARK: Search

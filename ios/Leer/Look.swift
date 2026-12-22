@@ -265,6 +265,19 @@ extension Blank where Action == EmptyView {
 }
 
 /// Something did not work, and the way to try again.
+/// Tries again what had failed when the app comes back to the screen.
+private struct WhenBack: ViewModifier {
+    let failed: Bool
+    let load: () async -> Void
+    @EnvironmentObject private var model: AppModel
+    func body(content: Content) -> some View {
+        content.onChange(of: model.returned) { _ in if failed { Task { await load() } } }
+    }
+}
+extension View {
+    func whenBack(_ failed: Bool, _ load: @escaping () async -> Void) -> some View { modifier(WhenBack(failed: failed, load: load)) }
+}
+
 struct Trouble: View {
     let text: String
     let retry: () async -> Void
@@ -345,13 +358,18 @@ private struct Card: ViewModifier {
 
 /// Screens that do not depend on a book.
 enum Room: Hashable {
-    case genres, writers, wished, notebook
+    case genres, writers, wished, notebook, words, lists, list(String), year, achievements
     @MainActor @ViewBuilder var view: some View {
         switch self {
         case .genres: GenresView()
         case .writers: WritersView()
         case .wished: WishedView()
         case .notebook: NotebookView()
+        case .words: WordsView()
+        case .lists: ListsView()
+        case .list(let id): ListView(id: id)
+        case .year: YearView()
+        case .achievements: AchievementsView()
         }
     }
 }
@@ -374,6 +392,7 @@ private struct BookMenu: ViewModifier {
     @ViewBuilder private var items: some View {
         Button { model.read(book) } label: { Label((book.progress ?? 0) > 0 ? "Continuar" : "Leer", systemImage: "book") }
         wish
+        ListMenu(books: [book])
         download
         Button { Task { await model.mark(book, done: book.finished != true) } } label: {
             Label(book.finished == true ? "Marcar como no leído" : "Marcar como terminado", systemImage: book.finished == true ? "arrow.uturn.backward" : "checkmark")

@@ -123,7 +123,21 @@ final class ReadingTests: XCTestCase {
         _ = until(4) { self.foot.exists && self.foot.label != before }
         still(3)
     }
-    private var underline: XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Subrayar'")).firstMatch }
+    private var underline: XCUIElement { anything("Subrayar") }
+    private func anything(_ label: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch }
+    private func button(with part: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
+    /// Something in the menu over selected text. What does not fit is behind an arrow at its end.
+    private func choose(_ name: String, line: UInt = #line) {
+        let entry = anything(name), more = ["Forward", "Show more items", "Show More Items", "Next", "Avanzar", "Siguiente", "Adelante", "Mostrar más ítems", "Mostrar más"]
+        _ = until(8) { entry.exists || self.underline.exists }
+        for _ in 0..<4 where !entry.exists || !entry.isHittable {
+            let arrow = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", more as NSArray)).firstMatch
+            guard arrow.exists else { break }
+            arrow.tap()
+            _ = until(2) { entry.exists && entry.isHittable }
+        }
+        see(entry, 3, line: line).tap()
+    }
 
     // MARK: With the server
 
@@ -316,6 +330,72 @@ final class ReadingTests: XCTestCase {
         let bottom = min(slider.minY, percents.map(\.minY).min() ?? slider.minY) - 8
         let after = ink(to: bottom, from: top + 1).lines.count
         XCTAssertEqual(after, before, "las barras tapan alguna línea")
+    }
+
+    // MARK: What stays on this device
+
+    /// A list made from the page of a book, and the backup that takes it along.
+    func testFListAndBackup() {
+        enter(); show("Marea baja")
+        app.buttons["Más opciones"].firstMatch.tap()
+        see(app.buttons["Añadir a una lista"]).tap()
+        see(button("Lista nueva")).tap()
+        let name = see(app.alerts.textFields.firstMatch); name.tap(); name.typeText("Verano")
+        app.alerts.buttons["Crear"].tap(); gone(app.alerts.firstMatch)
+        back()
+        see(app.buttons["Ordenar y filtrar"].firstMatch).tap(); see(app.buttons["Mis listas"]).tap()
+        see(button(with: "Verano")).tap()
+        see(button(with: "Marea baja")); still(); photo("26-lista")
+
+        app.terminate(); enter() // the first screen again, whichever this was
+        see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Copia de seguridad"]).tap()
+        see(app.buttons["Guardar una copia"], 30); see(app.buttons["Recuperar una copia"]); photo("27-copia")
+    }
+
+    /// The stars of a finished book are still there after starting again.
+    func testGOpinion() {
+        enter(); show("Bajamar")
+        app.buttons["Más opciones"].firstMatch.tap()
+        let done = app.buttons["Marcar como terminado"], undone = app.buttons["Marcar como no leído"]
+        XCTAssertTrue(until { done.exists || undone.exists })
+        if done.exists { done.tap() } else { point(0.5, 0.95).tap() }
+        let four = see(app.buttons["4 estrellas"])
+        for _ in 0..<3 where !four.isHittable { app.swipeUp() }
+        if !four.isSelected { four.tap() }
+        XCTAssertTrue(until { four.isSelected }, "no se quedan las estrellas"); still(); photo("28-opinion")
+        app.terminate(); enter(); show("Bajamar")
+        XCTAssertTrue(until(20) { self.app.buttons["4 estrellas"].isSelected }, "la opinión se olvida")
+        app.buttons["Más opciones"].firstMatch.tap(); see(undone).tap() // as it was, for the other tests
+        see(app.buttons["Leer"])
+    }
+
+    func testHWord() {
+        enter(); open("El faro", chapter: "uno")
+        point(0.35, 0.7).press(forDuration: 1.2)
+        choose("Guardar palabra"); photo("29-palabra")
+        closeBook(); tab("Leyendo")
+        see(app.buttons["Tus subrayados"]).tap(); see(button("Mis palabras")).tap()
+        see(button("Repasar")); XCTAssertTrue(button(with: "El faro").exists, "la palabra no dice de qué libro es"); still(); photo("30-palabras")
+    }
+
+    /// The words of the page of ci/ios/library.mjs are near its top: "Pagina 1", in large letters.
+    func testIPdfHighlight() {
+        enter(); read("Apuntes de marea")
+        see(text("de 12"), 60)
+        if !text("Página 1 de 12").exists { showBars(); app.buttons["Índice"].tap(); see(button("Primera parte")).tap() }
+        let label = see(text("Página 1 de 12"), 30); hideBars(); still()
+        // The page is as large as fits over the line at the foot, and in the middle; the words lie from 60 to 250 of its 595 across.
+        let area = CGRect(x: 0, y: 0, width: app.frame.width, height: label.frame.minY), words = text("Pagina 1")
+        let scale = min(area.width / 595, area.height / 842)
+        var spot = CGPoint(x: area.midX - 595 * scale / 2 + 120 * scale, y: area.midY - 842 * scale / 2 + 187 * scale)
+        if words.exists, words.frame.height > 5, words.frame.height < area.height / 3 { spot = CGPoint(x: words.frame.minX + words.frame.width / 3, y: words.frame.midY) }
+        let place = point(0, 0).withOffset(CGVector(dx: spot.x, dy: spot.y))
+        // PDFKit takes a moment to know where its words are.
+        for _ in 0..<3 where !underline.exists { place.press(forDuration: 1.2); _ = underline.waitForExistence(timeout: 5) }
+        choose("Subrayar"); gone(underline)
+        see(app.buttons["Estilo Ondas"], 8).tap(); still(); photo("31-pdf-subrayado")
+        showBars(); app.buttons["Índice"].tap(); see(app.buttons["Subrayados"]).tap()
+        see(button(with: "Pagina")); photo("32-pdf-lista")
     }
 
     /// The last one: leaves on the device what test2Offline looks for.

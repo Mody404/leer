@@ -36,7 +36,10 @@ struct MarkSheet: View {
                 }
                 HStack {
                     action("Nota", "square.and.pencil") { model.panel = .note(mark) }
-                    action("Copiar", "doc.on.doc") { UIPasteboard.general.string = mark.text; dismiss(); model.say("Copiado") }
+                    Menu {
+                        Button("Solo el texto") { copy(mark.text ?? "") }
+                        Button("Con el libro y el autor") { copy(Passage.quote(mark.text ?? "", title: model.book.title, authors: model.book.authors)) }
+                    } label: { label("Copiar", "doc.on.doc") }.buttonStyle(.plain).accessibilityLabel("Copiar")
                     if let card {
                         ShareLink(item: card, preview: SharePreview(model.book.title, image: card)) { label("Imagen", "photo") }.buttonStyle(.plain)
                     }
@@ -48,6 +51,7 @@ struct MarkSheet: View {
         .presentationDetents([.height(350), .large]).presentationDragIndicator(.visible)
         .task { card = QuoteCard.picture(text: mark.text ?? "", book: model.book, dark: scheme == .dark) }
     }
+    private func copy(_ text: String) { UIPasteboard.general.string = text; dismiss(); model.say("Copiado") }
     private func label(_ title: String, _ icon: String) -> some View { VStack(spacing: 6) { Image(systemName: icon).font(.title3); Text(title).font(.caption) }.frame(maxWidth: .infinity, minHeight: 48) }
     private func action(_ title: String, _ icon: String, _ run: @escaping () -> Void) -> some View { Button(action: run) { label(title, icon) }.buttonStyle(.plain) }
 }
@@ -72,6 +76,8 @@ struct NoteSheet: View {
             }
         }
         .onAppear { text = mark.note ?? ""; focused = true }
+        // Pulling the sheet down must not throw away what was written.
+        .interactiveDismissDisabled(text != (mark.note ?? ""))
         .presentationDetents([.medium, .large])
     }
 }
@@ -103,6 +109,9 @@ struct ContentsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var tab = 0
     @State private var typed = ""
+    @State private var furthest: Position?
+    @State private var naming: Mark?
+    @State private var name = ""
 
     var body: some View {
         NavigationStack {
@@ -110,9 +119,18 @@ struct ContentsSheet: View {
                 switch tab {
                 case 0: contents
                 case 3: if let pdf = model as? PdfModel { Thumbnails(model: pdf) { dismiss() } }
-                case 1: list(model.bookmarks, empty: "No has puesto ningún marcador") { m in Text(m.label.isEmpty ? "Marcador" : m.label) }
+                case 1:
+                    list(Passage.inOrder(model.bookmarks), empty: "No has puesto ningún marcador", named: true) { m in
+                        let at: String = model.whereabouts(m)
+                        HStack {
+                            Text(m.label.isEmpty ? "Marcador" : m.label)
+                            Spacer()
+                            if at != m.label { Text(at).font(.footnote).monospacedDigit().foregroundStyle(Color.quiet) }
+                        }
+                        .contentShape(Rectangle())
+                    }
                 default:
-                    list(model.highlights, empty: "Mantén el dedo sobre el texto para subrayarlo") { m in
+                    list(Passage.inOrder(model.highlights), empty: "Mantén el dedo sobre el texto para subrayarlo" + (model is PdfModel ? ". En las páginas que son fotos escaneadas no se puede." : "")) { m in
                         HStack(alignment: .top, spacing: 12) {
                             Capsule().fill(Color(rgb: (m.color ?? .amarillo).rgb)).frame(width: 4)
                             VStack(alignment: .leading, spacing: 4) {
@@ -126,15 +144,23 @@ struct ContentsSheet: View {
             }
             .navigationTitle("Índice").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Picker("", selection: $tab) { Text("Capítulos").tag(0); Text("Marcadores").tag(1); if model is EpubModel { Text("Subrayados").tag(2) } else { Text("Páginas").tag(3) } }.pickerStyle(.segmented)
-                }
                 ToolbarItem(placement: .bottomBar) {
-                    if tab == 2, !model.highlights.isEmpty { ShareLink(item: Format.notes(title: model.book.title, authors: model.book.authors, marks: model.highlights)) { Label("Compartir", systemImage: "square.and.arrow.up").labelStyle(.titleAndIcon) } }
+                    if tab == 2, !model.highlights.isEmpty { ShareLink(item: Format.notes(title: model.book.title, authors: model.book.authors, marks: Passage.inOrder(model.highlights))) { Label("Compartir", systemImage: "square.and.arrow.up").labelStyle(.titleAndIcon) } }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) { if !model.trail.stops.isEmpty { jumps } }
             }
+            // Four do not fit beside the title.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Picker("Qué ver", selection: $tab) { Text("Capítulos").tag(0); Text("Marcadores").tag(1); Text("Subrayados").tag(2); if model is PdfModel { Text("Páginas").tag(3) } }
+                    .pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8).background(.bar)
+            }
+            .alert("Nombre del marcador", isPresented: Binding<Bool>(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+                TextField("Nombre", text: $name)
+                Button("Cancelar", role: .cancel) {}
+                Button("Guardar") { [naming] in if let m = naming { model.name(m, name) } }
+            }
         }
+        .task { furthest = await model.furthestAhead() }
         .presentationDetents([.medium, .large])
     }
 
@@ -157,7 +183,16 @@ struct ContentsSheet: View {
                         Button("Ir") { if let n = Int(typed), n >= 1, n <= pdf.pageCount { dismiss(); model.jump(to: String(n)) } }.disabled(Int(typed) == nil)
                     }
                 }
-                if model.toc.isEmpty { Text("Este libro no trae índice").foregroundStyle(Color.quiet) }
+                if let f = furthest {
+                    Button { dismiss(); model.jump(toRead: f) } label: {
+                        HStack {
+                            Label("Ir a lo más lejos que has leído", systemImage: "arrow.right.to.line")
+                            Spacer()
+                            Text(Format.percent(f.progress)).monospacedDigit().foregroundStyle(Color.quiet)
+                        }
+                    }
+                }
+                if model.toc.isEmpty { Text(model.tocReady ? "Este libro no trae índice" : "Cargando…").foregroundStyle(Color.quiet) }
                 ForEach(model.toc) { e in
                     Button { dismiss(); e.go() } label: { ContentsRow(entry: e, current: model.isCurrent(e)) }.id(e.id)
                 }
@@ -167,9 +202,12 @@ struct ContentsSheet: View {
         }
     }
 
-    private func list(_ marks: [Mark], empty: String, @ViewBuilder _ row: @escaping (Mark) -> some View) -> some View {
+    private func list(_ marks: [Mark], empty: String, named: Bool = false, @ViewBuilder _ row: @escaping (Mark) -> some View) -> some View {
         List {
-            ForEach(marks) { m in Button { dismiss(); model.jump(to: m.location, text: m.text) } label: { row(m) }.buttonStyle(.plain) }
+            ForEach(marks) { m in Button { dismiss(); model.jump(to: m.location, text: m.text) } label: { row(m) }.buttonStyle(.plain)
+                .swipeActions(edge: .leading) { if named { Button("Nombre") { name = m.label; naming = m }.tint(Color.leaf) } }
+                .contextMenu { if named { Button { name = m.label; naming = m } label: { Label("Cambiar el nombre", systemImage: "pencil") } } }
+            }
                 .onDelete { for m in $0.map({ marks[$0] }) { model.remove(m) } }
         }
         .listStyle(.plain)
@@ -218,6 +256,44 @@ private struct Thumbnail: View {
     }
 }
 
+/// Where a name has come up so far: who someone was, without a word of what is still to come.
+struct WhoSheet: View {
+    @ObservedObject var model: ReadingModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if !model.mentions.isEmpty {
+                    Text("Desde el principio hasta esta página. Lo que viene después no se mira.").font(.footnote).foregroundStyle(Color.quiet).listRowSeparator(.hidden)
+                }
+                ForEach(model.mentions) { h in
+                    Button { dismiss(); h.go() } label: { HitRow(hit: h) }.buttonStyle(.plain)
+                }
+                if model.asking { ProgressView().frame(maxWidth: .infinity) } else if model.mentions.count >= 200 {
+                    Text("Solo se muestran las 200 primeras veces.").font(.footnote).foregroundStyle(Color.quiet)
+                }
+            }
+            .listStyle(.plain)
+            .overlay { if !model.asking, model.mentions.isEmpty { Text("«\(model.askedName)» no ha salido hasta esta página").foregroundStyle(Color.quiet).multilineTextAlignment(.center).padding(32) } }
+            .navigationTitle(model.askedName).navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Listo") { dismiss() } }
+        }
+        .onDisappear { model.stopAsking() }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct HitRow: View {
+    let hit: Hit
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            (Text("…\(hit.before)") + Text(hit.match).bold().foregroundColor(.leaf) + Text("\(hit.after)…")).font(.system(.callout, design: .serif)).lineLimit(3)
+            if !hit.place.isEmpty { Text(hit.place).font(.caption).foregroundStyle(Color.quiet) }
+        }
+    }
+}
+
 struct SearchSheet: View {
     @ObservedObject var model: ReadingModel
     @Environment(\.dismiss) private var dismiss
@@ -227,12 +303,7 @@ struct SearchSheet: View {
         NavigationStack {
             List {
                 ForEach(model.hits) { h in
-                    Button { dismiss(); h.go() } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            (Text("…\(h.before)") + Text(h.match).bold().foregroundColor(.leaf) + Text("\(h.after)…")).font(.system(.callout, design: .serif)).lineLimit(3)
-                            if !h.place.isEmpty { Text(h.place).font(.caption).foregroundStyle(Color.quiet) }
-                        }
-                    }.buttonStyle(.plain)
+                    Button { dismiss(); h.go() } label: { HitRow(hit: h) }.buttonStyle(.plain)
                 }
                 if model.searching { ProgressView().frame(maxWidth: .infinity) }
             }

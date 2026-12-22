@@ -33,7 +33,7 @@ struct Ending: View {
 
     private var share: some View {
         let n: Int = model.highlights.count
-        let text: String = Format.markdown(title: model.book.title, authors: model.book.authors, marks: model.highlights)
+        let text: String = Format.markdown(title: model.book.title, authors: model.book.authors, marks: Passage.inOrder(model.highlights))
         return ShareLink(item: text) { Label(n == 1 ? "Compartir tu subrayado" : "Compartir tus \(n) subrayados", systemImage: "square.and.arrow.up") }.buttonStyle(Filled(secondary: true))
     }
 

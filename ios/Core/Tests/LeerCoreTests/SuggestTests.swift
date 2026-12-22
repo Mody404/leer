@@ -72,8 +72,4 @@ final class SuggestTests: XCTestCase {
         let p = await Store(directory: dir, owner: "o").position("b")
         XCTAssertEqual(p?.location, "3")
     }
-    func testOneHandModeGoesForwardOnBothSides() {
-        var t = Taps()
-        XCTAssertEqual(t.tap(at: 0, x: 10, y: 10, width: 400, barsShown: false, turnsPages: true, oneHand: true), .turnRight)
-    }
 }

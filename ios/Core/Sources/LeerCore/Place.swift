@@ -6,11 +6,12 @@ public enum Place: Equatable, Sendable {
     case locator(String)
     /// Written by the Android app: which chapter, counting from 0. The exact spot is found by progress or by its text.
     case chapter(Int)
-    /// A PDF page, counting from 1. The same in every app.
+    /// A PDF page, counting from 1. The same in every app. A highlight in a PDF gives its page too; `PdfSpan` tells the rest.
     case page(Int)
     case unknown
 
     public init(_ location: String) {
+        if let s = PdfSpan(location: location) { self = .page(s.page); return }
         if location.hasPrefix("{") { self = .locator(location); return }
         if let n = Int(location), n > 0 { self = .page(n); return }
         // epubcfi(/6/14!/4/2/1:0): the second number is twice the chapter's place in the book.
@@ -33,28 +34,5 @@ public enum Note {
         return s.split(separator: "\n").map {
             $0.split(whereSeparator: \.isWhitespace).joined(separator: " ").replacingOccurrences(of: "\\s*[↩↑⤴]\u{FE0E}?$", with: "", options: .regularExpression)
         }.filter { !$0.isEmpty }.joined(separator: "\n")
-    }
-}
-
-/// Two taps in a row bring up the bars wherever they land. The first may already have turned the page, so it is undone:
-/// turning never waits to see whether a second tap comes.
-public struct Taps {
-    public enum Zone: Equatable, Sendable { case left, middle, right }
-    public enum Action: Equatable, Sendable { case showBars, hideBars, turnLeft, turnRight, undoAndShowBars }
-    static let gap = 0.32
-    private var last: (at: Double, x: Double, y: Double, turned: Bool)?
-    public init() {}
-
-    public static func zone(x: Double, width: Double) -> Zone { x < width * 0.3 ? .left : x > width * 0.7 ? .right : .middle }
-
-    public mutating func tap(at t: Double, x: Double, y: Double, width: Double, barsShown: Bool, turnsPages: Bool, oneHand: Bool = false) -> Action {
-        if let l = last, t - l.at < Self.gap, abs(l.x - x) < 40, abs(l.y - y) < 40 {
-            last = nil
-            return l.turned ? .undoAndShowBars : .showBars
-        }
-        let zone = Self.zone(x: x, width: width)
-        let action: Action = barsShown ? .hideBars : !turnsPages || zone == .middle ? .showBars : zone == .left && !oneHand ? .turnLeft : .turnRight
-        last = (t, x, y, action == .turnLeft || action == .turnRight)
-        return action
     }
 }

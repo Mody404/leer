@@ -33,8 +33,10 @@ extension Book {
 extension Query {
     /// The books of a series, whichever way each one names it.
     public init(wholeSeries series: String) {
-        let s = Series(series)
-        if s.number == nil { self.init(series: series) } else { self.init(); text = s.name }
+        let name = Series(series).name
+        // By its words even when this name has no volume: those of the others may have one. Without a word to look for, the
+        // server would answer with the whole library.
+        if Titles.fold(name).isEmpty { self.init(series: series) } else { self.init(); text = name }
     }
 }
 

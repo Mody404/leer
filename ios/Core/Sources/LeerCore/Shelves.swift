@@ -21,22 +21,15 @@ extension Series {
             return order == .orderedSame ? a.id < b.id : order == .orderedAscending
         }
     }
-    /// The first one after `book` that has not been started.
+    /// The first one after `book` that has not been finished: one half read goes before the one that follows it.
     public static func next(after book: Book, in books: [Book]) -> Book? {
         let all = sorted(books)
         guard let i = all.firstIndex(where: { $0.id == book.id }) else { return nil }
-        return all[(i + 1)...].first { $0.finished != true && ($0.progress ?? 0) == 0 }
-    }
-    static func question(_ name: String) -> Query {
-        let base = Series(name).name
-        // By its words even when this name has no volume: those of the others may have one. Without a word to look for, the server would answer with the whole library.
-        guard !words(base).isEmpty else { return Query(series: name) }
-        var q = Query(); q.text = base
-        return q
+        return all[(i + 1)...].first { $0.finished != true }
     }
     /// Asks the library for the whole series, in order.
     public static func load(_ name: String, books: @Sendable (Query, Int) async throws -> BookPage) async throws -> [Book] {
-        let found = try await everything(question(name), upTo: 300, books: books).filter { isSame($0.series, name) }
+        let found = try await everything(Query(wholeSeries: name), upTo: 300, books: books).filter { isSame($0.series, name) }
         return sorted(found.isEmpty ? try await everything(Query(series: name), upTo: 300, books: books) : found)
     }
 }
@@ -46,9 +39,11 @@ public func everything(_ q: Query, upTo limit: Int, books: @Sendable (Query, Int
     var out: [Book] = [], seen: Set<String> = [], page = 0
     while true {
         let r = try await books(q, page)
+        let before = out.count
         for b in r.items where seen.insert(b.id).inserted { out.append(b) }
         page += 1
-        if r.items.isEmpty || out.count >= min(r.total, limit) { return out }
+        // A page with nothing new is the end, whatever the total says: the library may have changed meanwhile.
+        if out.count == before || out.count >= min(r.total, limit) { return out }
     }
 }
 

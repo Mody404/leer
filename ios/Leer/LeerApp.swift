@@ -1,3 +1,4 @@
+import CoreSpotlight
 import LeerCore
 import SwiftUI
 import UIKit
@@ -47,6 +48,9 @@ struct RootView: View {
     @EnvironmentObject private var look: Appearance
     @ObservedObject private var shortcuts = Shortcuts.shared
     @Environment(\.accessibilityReduceMotion) private var still
+    @State private var listName = ""
+    @State private var listBooks: [Book] = []
+    private var naming: Binding<Bool> { Binding<Bool>(get: { model.newListWith != nil }, set: { if !$0 { model.newListWith = nil } }) }
 
     var body: some View {
         let _ = look.dressTitles()
@@ -58,6 +62,15 @@ struct RootView: View {
         .overlay(alignment: .bottom) { notice }
         .animation(still ? nil : .easeOut(duration: 0.25), value: model.notice)
         .sheet(isPresented: $model.account) { AccountView().tint(Color.ink) }
+        .sheet(item: $model.asking) { b in OpinionSheet(book: b).tint(Color.ink) }
+        .alert("Lista nueva", isPresented: naming) {
+            TextField("Nombre", text: $listName)
+            Button("Crear") { model.createList(listName, with: listBooks) }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("Se guarda solo en este dispositivo.") }
+        .onChange(of: model.newListWith) { b in if let b { listBooks = b; listName = "" } }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in model.newDay() }
+        .onContinueUserActivity(CSSearchableItemActionType) { a in found(a) }
         .fullScreenCover(item: $model.reading) { book in
             ReaderView(book: book).environmentObject(model).environmentObject(model.downloads)
         }
@@ -75,6 +88,12 @@ struct RootView: View {
                 .allowsHitTesting(false)
                 .transition(.opacity)
         }
+    }
+
+    /// A downloaded book chosen in the search of the device.
+    private func found(_ a: NSUserActivity) {
+        guard let id = a.userInfo?[CSSearchableItemActivityIdentifier] as? String, model.user != nil, model.reading == nil else { return }
+        if let b = model.downloads.book(id) { model.go(b, in: .downloads) }
     }
 
     /// What was chosen by holding the app's icon.
@@ -98,16 +117,19 @@ private struct Tabs: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
         TabView(selection: $model.tab) {
-            Tab { HomeView() }.tabItem { Label("Leyendo", systemImage: "book") }.tag(AppTab.reading)
-            Tab { LibraryView(query: .init(), title: "Biblioteca", isRoot: true) }.tabItem { Label("Biblioteca", systemImage: "books.vertical") }.tag(AppTab.library)
-            Tab { DownloadsView() }.tabItem { Label("Descargas", systemImage: "arrow.down.circle") }.tag(AppTab.downloads)
-            Tab { RecapView() }.tabItem { Label("Recap", systemImage: "chart.bar") }.tag(AppTab.recap)
+            Tab(route: route(.reading)) { HomeView() }.tabItem { Label("Leyendo", systemImage: "book") }.tag(AppTab.reading)
+            Tab(route: route(.library)) { LibraryView(query: .init(), title: "Biblioteca", isRoot: true) }.tabItem { Label("Biblioteca", systemImage: "books.vertical") }.tag(AppTab.library)
+            Tab(route: route(.downloads)) { DownloadsView() }.tabItem { Label("Descargas", systemImage: "arrow.down.circle") }.tag(AppTab.downloads)
+            Tab(route: route(.recap)) { RecapView() }.tabItem { Label("Recap", systemImage: "chart.bar") }.tag(AppTab.recap)
         }
     }
 
+    private func route(_ t: AppTab) -> Route { model.routes[t] ?? Route() }
+
     private struct Tab<Content: View>: View {
+        @ObservedObject var route: Route
         @ViewBuilder var content: () -> Content
-        var body: some View { NavigationStack { content().destinations() } }
+        var body: some View { NavigationStack(path: $route.path) { content().destinations() } }
     }
 }
 

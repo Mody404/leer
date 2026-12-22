@@ -114,4 +114,14 @@ final class StoreTests: XCTestCase {
         let c = await again.position("c"), first = await again.sessions().first
         XCTAssertEqual(c?.location, "4"); XCTAssertEqual(first?.progressFrom, 0); XCTAssertEqual(first?.progressTo, 1)
     }
+    /// The session expires and the same person signs in again while the old one is still finishing. Two of them, each with its own
+    /// idea of what there is, would write over each other.
+    func testSigningInAgainUsesTheSameStore() async {
+        let old = Store.shared(directory: dir, owner: "o"), new = Store.shared(directory: dir, owner: "o"), other = Store.shared(directory: dir, owner: "p")
+        XCTAssertTrue(old === new); XCTAssertFalse(old === other)
+        await new.save("b", location: "3", progress: 0.3)
+        await old.compact()
+        let p = await open().position("b")
+        XCTAssertEqual(p?.location, "3")
+    }
 }

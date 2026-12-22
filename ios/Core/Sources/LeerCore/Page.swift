@@ -172,7 +172,11 @@ public enum Warmth {
 public struct BookClock: Codable, Equatable, Sendable {
     private var seconds = 0, upTo = 0.0, whole = true
     public init() {}
-    public mutating func open(at progress: Double) { if progress > upTo + 0.03 { whole = false } }
+    /// A finished book opened again near its beginning is a new reading, with a time of its own.
+    public mutating func open(at progress: Double, finished: Bool = false) {
+        if finished, upTo > 0.9, progress < 0.1 { self = BookClock() }
+        if progress > upTo + 0.03 { whole = false }
+    }
     public mutating func add(_ s: Int, upTo p: Double) { seconds += s; upTo = max(upTo, p) }
     public var total: Int? { whole && seconds > 0 ? seconds : nil }
 }
@@ -225,12 +229,11 @@ public struct PageMargins: Codable, Equatable, Sendable {
 public enum FollowUp {
     /// The next in its series; failing that, another by the same author. `books` asks the library.
     public static func find(after book: Book, books: @Sendable (Query, Int) async throws -> BookPage) async -> Suggestion? {
-        func order(_ a: String, _ b: String) -> Bool { a.compare(b, options: [.numeric, .caseInsensitive]) == .orderedAscending }
         func fresh(_ b: Book) -> Bool { b.id != book.id && b.title.lowercased() != book.title.lowercased() }
         if let s = book.series, !s.isEmpty {
-            var q = Query(series: s); q.status = .notStarted
-            let rest = ((try? await books(q, 0))?.items ?? []).filter(fresh).sorted { order($0.title, $1.title) }
-            if let next = rest.first(where: { order(book.title, $0.title) }) ?? rest.first { return Suggestion(book: next, reason: "Sigue la serie \(s)") }
+            let others = ((try? await Series.load(s, books: books)) ?? []).filter(fresh), name = Series(s).name
+            if let next = Series.next(after: book, in: others + [book]) { return Suggestion(book: next, reason: "Sigue la serie \(name)") }
+            if let earlier = others.first(where: { $0.finished != true && ($0.progress ?? 0) == 0 }) { return Suggestion(book: earlier, reason: "De la serie \(name)") }
         }
         if let a = book.authors.first, !a.isEmpty {
             var q = Query(author: a); q.status = .notStarted

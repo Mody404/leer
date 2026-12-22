@@ -11,7 +11,7 @@ struct NotebookView: View {
     @State private var style: HighlightStyle?
     @State private var file: URL?
     @AppStorage("cuaderno-orden") private var order = Order.recent
-    private struct Entry: Identifiable { var book: Book; var marks: [Mark]; var id: String { book.id } }
+    private struct Entry: Identifiable { var book: Book; var marks: [Mark]; var named = true; var id: String { book.id } }
     enum Order: String, CaseIterable { case recent, place, title
         var name: String { ["recent": "Los últimos primero", "place": "En el orden en que se subrayaron", "title": "Por título del libro"][rawValue]! }
     }
@@ -20,7 +20,7 @@ struct NotebookView: View {
     private var shown: [Entry] {
         let some: [Entry] = groups.compactMap { g in
             let m = g.marks.filter(fits)
-            return m.isEmpty ? nil : Entry(book: g.book, marks: order == .recent ? m.reversed() : m)
+            return m.isEmpty ? nil : Entry(book: g.book, marks: order == .recent ? m.reversed() : m, named: g.named)
         }
         return order == .title ? some.sorted { $0.book.title.localizedStandardCompare($1.book.title) == .orderedAscending } : some
     }
@@ -36,13 +36,14 @@ struct NotebookView: View {
 
     var body: some View {
         List {
+            NavigationLink(value: Room.words) { Label("Mis palabras", systemImage: "character.book.closed").foregroundStyle(Color.ink) }.listRowBackground(Color.surface)
             if !groups.isEmpty { filters.listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden) }
             if !ready { ForEach(0..<6, id: \.self) { _ in Ghost(height: 56).padding(.vertical, 4) }.listRowBackground(Color.surface) }
             ForEach(shown) { g in section(g) }
         }
         .scrollContentBackground(.hidden).background(Color.page)
         .overlay {
-            if ready && groups.isEmpty { Blank(icon: "highlighter", title: "Aún no has subrayado nada", text: "Mantén el dedo sobre el texto de un libro y elige Subrayar.") }
+            if ready && groups.isEmpty { Blank(icon: "highlighter", title: "Aún no has subrayado nada", text: "Mantén el dedo sobre el texto de un libro y elige Subrayar.").allowsHitTesting(false) }
             else if ready && shown.isEmpty { Blank(icon: "magnifyingglass", title: typed.isEmpty ? "Nada con esos filtros" : "Nada con «\(typed)»").allowsHitTesting(false) }
         }
         .searchable(text: $typed, prompt: "Buscar en tus subrayados")
@@ -86,7 +87,7 @@ struct NotebookView: View {
     private func section(_ g: Entry) -> some View {
         Section {
             ForEach(g.marks) { m in
-                Button { model.read(g.book, at: m.location) } label: {
+                Button { open(g, m) } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         Highlighted(text: m.text ?? "", color: m.color ?? .amarillo, style: m.style).font(.system(.callout, design: .serif)).foregroundStyle(Color.ink).lineLimit(8).multilineTextAlignment(.leading)
                         if let n = m.note, !n.isEmpty { Text(n).font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.leading) }
@@ -95,7 +96,7 @@ struct NotebookView: View {
                 }
                 .buttonStyle(.plain).accessibilityHint("Abre el libro por aquí")
                 .contextMenu {
-                    Button { model.read(g.book, at: m.location) } label: { Label("Abrir el libro por aquí", systemImage: "book") }
+                    Button { open(g, m) } label: { Label("Abrir el libro por aquí", systemImage: "book") }
                     Button { UIPasteboard.general.string = m.text; Haptic.tap() } label: { Label("Copiar", systemImage: "doc.on.doc") }
                 }
             }
@@ -109,6 +110,14 @@ struct NotebookView: View {
         .listRowBackground(Color.surface)
     }
 
+    /// One whose title is not known yet would be remembered by what stands in for it.
+    private func open(_ g: Entry, _ m: Mark) {
+        if g.named { model.read(g.book, at: m.location); return }
+        Task {
+            if let b = await model.book(g.id) { model.read(b, at: m.location) } else { model.say("Hace falta conexión para abrir este libro") }
+        }
+    }
+
     private func load() async {
         let all = await model.store?.highlights() ?? []
         var order: [String] = [], byBook: [String: [Mark]] = [:]
@@ -117,9 +126,9 @@ struct NotebookView: View {
         let before = groups
         var out: [Entry] = [], unnamed: [String] = []
         for id in order {
-            let book = model.localBook(id) ?? before.first { $0.id == id }?.book
+            let book = model.localBook(id) ?? before.first { $0.id == id && $0.named }?.book
             if book == nil { unnamed.append(id) }
-            out.append(Entry(book: book ?? Book(id: id, title: "Buscando el título…"), marks: (byBook[id] ?? []).reversed()))
+            out.append(Entry(book: book ?? Book(id: id, title: "Buscando el título…"), marks: (byBook[id] ?? []).reversed(), named: book != nil))
         }
         groups = out; ready = true
         await withTaskGroup(of: Void.self) { group in
@@ -131,7 +140,7 @@ struct NotebookView: View {
     private func name(_ id: String) async {
         let book = await model.book(id)
         if Task.isCancelled { return }
-        if let i = groups.firstIndex(where: { $0.id == id }) { groups[i].book = book ?? Book(id: id, title: "Libro sin conexión") }
+        if let i = groups.firstIndex(where: { $0.id == id }) { groups[i].book = book ?? Book(id: id, title: "Libro sin conexión"); groups[i].named = book != nil }
     }
 
     private func export(_ all: [Entry]) -> URL? {

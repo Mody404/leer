@@ -1,8 +1,13 @@
 import Foundation
 import LeerCore
+import SwiftUI
 import UIKit
 
 enum AppTab: Hashable { case reading, library, downloads, recap }
+
+/// How deep a tab is. Kept apart from the screens, so that they can be drawn again without losing where the person was.
+@MainActor
+final class Route: ObservableObject { @Published var path = NavigationPath() }
 
 /// Who is signed in, to which server, and everything that belongs to them on this device.
 @MainActor
@@ -24,7 +29,18 @@ final class AppModel: ObservableObject {
     @Published private(set) var expired = false
     /// "Quiero leer", the latest first.
     @Published private(set) var wished: [Book] = []
+    /// The person's own lists, on this device.
+    @Published private(set) var lists: [BookList] = []
+    /// What this person looked for last.
+    @Published var searches: [String] = [] { didSet { if user != nil { UserDefaults.standard.set(searches, forKey: "busquedas-\(owner)") } } }
+    /// Counts each time the app comes back to the screen: what failed is tried again.
+    @Published private(set) var returned = 0
+    /// Asks for the name of a new list, to put these books in it.
+    @Published var newListWith: [Book]?
+    /// A book just finished, to ask what it was like.
+    @Published var asking: Book?
     let downloads = Downloads()
+    let routes: [AppTab: Route] = [.reading: Route(), .library: Route(), .downloads: Route(), .recap: Route()]
 
     private(set) var server: URL?
     private(set) var api: API?
@@ -43,11 +59,11 @@ final class AppModel: ObservableObject {
 
     init() {
         try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
-        if let data = Secret.read(), let s = try? JSONDecoder().decode(Saved.self, from: data) { enter(s) }
+        if let data = Secret.read(), let s = try? JSONDecoder().decode(Saved.self, from: data) { enter(s, resuming: true) }
     }
 
     var lastServer: String { UserDefaults.standard.string(forKey: "server") ?? "" }
-    private var owner: String { server.map { Server.owner(server: $0, userId: user?.id ?? 0) } ?? "nadie" }
+    var owner: String { server.map { Server.owner(server: $0, userId: user?.id ?? 0) } ?? "nadie" }
     /// For the files that keep what one person saw last.
     func file(_ name: String) -> URL { Self.folder.appendingPathComponent("\(name)-\(owner).json") }
 
@@ -62,25 +78,38 @@ final class AppModel: ObservableObject {
         enter(s)
     }
 
-    private func enter(_ s: Saved) {
+    private func enter(_ s: Saved, resuming: Bool = false) {
         let api = API(server: s.server, token: s.token)
         let owner = Server.owner(server: s.server, userId: s.user.id)
-        let store = Store(directory: Self.folder.appendingPathComponent("personas"), owner: owner)
+        let store = Store.shared(directory: Self.folder.appendingPathComponent("personas"), owner: owner)
         let sync = Sync(store: store, api: api)
         server = s.server; self.api = api; self.store = store; self.sync = sync
         downloads.enter(server: s.server, api: api)
         user = s.user
         expired = false; tab = .reading
+        for r in routes.values { r.path = NavigationPath() }
+        inherit(resuming)
+        searches = UserDefaults.standard.stringArray(forKey: "busquedas-\(owner)") ?? []
         known = (try? JSONDecoder().decode([String: Book].self, from: Data(contentsOf: file("fichas")))) ?? [:]
         Task {
             let wishes = await store.wished()
             guard self.store === store else { return }
             wished = wishes
+            lists = await store.lists()
             await sync.now()
             reload()
             await downloads.catchUp(onlyWifi: Preferences.onlyWifi)
         }
     }
+
+    /// Earlier versions kept these for whoever was signed in. They belong to someone only if the session goes on.
+    private func inherit(_ resuming: Bool) {
+        let d = UserDefaults.standard
+        if resuming, let last = d.data(forKey: "ultimo-libro"), d.data(forKey: lastKey) == nil { d.set(last, forKey: lastKey) }
+        if resuming, let old = d.string(forKey: "busquedas"), d.object(forKey: "busquedas-\(owner)") == nil { d.set(old.split(separator: "\n").map(String.init), forKey: "busquedas-\(owner)") }
+        d.removeObject(forKey: "ultimo-libro"); d.removeObject(forKey: "busquedas")
+    }
+    private var lastKey: String { "ultimo-libro-\(owner)" }
 
     /// What was read and downloaded stays on the device.
     func signOut() async {
@@ -92,19 +121,26 @@ final class AppModel: ObservableObject {
             for _ in 0..<30 where sending { try? await Task.sleep(for: .milliseconds(100)) }
         }
         forget()
-        UserDefaults.standard.removeObject(forKey: "ultimo-libro")
         try? await old?.logout()
     }
     private func forget() {
         Secret.write(nil)
         account = false; openAt = nil; opens = []; wished = []; known = [:]
+        lists = []; newListWith = nil; asking = nil; reading = nil
         user = nil; api = nil; store = nil; sync = nil
+        searches = []
+        downloads.leave()
+        Finder.clear()
         UIApplication.shared.shortcutItems = []
     }
 
+    /// It may have become another day with the app on screen.
+    func newDay() { if day != Day.today() { day = Day.today(); reload() } }
+
     /// The app is on screen again.
     func arrived() async {
-        if day != Day.today() { day = Day.today(); reload() }
+        newDay()
+        returned += 1
         await sync?.now()
         await downloads.catchUp(onlyWifi: Preferences.onlyWifi)
     }
@@ -163,24 +199,32 @@ final class AppModel: ObservableObject {
     private func opened(_ book: Book) {
         opens.removeAll { $0.book.id == book.id }
         opens.append((book, book.finished ?? false))
-        if let data = try? JSONEncoder().encode(book) { UserDefaults.standard.set(data, forKey: "ultimo-libro") }
+        if let data = try? JSONEncoder().encode(book) { UserDefaults.standard.set(data, forKey: lastKey) }
         Task {
             guard let p = await store?.position(book.id), let i = opens.firstIndex(where: { $0.book.id == book.id }) else { return }
             opens[i].wasFinished = p.finished
         }
     }
     var lastBook: Book? {
-        guard user != nil, let data = UserDefaults.standard.data(forKey: "ultimo-libro") else { return nil }
+        guard user != nil, let data = UserDefaults.standard.data(forKey: lastKey) else { return nil }
         return try? JSONDecoder().decode(Book.self, from: data)
     }
 
     /// What is done on its own after reading for a while: the next of the series, and tidying up what is finished.
     private func closed(_ book: Book, wasFinished: Bool) async {
         guard let store, let p = await store.position(book.id) else { return }
-        if p.finished, !wasFinished { finished(book) }
+        if p.finished, !wasFinished {
+            finished(book)
+            if await store.opinion(book.id) == nil {
+                // Once the reader has gone from the screen; if another book was opened instead, not at all.
+                try? await Task.sleep(for: .milliseconds(700))
+                if reading == nil, self.store === store, !account { asking = book }
+            }
+        }
         if p.finished || p.progress > 0.7 { await fetchNext(after: book) }
     }
     private func finished(_ book: Book) {
+        Task { [store] in await store?.noteFinished(book, day: Day.today()) }
         if isWished(book.id) { wish(book, false, quietly: true) }
         if Preferences.removeFinished, downloads.has(book.id) {
             downloads.remove(book.id)
@@ -195,6 +239,10 @@ final class AppModel: ObservableObject {
     }
 
     func mark(_ b: Book, done: Bool) async {
+        if !done {
+            // It takes the book back to the beginning. What says it is finished may be old, or about someone else: only what is known now counts.
+            guard await sync?.open(b.id).position?.finished == true else { say("Este libro no consta como terminado"); touched(b.id); return }
+        }
         Haptic.done()
         // Where it was left may only be known by the server, if it was read on another device. Without a place, it opens at the beginning.
         let place = done ? await sync?.open(b.id).position?.location ?? "" : ""
@@ -205,6 +253,114 @@ final class AppModel: ObservableObject {
         touched(b.id)
         if done { await fetchNext(after: b) }
     }
+
+    /// Several at once, with a single trip to the server at the end.
+    func markFinished(_ books: [Book]) async {
+        guard let sync, let store else { return }
+        notice = "Marcando…"
+        // Eight at a time: each may wait a while for a server that does not answer.
+        var places: [String: String] = [:], rest = books[...]
+        while !rest.isEmpty {
+            await withTaskGroup(of: (String, String).self) { group in
+                for id in rest.prefix(8).map(\.id) { group.addTask { (id, await sync.open(id).position?.location ?? "") } }
+                for await (id, place) in group { places[id] = place }
+            }
+            rest = rest.dropFirst(8)
+        }
+        guard self.store === store else { notice = nil; return }
+        for b in books {
+            await store.save(b.id, location: places[b.id] ?? "", progress: 1, finished: true)
+            finished(b)
+        }
+        Haptic.done()
+        await sync.now()
+        for b in books { touched(b.id) }
+        say(books.count == 1 ? "1 libro marcado como terminado" : "\(books.count) libros marcados como terminados")
+    }
+
+    func stars(of ids: [String]) async -> [String: Int] {
+        guard let store else { return [:] }
+        var out: [String: Int] = [:]
+        for id in ids { if let o = await store.opinion(id), o.stars > 0 { out[id] = o.stars } }
+        return out
+    }
+
+    /// Books as they stand for this person. What is downloaded is shared by everyone on the device, and says nothing of who read it.
+    func withProgress(_ books: [Book]) async -> [Book] {
+        var out: [Book] = []
+        for b in books {
+            var b = b
+            if let p = await store?.position(b.id) { b.progress = p.progress; b.finished = p.finished }
+            else if let k = known[b.id] { b.progress = k.progress; b.finished = k.finished }
+            out.append(b)
+        }
+        return out
+    }
+
+    // MARK: Lists
+
+    func createList(_ name: String, with books: [Book]) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let store else { return }
+        Task {
+            let l = await store.createList(name)
+            for b in books { await store.setInList(l.id, b, true) }
+            lists = await store.lists()
+            Haptic.done(); say("Lista «\(name)» creada")
+        }
+    }
+    func put(_ books: [Book], in list: BookList, _ on: Bool) {
+        guard let store else { return }
+        Task {
+            for b in books { await store.setInList(list.id, b, on) }
+            lists = await store.lists()
+            Haptic.done(); say(on ? "Añadido a «\(list.name)»" : "Quitado de «\(list.name)»")
+        }
+    }
+    func renameList(_ id: String, _ name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let store else { return }
+        Task { await store.renameList(id, name); lists = await store.lists() }
+    }
+    func deleteList(_ id: String) {
+        guard let store else { return }
+        Task { await store.deleteList(id); lists = await store.lists() }
+    }
+
+    // MARK: Going places
+
+    /// Opens a screen on top of what a tab shows.
+    func go<V: Hashable>(_ place: V, in where_: AppTab? = nil) {
+        let t = where_ ?? tab
+        account = false
+        tab = t
+        routes[t]?.path.append(place)
+    }
+
+    /// Adds a copy kept in a file to what is here. Says how many things were new.
+    func restore(_ data: Data) async throws -> Int {
+        guard let store else { return 0 }
+        let n = try await store.restore(data)
+        var goals = 0
+        for (year, goal) in BackupGoals.read(data) where self.goal(of: year) == 0 { setGoal(goal, of: year); goals += 1 }
+        wished = await store.wished(); lists = await store.lists()
+        reload()
+        return n + goals
+    }
+    /// What is only on this device. The challenges go with the rest.
+    func backup() async throws -> Data? {
+        guard let store else { return nil }
+        let start = goalKey("")
+        let keys = UserDefaults.standard.dictionaryRepresentation().keys.filter { $0.hasPrefix(start) }
+        var goals: [String: Int] = [:]
+        for k in keys { let year = String(k.dropFirst(start.count)), n = goal(of: year); if n > 0 { goals[year] = n } }
+        return BackupGoals.add(goals, to: try await store.backup())
+    }
+
+    /// How many books the person means to read in a year; 0 when there is no challenge.
+    func goal(of year: String) -> Int { UserDefaults.standard.integer(forKey: goalKey(year)) }
+    func setGoal(_ n: Int, of year: String) { UserDefaults.standard.set(n, forKey: goalKey(year)) }
+    private func goalKey(_ year: String) -> String { "reto-\(owner)-\(year)" }
 
     // MARK: Quiero leer
 
@@ -223,15 +379,22 @@ final class AppModel: ObservableObject {
             do { try await downloads.keep(book); Haptic.done() } catch { complain(error) }
         }
     }
-    func keepSeries(_ books: [Book], name: String) {
+    /// The file has changed in the library: fetches it anew.
+    func keepAgain(_ book: Book) {
         Task {
-            do { try await downloads.keepAll(books, name: name); Haptic.done(); say("Serie descargada") } catch { complain(error) }
+            do { try await downloads.keep(book, again: true); Haptic.done(); say("Descargada la versión nueva") } catch { complain(error) }
+        }
+    }
+    func keepSeries(_ books: [Book], name: String, done: String = "Serie descargada") {
+        Task {
+            do { try await downloads.keepAll(books, name: name); Haptic.done(); say(done) } catch { complain(error) }
         }
     }
     private func complain(_ error: Error) {
         if error is CancellationError { return }
-        let code = (error as? CocoaError)?.code
+        let code = (error as? CocoaError)?.code, net = (error as? URLError)?.code
         if code == .fileWriteOutOfSpace { say("No queda espacio en el dispositivo") }
+        else if net == .cannotWriteToFile || net == .cannotCreateFile { say("No se ha podido guardar. Puede que no quede espacio en el dispositivo.") }
         else if error is APIError { say(message(error)) }
         else { say("No se ha podido descargar. Inténtalo de nuevo.") }
     }
@@ -239,7 +402,7 @@ final class AppModel: ObservableObject {
     // MARK: Books by their number
 
     /// From this device when possible.
-    func localBook(_ id: String) -> Book? { downloads.book(id) ?? known[id] }
+    func localBook(_ id: String) -> Book? { known[id] ?? downloads.book(id) }
     func book(_ id: String) async -> Book? {
         if let b = localBook(id) { return b }
         guard let b = try? await api?.book(id) else { return nil }

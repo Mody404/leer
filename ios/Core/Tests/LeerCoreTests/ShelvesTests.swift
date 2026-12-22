@@ -21,6 +21,11 @@ final class ShelvesTests: XCTestCase {
         let numbered = [book("x", "Zeta", series: "Saga #1"), book("y", "Alfa", series: "Saga #2")]
         XCTAssertEqual(Series.sorted(numbered).map(\.id), ["x", "y"])
     }
+    func testTheNextIsTheOneAlreadyStartedRatherThanTheOneAfter() {
+        var half = book("2", "Tomo 2", series: "S 2"); half.progress = 0.4
+        let list = [book("1", "Tomo 1", series: "S 1"), half, book("3", "Tomo 3", series: "S 3")]
+        XCTAssertEqual(Series.next(after: list[0], in: list)?.id, "2")
+    }
     func testLoadsTheWholeSeries() async throws {
         let all = (1...70).map { book("\($0)", "Tomo \($0)", series: "Serie \($0)") } + [book("z", "Serie negra")]
         let found = try await Series.load("Serie 4") { q, p in

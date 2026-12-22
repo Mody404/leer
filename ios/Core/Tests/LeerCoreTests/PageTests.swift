@@ -150,4 +150,15 @@ final class PageTests: XCTestCase {
         let none = await FollowUp.find(after: book("5", "Solo", authors: [])) { _, _ in BookPage(items: [], total: 0, page: 0) }
         XCTAssertNil(none)
     }
+    /// In the library each volume has its own series name, so asking for the exact one answers with the book just finished.
+    func testTheNextOfASeriesWhoseNamesCarryTheVolume() async {
+        let all = [book("a", "Zeta", series: "Faro #1"), book("b", "Alfa", series: "Faro #2"), book("c", "Beta", series: "Faro #3")]
+        let ask: @Sendable (Query, Int) async throws -> BookPage = { q, _ in
+            let found = all.filter { b in (q.series == nil || b.series == q.series) && q.text.split(separator: " ").allSatisfy { (b.series ?? "").contains($0) } }
+            return BookPage(items: q.author != nil ? [] : found, total: found.count, page: 0)
+        }
+        let next = await FollowUp.find(after: all[0], books: ask), last = await FollowUp.find(after: all[2], books: ask)
+        XCTAssertEqual(next?.book.id, "b"); XCTAssertEqual(next?.reason, "Sigue la serie Faro")
+        XCTAssertEqual(last?.book.id, "a"); XCTAssertEqual(last?.reason, "De la serie Faro") // the last one: what was skipped
+    }
 }

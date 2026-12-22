@@ -6,8 +6,11 @@ struct DownloadsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var selecting = false
     @State private var chosen: Set<String> = []
-    @State private var finished: Set<String> = []
+    /// The same books with what this person has read of each.
+    @State private var mine: [String: Book] = [:]
     @State private var asking: Removal?
+    @State private var strays = 0.0
+    @State private var clearing = false
     @AppStorage("descargas-orden") private var order = Order.recent
     @AppStorage(Preferences.keepNextKey) private var keepNext = false
     @AppStorage(Preferences.removeFinishedKey) private var removeFinished = false
@@ -28,7 +31,8 @@ struct DownloadsView: View {
         case .size: return downloads.items.sorted { $0.bytes > $1.bytes }
         }
     }
-    private var done: Set<String> { Set(downloads.items.map(\.id).filter { finished.contains($0) }) }
+    private func isDone(_ id: String) -> Bool { mine[id]?.finished == true }
+    private var done: Set<String> { Set(downloads.items.map(\.id).filter { isDone($0) }) }
 
     var body: some View {
         List {
@@ -37,6 +41,7 @@ struct DownloadsView: View {
                 Section { Blank(icon: "arrow.down.circle", title: "Aún no has descargado ningún libro", text: "Descarga un libro desde su ficha para leerlo sin conexión.") }.listRowBackground(Color.clear)
             } else { books }
             if !selecting { automatic }
+            if !selecting, strays > 0 { elsewhere }
         }
         .scrollContentBackground(.hidden).background(Color.page)
         .navigationTitle(selecting ? (chosen.isEmpty ? "Elige libros" : chosen.count == 1 ? "1 elegido" : "\(chosen.count) elegidos") : "Descargas")
@@ -81,7 +86,7 @@ struct DownloadsView: View {
                     }
                     .buttonStyle(.plain).accessibilityAddTraits(chosen.contains(item.id) ? .isSelected : [])
                 } else {
-                    NavigationLink(value: item.book) { line(item) }.bookMenu(item.book)
+                    NavigationLink(value: mine[item.id] ?? item.book) { line(item) }.bookMenu(mine[item.id] ?? item.book)
                         .swipeActions { Button("Quitar", role: .destructive) { downloads.remove(item.id) } }
                 }
             }
@@ -91,7 +96,17 @@ struct DownloadsView: View {
         .listRowBackground(Color.surface)
     }
     private func line(_ item: Downloads.Item) -> some View {
-        BookLine(book: item.book, detail: Format.size(item.bytes) + (finished.contains(item.id) ? ", terminado" : ""))
+        BookLine(book: item.book, detail: Format.size(item.bytes) + (isDone(item.id) ? ", terminado" : ""))
+    }
+
+    private var elsewhere: some View {
+        Section {
+            Button("Borrar \(Format.size(strays)) de otros servidores", role: .destructive) { clearing = true }
+                .confirmationDialog("¿Borrar esas descargas?", isPresented: $clearing, titleVisibility: .visible) {
+                    Button("Borrar", role: .destructive) { downloads.removeStrays(); strays = 0; Haptic.done() }
+                } message: { Text("Si alguien usa otro servidor en este dispositivo, tendrá que volver a descargar sus libros. Lo de este servidor no se toca.") }
+        } footer: { Text("Son libros descargados de otro servidor, o de una dirección anterior de este.") }
+        .listRowBackground(Color.surface)
     }
 
     private var automatic: some View {
@@ -139,12 +154,8 @@ struct DownloadsView: View {
         Haptic.done()
     }
     private func look() async {
-        guard let store = model.store else { return }
-        var out: Set<String> = []
-        for item in downloads.items {
-            let mine = await store.position(item.id)
-            if mine?.finished ?? item.book.finished ?? false { out.insert(item.id) }
-        }
-        if !Task.isCancelled { finished = out }
+        let books = await model.withProgress(downloads.items.map(\.book))
+        if !Task.isCancelled { mine = Dictionary(books.map { ($0.id, $0) }, uniquingKeysWith: { $1 }) }
+        strays = await downloads.strays()
     }
 }

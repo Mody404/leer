@@ -32,6 +32,14 @@ final class PdfModel: ReadingModel {
     private var trimmed = false
     private var zoomWatch: Task<Void, Never>?
     private var resizing = false
+    /// The page before the device was turned: while it turns, the view shows any other.
+    private var steady: Int?
+    private var resizes = 0
+    /// The first page asked for has been shown.
+    private var opened = false
+    private var gestures: PageGestures?
+    /// The highlights drawn on each page, and what they were drawn from.
+    private var drawn: [Int: (marks: [Mark], turnedAround: Bool, ink: [PdfInk])] = [:]
 
     /// Opens the file, with its password if it needs one.
     static func document(_ file: URL, password: String?) throws -> PDFDocument {
@@ -57,6 +65,15 @@ final class PdfModel: ReadingModel {
         host.onTap = { [weak self] p in self?.tapped(p) }
         host.onSwipe = { [weak self] left in self?.swiped(left: left) }
         host.onResize = { [weak self] in self?.resized() }
+        host.willResize = { [weak self] in self?.willResize() }
+        host.onInk = { [weak self] id in self?.touch(id) }
+        host.onLink = { [weak self] in self?.leave(label: nil); self?.jumpedUntil = Date().addingTimeInterval(0.8) }
+        host.pdf.choices = [
+            ("Subrayar", { [weak self] in self?.highlightSelection() }),
+            ("Nota", { [weak self] in self?.annotateSelection() }),
+            ("¿Quién es?", { [weak self] in self?.askSelection() }),
+            ("Guardar palabra", { [weak self] in self?.keepSelection() }),
+        ]
         var entries: [TocEntry] = [], named: [(title: String, start: Double)] = []
         let count = Double(d.pageCount)
         func add(_ o: PDFOutline, _ depth: Int) {
@@ -72,6 +89,7 @@ final class PdfModel: ReadingModel {
         }
         if let root = d.outlineRoot { add(root, 0) }
         toc = entries
+        tocReady = true
         chapters = ChapterList(named)
     }
 
@@ -89,22 +107,32 @@ final class PdfModel: ReadingModel {
         pdf.displaysRTL = rightToLeft
         applySettings()
         show(start)
+        let g = PageGestures(page: host.view)
+        g.lightAllowed = { [weak self] in self.map { $0.settings.edgeLight && $0.atRest } ?? false }
+        g.markAllowed = { [weak self] in self.map { $0.settings.swipeMark && $0.atRest && !$0.bars && $0.pdf.currentSelection == nil } ?? false }
+        g.onLight = { [weak self] gone in self?.light(gone) }
+        g.onMark = { [weak self] in self?.toggleBookmark() }
+        gestures = g
         // Scrolling settles after the first layout; only then does moving count as reading.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             guard let self else { return }
-            if self.page != self.start { self.show(self.start) }
-            self.ready = true
+            if self.page != self.start, self.before == nil { self.show(self.start) }
+            self.ready = true; self.opened = true
             self.describe()
+            self.drawMarks()
             // Nobody has moved yet: this only starts counting the time.
             self.moved(to: String(self.page), progress: self.progress)
         }
         NotificationCenter.default.publisher(for: .PDFViewPageChanged, object: pdf).sink { [weak self] _ in
             guard let self, self.ready, !self.resizing else { return }
+            // The one before may only now be saying it is there, with another already asked for.
+            if let w = self.wanted, abs(w.page - self.page) > (self.mode == .pair ? 1 : 0), Date() < w.until { return }
             self.wanted = nil
             // Fingers move the pages without going through here.
             self.travel = Date() < self.jumpedUntil ? .jumped : .turned
             self.describe()
             self.moved(to: String(self.page), progress: self.progress, end: self.isAtEnd)
+            self.drawMarks()
         }.store(in: &watchers)
         NotificationCenter.default.publisher(for: .PDFViewScaleChanged, object: pdf).sink { [weak self] _ in self?.zoomed() }.store(in: &watchers)
     }
@@ -153,9 +181,13 @@ final class PdfModel: ReadingModel {
     private func swiped(left: Bool) {
         let onward = left != rightToLeft
         // One page at a time follows the finger by itself. Two do not, and a page seen close up is being moved around.
-        guard mode != .scroll, pdf.scaleFactor <= pdf.scaleFactorForSizeToFit * 1.05 else { return }
+        guard atRest else { return }
         if mode == .pair { turn(left ? 1 : -1) } else if onward, isAtEnd, wanted == nil { finish() }
     }
+
+    /// A page at a time, and whole.
+    private var atRest: Bool { mode != .scroll && pdf.scaleFactor <= pdf.scaleFactorForSizeToFit * 1.05 }
+    override func turn(onward: Bool) { turn(onward != rightToLeft ? 1 : -1) }
 
     override var view: UIViewController { host }
     override var pageIsWhole: Bool { settings.wholePages }
@@ -192,20 +224,36 @@ final class PdfModel: ReadingModel {
         // The warm light goes over everything, so what lies under it keeps its own colours.
         let plain = settings.theme.paper(deviceIsDark: deviceIsDark)
         host.tint(settings.pdfTint ? (plain.isDark ? .night : settings.theme == .sepia ? .sepia : .none) : .none, background: plain, warmth: warmth)
+        drawMarks()
         if settings.pdfTrim != trimmed { settings.pdfTrim ? trim() : untrim() }
     }
-    private func resized() {
-        guard ready, !resizing else { return }
+    private func willResize() {
+        guard ready else { return }
+        let mine = beginResizing()
+        // In case it ends up the same size, and nothing else is heard.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, self.resizes == mine else { return }
+            self.steady = nil; self.resizing = false
+        }
+    }
+    /// Turned again before it has settled, the page to go back to is still the first one.
+    private func beginResizing() -> Int {
+        if steady == nil { steady = page }
         resizing = true
-        let here = page
+        resizes += 1
+        return resizes
+    }
+    private func resized() {
+        guard ready else { return }
+        let mine = beginResizing(), here = steady ?? page
         turner.settle()
         applySettings()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self else { return }
+            guard let self, self.resizes == mine else { return }
             if self.page != here { self.show(here) }
             if self.mode == .scroll { self.zoomBack() } else { self.pdf.autoScales = true }
             self.describe()
-            self.resizing = false
+            self.steady = nil; self.resizing = false
         }
     }
 
@@ -277,9 +325,17 @@ final class PdfModel: ReadingModel {
     }
     /// Changes the size of the pages without losing the one being read.
     private func reshape(_ change: () -> Void) {
-        let here = page, was = ready
+        // While the book is opening, the view still says it is at the cover.
+        let asked = wanted.flatMap { Date() < $0.until ? $0.page : nil }
+        let here = asked ?? (opened ? page : start), was = ready
         ready = false
+        turner.settle()
+        // Pages already on screen keep the size they had, so the view lets go of all of them first.
+        if mode == .page { pdf.usePageViewController(false) }
+        pdf.document = nil
         change()
+        pdf.document = document
+        if mode == .page { pdf.usePageViewController(true) }
         pdf.layoutDocumentView()
         pdf.autoScales = true
         show(here)
@@ -294,8 +350,110 @@ final class PdfModel: ReadingModel {
     }
 
     override func close() {
-        measuring?.cancel()
+        measuring?.cancel(); zoomWatch?.cancel()
         super.close()
+    }
+
+    // MARK: Highlights
+
+    /// Only on the pages around this one: finding where the words are takes a while, and a book may have hundreds.
+    override func drawMarks() {
+        guard pdf.document != nil else { return }
+        let around = max(1, page - 3)...min(pageCount, page + 3), turnedAround = host.isNight
+        var wanted: [Int: [Mark]] = [:]
+        for m in highlights { if let s = PdfSpan(location: m.location), around.contains(s.page) { wanted[s.page, default: []].append(m) } }
+        for n in Set(wanted.keys).union(drawn.keys) {
+            let marks = wanted[n] ?? []
+            if let d = drawn[n], d.marks == marks, d.turnedAround == turnedAround { continue }
+            guard let p = document.page(at: n - 1) else { continue }
+            for i in drawn[n]?.ink ?? [] { p.removeAnnotation(i) }
+            var ink: [PdfInk] = []
+            for m in marks {
+                guard let s = PdfSpan(location: m.location), s.start >= 0, s.length > 0, s.start + s.length <= p.numberOfCharacters,
+                      let words = p.selection(for: NSRange(location: s.start, length: s.length)) else { continue }
+                for line in words.selectionsByLine() {
+                    let box = line.bounds(for: p)
+                    if box.width > 0.5, box.height > 0.5 { ink.append(PdfInk(m, line: box, turnedAround: turnedAround)) }
+                }
+            }
+            for i in ink { p.addAnnotation(i) }
+            drawn[n] = marks.isEmpty ? nil : (marks, turnedAround, ink)
+            pdf.annotationsChanged(on: p)
+        }
+    }
+    private func touch(_ id: String) {
+        guard let m = marks.first(where: { $0.id == id }) else { return }
+        bars = false; fresh = nil
+        panel = .mark(m)
+    }
+
+    /// What is selected on one page, as a stretch of its text.
+    private func stretch(_ s: PDFSelection, _ p: PDFPage) -> (range: NSRange, text: String)? {
+        var whole: NSRange?
+        for i in 0..<s.numberOfTextRanges(on: p) {
+            let r = s.range(at: i, on: p)
+            if r.location != NSNotFound, r.length > 0 { whole = whole.map { NSUnionRange($0, r) } ?? r }
+        }
+        guard let whole, let all = p.string as NSString?, NSMaxRange(whole) <= all.length else { return nil }
+        let text = Passage.joined(all.substring(with: whole))
+        return text.isEmpty ? nil : (whole, text)
+    }
+    /// A highlight belongs to one page: a selection over two makes two.
+    private func makeMarks() -> [Mark] {
+        guard let s = pdf.currentSelection else { return [] }
+        let color = HighlightColor(rawValue: UserDefaults.standard.string(forKey: "color") ?? "") ?? .amarillo
+        let style = HighlightStyle(rawValue: UserDefaults.standard.string(forKey: "estilo") ?? "") ?? .relleno
+        var out: [Mark] = []
+        for p in s.pages {
+            guard let (range, text) = stretch(s, p) else { continue }
+            let n = document.index(for: p) + 1, span = PdfSpan(page: n, start: range.location, length: range.length)
+            if let same = highlights.first(where: { PdfSpan(location: $0.location) == span }) { out.append(same); continue }
+            let title = chapterTitle(at: Double(n) / Double(pageCount))
+            var m = Mark(bookId: book.id, location: span.location, label: title.isEmpty ? "Página \(n)" : title, color: color, text: text, note: "")
+            m.style = style
+            put(m)
+            out.append(m)
+        }
+        pdf.clearSelection()
+        return out
+    }
+    private func highlightSelection() {
+        guard let s = pdf.currentSelection, let p = s.pages.last else { return }
+        freshOnTop = pdf.convert(s.bounds(for: p), from: p).midY > pdf.bounds.height * 0.55
+        if let m = makeMarks().last { offerColours(m) }
+    }
+    private func annotateSelection() { if let m = makeMarks().first { panel = .note(m) } }
+    private func askSelection() {
+        guard let t = pdf.currentSelection?.string else { return }
+        pdf.clearSelection()
+        whoIs(Passage.joined(t))
+    }
+    private func keepSelection() {
+        guard let s = pdf.currentSelection, let p = s.pages.first, let (range, word) = stretch(s, p), let all = p.string as NSString? else { return }
+        let from = max(0, range.location - 300), end = NSMaxRange(range)
+        let before = all.substring(with: all.rangeOfComposedCharacterSequences(for: NSRange(location: from, length: range.location - from)))
+        let after = all.substring(with: all.rangeOfComposedCharacterSequences(for: NSRange(location: end, length: min(300, all.length - end))))
+        pdf.clearSelection()
+        keepWord(word, before: before, after: after)
+    }
+
+    override func mentions(of name: String) -> AsyncStream<Hit> {
+        AsyncStream { out in
+            let desk = self.desk, last = max(page, mode == .pair ? lastVisible : page)
+            let task = Task { [weak self] in
+                defer { out.finish() }
+                var n = 0
+                for i in 0..<last {
+                    if Task.isCancelled { return }
+                    let number = i + 1
+                    for m in await desk.mentions(of: name, in: i) {
+                        out.yield(Hit(id: n, before: m.before, match: m.match, after: m.after, place: "Página \(number)", go: { [weak self] in self?.jump(to: String(number)) }))
+                        n += 1
+                    }
+                }
+            }
+            out.onTermination = { _ in task.cancel() }
+        }
     }
 
     override func results(for query: String) -> AsyncStream<Hit> {
@@ -349,6 +507,8 @@ actor PdfDesk {
         return PageMargins.edges(pixels: Array(bytes), width: width, height: height)
     }
 
+    func mentions(of name: String, in i: Int) -> [Passage.Mention] { Passage.mentions(of: name, in: Passage.joined(document?.page(at: i)?.string ?? "")) }
+
     func find(_ query: String, in i: Int) -> [Found] {
         guard let text = document?.page(at: i)?.string else { return [] }
         func clean(_ s: Substring) -> String { s.replacingOccurrences(of: "\n", with: " ") }
@@ -363,7 +523,7 @@ actor PdfDesk {
 
 final class PdfHost: UIViewController, UIGestureRecognizerDelegate {
     enum Tint { case none, night, sepia }
-    let pdf = PDFView()
+    let pdf = PdfPages()
     private let filter = UIView()
     private let warm = UIView()
     private let haptics = UIImpactFeedbackGenerator(style: .soft)
@@ -372,6 +532,12 @@ final class PdfHost: UIViewController, UIGestureRecognizerDelegate {
     var onTap: ((CGPoint) -> Void)?
     var onSwipe: ((Bool) -> Void)?
     var onResize: (() -> Void)?
+    var willResize: (() -> Void)?
+    /// A highlight was touched, and which.
+    var onInk: ((String) -> Void)?
+    /// A link is about to lead to another page.
+    var onLink: (() -> Void)?
+    private(set) var isNight = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -399,6 +565,10 @@ final class PdfHost: UIViewController, UIGestureRecognizerDelegate {
             pdf.addGestureRecognizer(g)
         }
     }
+    override func viewWillTransition(to new: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        if new != view.bounds.size { willResize?() }
+        super.viewWillTransition(to: new, with: coordinator)
+    }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard view.bounds.width > 0 else { return }
@@ -421,11 +591,20 @@ final class PdfHost: UIViewController, UIGestureRecognizerDelegate {
     @objc private func swiped(_ g: UISwipeGestureRecognizer) { onSwipe?(g.direction == .left) }
     @objc private func tapped(_ g: UITapGestureRecognizer) {
         let p = g.location(in: pdf)
-        // A link in the page takes the tap for itself.
-        if let page = pdf.page(for: p, nearest: false), let a = page.annotation(at: pdf.convert(p, to: page)), a.type == "Link" { return }
+        // The first tap only lets go of what was selected.
+        if !(pdf.currentSelection?.string ?? "").isEmpty { pdf.clearSelection(); return }
+        if let page = pdf.page(for: p, nearest: false), let a = page.annotation(at: pdf.convert(p, to: page)) {
+            if let ink = a as? PdfInk { onInk?(ink.markId); return }
+            // A link in the page takes the tap for itself.
+            if a.type == "Link" {
+                if a.destination != nil || a.action is PDFActionGoTo { onLink?() }
+                return
+            }
+        }
         onTap?(p)
     }
     func tint(_ t: Tint, background: ReaderTheme.Paper, warmth: Double) {
+        isNight = t == .night
         filter.isHidden = t == .none
         filter.layer.compositingFilter = t == .night ? "differenceBlendMode" : t == .sepia ? "multiplyBlendMode" : nil
         filter.backgroundColor = t == .sepia ? UIColor(rgb: background.background) : .white

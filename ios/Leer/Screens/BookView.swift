@@ -14,8 +14,14 @@ struct BookView: View {
     @State private var series: [Book] = []
     @State private var more: [Book] = []
     @State private var gathered = -1
+    @State private var copies: [Book] = []
+    @State private var file: URL?
+    /// The library has a newer file than the one downloaded.
+    @State private var old = false
 
-    private var book: Book { full ?? downloads.book(summary.id) ?? summary }
+    private var book: Book { full ?? model.localBook(summary.id) ?? summary }
+    /// Until its file is in place, which is a little after it has all arrived.
+    private var coming: Bool { downloads.coming.contains { $0.id == summary.id } }
     private var started: Bool { progress > 0 && !finished }
 
     var body: some View {
@@ -28,6 +34,9 @@ struct BookView: View {
                 }
                 actions
                 if !problem.isEmpty { Trouble(text: problem) { await load() } }
+                if old, downloads.has(summary.id) { renewal }
+                if !copies.isEmpty { copiesCard }
+                OpinionCard(book: book, finished: finished)
                 if let text = book.description, !text.isEmpty { Text(Note.text(text)).font(.system(.body, design: .serif)).lineSpacing(4).textSelection(.enabled).card() }
                 if series.count > 1 { seriesRow }
                 if !more.isEmpty, let author = book.authors.first { moreRow(author) }
@@ -42,13 +51,20 @@ struct BookView: View {
                 wishButton
                 Menu {
                     Button { Task { await mark(!finished) } } label: { Label(finished ? "Marcar como no leído" : "Marcar como terminado", systemImage: finished ? "arrow.uturn.backward" : "checkmark") }
+                    ListMenu(books: [book])
                     ShareLink(item: card) { Label("Compartir título y autor", systemImage: "square.and.arrow.up") }
+                    if let file, downloads.has(summary.id) { ShareLink(item: file) { Label("Compartir el archivo", systemImage: "doc") } }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .accessibilityLabel("Más opciones")
             }
         }
         .confirmationDialog("¿Quitar la descarga?", isPresented: $removing, titleVisibility: .visible) { Button("Quitar descarga", role: .destructive) { downloads.remove(summary.id) } } message: { Text("Podrás volver a descargarlo. Tu progreso y tus subrayados no se borran.") }
         .task(id: model.changes) { await load(); await gather() }
+        .whenBack(!problem.isEmpty) { await load() }
+        .task(id: !coming && downloads.has(summary.id)) {
+            file = downloads.has(summary.id) ? downloads.toShare(book) : nil
+            if let full { old = downloads.isOld(full) }
+        }
     }
 
     private var details: String {
@@ -102,6 +118,38 @@ struct BookView: View {
         let on = model.isWished(summary.id)
         return Button { model.wish(book, !on) } label: { Image(systemName: on ? "bookmark.fill" : "bookmark") }
             .accessibilityLabel(on ? "Quitar de Quiero leer" : "Añadir a Quiero leer")
+    }
+
+    private var renewal: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Hay una versión nueva del archivo").font(.headline)
+            Text("La que tienes descargada se cambia cuando la nueva haya llegado entera.").font(.footnote).foregroundStyle(Color.quiet)
+            Button("Descargar la nueva") { model.keepAgain(book) }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).disabled(coming)
+        }
+        .card()
+    }
+
+    /// The same title in another file.
+    private var copiesCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(copies.count == 1 ? "Hay otra copia" : "Hay otras \(copies.count) copias").font(.headline)
+            ForEach(copies) { b in
+                NavigationLink(value: b) {
+                    HStack(spacing: 12) {
+                        Image(systemName: b.format == .pdf ? "doc.richtext" : "book").foregroundStyle(Color.quiet).frame(width: 26).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text([b.format.rawValue.uppercased(), b.sizeBytes.map(Format.size), b.year, b.category].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")).foregroundStyle(Color.ink)
+                            if b.finished == true { Text("Leído").font(.footnote).foregroundStyle(Color.quiet) } else if let p = b.progress, p > 0 { Text("Leído: \(Format.percent(p))").font(.footnote).foregroundStyle(Color.quiet) }
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet).accessibilityHidden(true)
+                    }
+                    .font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .card()
     }
 
     // MARK: The rest of the series, and of the author
@@ -161,7 +209,7 @@ struct BookView: View {
 
     private func load() async {
         do {
-            if let b = try await model.api?.book(summary.id) { full = b; model.remember(b) }
+            if let b = try await model.api?.book(summary.id) { full = b; model.remember(b); compare(b) }
             problem = ""
         } catch {
             let answer = error as? APIError, status = answer?.fromServer == true ? answer?.status : nil
@@ -181,6 +229,7 @@ struct BookView: View {
     private func gather() async {
         guard let api = model.api, gathered != model.changes else { return }
         let now = model.changes, this = book
+        await findCopies(of: this, api)
         var all: [Book] = series
         if let name = this.series, let found = try? await api.series(name) { all = found }
         guard !Task.isCancelled else { return }
@@ -191,6 +240,20 @@ struct BookView: View {
             withAnimation(.easeOut(duration: 0.2)) { more = Array(r.items.filter { !taken.contains($0.id) }.prefix(20)) }
         }
         if !Task.isCancelled { gathered = now }
+    }
+
+    private func compare(_ b: Book) {
+        old = downloads.isOld(b)
+        if model.reading?.id != b.id { downloads.dropOld(b) }
+    }
+
+    private func findCopies(of this: Book, _ api: API) async {
+        var q = Query(); q.text = this.title
+        guard this.title.contains(where: { $0.isLetter || $0.isNumber }), let r = try? await api.books(q, page: 0) else { return }
+        var found: [Book] = []
+        // The list leaves out how big each one is.
+        for b in Stacks.copies(of: this, in: r.items).prefix(6) { found.append((try? await api.book(b.id)) ?? b) }
+        if !Task.isCancelled, found != copies { withAnimation(.easeOut(duration: 0.2)) { copies = found } }
     }
 
     private func mark(_ done: Bool) async {

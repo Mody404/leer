@@ -23,6 +23,8 @@ final class Downloads: ObservableObject {
     private var passing = FileManager.default.temporaryDirectory
     private var jobs: [String: Task<URL, Error>] = [:]
     private var batchStopped = false
+    /// The size the library gave for a book when its file was last fetched anew.
+    private var fetchedAt: [String: Double] = [:]
     private var catchingUp = false
 
     func enter(server: URL, api: API) {
@@ -38,6 +40,7 @@ final class Downloads: ObservableObject {
         try? folder.setResourceValues(values)
         Covers.shared.enter(api: api, kept: kept, passing: passing)
         items = readList()
+        Finder.offer(items.map(\.book))
     }
 
     private var listFile: URL { kept.appendingPathComponent("lista.json") }
@@ -48,9 +51,13 @@ final class Downloads: ObservableObject {
             try? FileManager.default.moveItem(at: listFile, to: listFile.appendingPathExtension("roto-\(nowMs())"))
             return []
         }
-        return all.filter { find($0.id, in: kept) != nil }
+        return all.filter { find($0.id, in: kept) != nil }.map { Item(book: Self.bare($0.book), bytes: $0.bytes) }
     }
-    private func saveList() { try? JSONEncoder().encode(items).write(to: listFile, options: .atomic) }
+    /// With nobody signed in the list is empty only in memory: writing it would lose every download.
+    private func saveList() { guard api != nil else { return }; try? JSONEncoder().encode(items).write(to: listFile, options: .atomic) }
+
+    /// Everyone who uses this device shares the downloads: how far each has read does not belong here.
+    private static func bare(_ b: Book) -> Book { var b = b; b.progress = nil; b.finished = nil; return b }
 
     func has(_ id: String) -> Bool { ids.contains(id) }
     func book(_ id: String) -> Book? { items.first { $0.id == id }?.book }
@@ -58,8 +65,9 @@ final class Downloads: ObservableObject {
 
     /// Newer details of a book that is already here.
     func update(_ book: Book) {
-        guard let i = items.firstIndex(where: { $0.id == book.id }), items[i].book != book else { return }
-        items[i].book = book
+        let new = Self.bare(book)
+        guard let i = items.firstIndex(where: { $0.id == book.id }), items[i].book != new else { return }
+        items[i].book = new
         saveList()
     }
 
@@ -69,16 +77,24 @@ final class Downloads: ObservableObject {
         return ["epub", "pdf"].map { base.appendingPathExtension($0) }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
-    /// Keeps a book on the device.
-    func keep(_ book: Book, onlyWifi: Bool = false) async throws {
-        if has(book.id), find(book.id, in: kept) != nil { return }
+    /// Keeps a book on the device. `again` fetches it even if it is here: the file there was stays until the new one has arrived whole.
+    func keep(_ book: Book, again: Bool = false, onlyWifi: Bool = false) async throws {
+        if !again, has(book.id), find(book.id, in: kept) != nil { return }
         if !coming.contains(where: { $0.id == book.id }) { coming.append(book) }
         defer { coming.removeAll { $0.id == book.id } }
         let place = kept
-        let from = try await file(for: book, onlyWifi: onlyWifi)
-        guard place == kept else { throw CancellationError() } // someone else has signed in meanwhile
-        let to = kept.appendingPathComponent(from.lastPathComponent)
-        if from != to {
+        let from = try await again ? fetch(book, onlyWifi: onlyWifi, apart: true) : file(for: book, onlyWifi: onlyWifi)
+        guard place == kept, api != nil else { throw CancellationError() } // signed out, or someone else in, meanwhile
+        let to = kept.appendingPathComponent(Self.name(book.id)).appendingPathExtension(from.pathExtension)
+        if again {
+            if FileManager.default.fileExists(atPath: to.path) { _ = try FileManager.default.replaceItemAt(to, withItemAt: from) } else { try FileManager.default.moveItem(at: from, to: to) }
+            // The old ones: under the other kind of file, on its way through, and with its name to be shared.
+            let other = kept.appendingPathComponent(Self.name(book.id)).appendingPathExtension(from.pathExtension == "pdf" ? "epub" : "pdf")
+            try? FileManager.default.removeItem(at: other)
+            if let f = find(book.id, in: passing) { try? FileManager.default.removeItem(at: f) }
+            try? FileManager.default.removeItem(at: sharing(book.id))
+            if let size = book.sizeBytes { fetchedAt[book.id] = size }
+        } else if from != to {
             // A second name for the same file, not a move: the reader may have it open under the first one.
             try? FileManager.default.removeItem(at: to)
             do { try FileManager.default.linkItem(at: from, to: to) } catch { try FileManager.default.copyItem(at: from, to: to) }
@@ -86,8 +102,9 @@ final class Downloads: ObservableObject {
         let attributes = try? FileManager.default.attributesOfItem(atPath: to.path)
         let bytes: Double = (attributes?[.size] as? NSNumber)?.doubleValue ?? book.sizeBytes ?? 0
         items.removeAll { $0.id == book.id }
-        items.insert(Item(book: book, bytes: bytes), at: 0)
+        items.insert(Item(book: Self.bare(book), bytes: bytes), at: 0)
         saveList()
+        Finder.offer([book])
         await Covers.shared.keep(book.id)
     }
 
@@ -95,16 +112,73 @@ final class Downloads: ObservableObject {
     func remove(_ gone: Set<String>) {
         for id in gone {
             for folder in [kept, passing] { if let f = find(id, in: folder) { try? FileManager.default.removeItem(at: f) } }
+            // Its other name would keep the space taken.
+            try? FileManager.default.removeItem(at: sharing(id))
             Covers.shared.discard(id)
         }
         items.removeAll { gone.contains($0.id) }
         saveList()
+        Finder.remove(gone)
+    }
+
+    private func sharing(_ id: String) -> URL { FileManager.default.temporaryDirectory.appendingPathComponent("compartir/\(Self.name(id))", isDirectory: true) }
+
+    /// The library has another file for this book than the one downloaded. Needs its full details.
+    func isOld(_ book: Book) -> Bool {
+        guard let f = find(book.id, in: kept) else { return false }
+        return differs(f, book)
+    }
+    /// The same for a copy that was only passing through, which nobody will miss.
+    func dropOld(_ book: Book) {
+        guard let f = find(book.id, in: passing), jobs[book.id] == nil, differs(f, book) else { return }
+        fetchedAt[book.id] = book.sizeBytes
+        try? FileManager.default.removeItem(at: f)
+    }
+    private func differs(_ file: URL, _ book: Book) -> Bool {
+        // The library may take a while to notice its own changes: once fetched again, that size is not asked about any more.
+        guard let size = book.sizeBytes, size > 0, fetchedAt[book.id] != size else { return false }
+        let here = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber
+        return here.map { $0.doubleValue != size } ?? false
+    }
+
+    /// Downloads kept under other servers, or an earlier address of this one.
+    func strays() async -> Double {
+        let home = AppModel.folder.appendingPathComponent("libros", isDirectory: true), mine = kept.lastPathComponent
+        return await Task.detached { () -> Double in
+            var sum = 0.0
+            for folder in Self.folders(in: home) where folder.lastPathComponent != mine {
+                let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+                for f in files { sum += Double((try? f.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
+            }
+            return sum
+        }.value
+    }
+    func removeStrays() {
+        let home = AppModel.folder.appendingPathComponent("libros", isDirectory: true)
+        guard api != nil else { return }
+        for folder in Self.folders(in: home) where folder.lastPathComponent != kept.lastPathComponent { try? FileManager.default.removeItem(at: folder) }
+    }
+    nonisolated private static func folders(in home: URL) -> [URL] { (try? FileManager.default.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)) ?? [] }
+
+    /// The file of a downloaded book under its own title, to give to another app.
+    func toShare(_ book: Book) -> URL? {
+        guard let from = find(book.id, in: kept) else { return nil }
+        let folder = sharing(book.id)
+        let to = folder.appendingPathComponent(Notes.fileName(book.title)).appendingPathExtension(from.pathExtension)
+        if FileManager.default.fileExists(atPath: to.path) { return to }
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            do { try FileManager.default.linkItem(at: from, to: to) } catch { try FileManager.default.copyItem(at: from, to: to) }
+        } catch { return nil }
+        return to
     }
 
     /// Only the copy that was made to read it: the next time it is fetched again.
     func forget(_ id: String) { if let f = find(id, in: passing) { try? FileManager.default.removeItem(at: f) } }
 
     func cancel(_ id: String) { jobs[id]?.cancel() }
+    /// Nobody is signed in: what was on its way has no one to go to.
+    func leave() { cancelAll(); api = nil; items = [] }
     private func cancelAll() {
         batchStopped = true
         for job in jobs.values { job.cancel() }
@@ -166,11 +240,16 @@ final class Downloads: ObservableObject {
     private func file(for book: Book, onlyWifi: Bool) async throws -> URL {
         let id = book.id
         if let f = find(id, in: kept) ?? find(id, in: passing) { return f }
+        return try await fetch(book, onlyWifi: onlyWifi, apart: false)
+    }
+    /// `apart`: beside whatever there is of the book, not over it.
+    private func fetch(_ book: Book, onlyWifi: Bool, apart: Bool) async throws -> URL {
+        let id = book.id
         if let job = jobs[id] { return try await job.value }
         guard let api else { throw URLError(.userAuthenticationRequired) }
         var request = api.fileRequest(id)
         if onlyWifi { request.allowsCellularAccess = false; request.allowsExpensiveNetworkAccess = false }
-        let base = passing.appendingPathComponent(Self.name(id)), asked = request
+        let base = passing.appendingPathComponent(Self.name(id) + (apart ? ".nuevo" : "")), asked = request
         busy[id] = 0
         let job = Task<URL, Error> {
             // Leaving the app for a moment should not lose what is half way.

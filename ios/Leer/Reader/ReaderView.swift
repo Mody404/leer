@@ -11,6 +11,8 @@ struct ReaderView: View {
     @State private var model: ReadingModel?
     @State private var problem = ""
     @State private var locked = false
+    /// The copy among the downloads is the broken one: opening it again would not help.
+    @State private var damaged = false
     @State private var password = ""
     /// Where to open it, when it is not where it was left.
     @State private var place: String?
@@ -39,7 +41,7 @@ struct ReaderView: View {
                 if let f = downloads.busy[book.id], f > 0 { Meter(value: f).frame(width: 130) } else { ProgressView() }
             } else {
                 Text(problem).multilineTextAlignment(.center)
-                Button("Volver a intentarlo") { problem = ""; Task { await open() } }.buttonStyle(Filled())
+                Button(damaged ? "Descargarlo otra vez" : "Volver a intentarlo") { problem = ""; Task { await again() } }.buttonStyle(Filled())
             }
         }
         .padding(32)
@@ -49,8 +51,29 @@ struct ReaderView: View {
     private func open(next: Book) {
         model?.close()
         model = nil
-        problem = ""; locked = false; password = ""; place = nil
+        problem = ""; locked = false; damaged = false; password = ""; place = nil
         app.read(next)
+    }
+
+    /// The broken download stays until there is a good one in its place.
+    private func again() async {
+        if damaged {
+            do { try await downloads.keep(book, again: true) } catch is CancellationError { return } catch { problem = Self.explain(error); return }
+            damaged = false
+        }
+        await open()
+    }
+    /// What went wrong while bringing the file.
+    private static func explain(_ error: Error) -> String {
+        if let e = error as? APIError { return e.message }
+        let full = "No queda espacio en el dispositivo. Libera un poco y prueba otra vez."
+        if let e = error as? CocoaError, e.code == .fileWriteOutOfSpace { return full }
+        guard let e = error as? URLError else { return "No se ha podido descargar el libro. Prueba otra vez." }
+        switch e.code {
+        case .cannotWriteToFile, .cannotCreateFile: return full
+        case .timedOut: return "El servidor tarda demasiado en responder. Prueba otra vez."
+        default: return "Sin conexión, y este libro no está descargado."
+        }
     }
 
     private func open() async {
@@ -75,8 +98,10 @@ struct ReaderView: View {
         } catch OpenError.wrongPassword { locked = true; problem = "Esa no es la contraseña. Prueba otra vez."
         } catch OpenError.protected { problem = "Este libro está protegido por la tienda donde se compró (DRM) y solo se abre con su propia aplicación."
         } catch let e as APIError { problem = e.message
-        } catch is URLError { problem = "Sin conexión, y este libro no está descargado."
+        } catch let e as URLError { problem = Self.explain(e)
+        } catch let e as CocoaError where e.code == .fileWriteOutOfSpace { problem = Self.explain(e)
         } catch {
+            if downloads.has(book.id) { damaged = true; problem = "La descarga está dañada."; return }
             problem = "No se puede abrir este libro. El archivo parece estar dañado."
             // Only the passing copy: trying again brings it afresh.
             downloads.forget(book.id)
@@ -95,6 +120,7 @@ private struct Reading: View {
     let close: () -> Void
     let open: (Book) -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityVoiceOverEnabled) private var speaks
     @State private var sliding: Double?
 
     var body: some View {
@@ -103,10 +129,11 @@ private struct Reading: View {
             .persistentSystemOverlays(model.bars ? .automatic : .hidden)
             .preferredColorScheme(model.settings.theme == .auto ? nil : model.paper.isDark ? .dark : .light)
             .sheet(item: $model.panel) { p in content(of: p) }
-            .onAppear { model.deviceIsDark = scheme == .dark; awake() }
+            .onAppear { model.deviceIsDark = scheme == .dark; awake(); ScreenLock.hold(model.settings.way) }
             .onChange(of: scheme) { s in if model.settings.theme == .auto { model.deviceIsDark = s == .dark } }
             .onChange(of: model.settings.awake) { _ in awake() }
-            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+            .onChange(of: model.settings.way) { w in ScreenLock.hold(w) }
+            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; ScreenLock.hold(.free) }
             .accessibilityAction(.escape) { close() }
     }
 
@@ -126,7 +153,8 @@ private struct Reading: View {
         switch p {
         case .contents: ContentsSheet(model: model)
         case .search: SearchSheet(model: model)
-        case .settings: SettingsSheet(settings: $model.settings, isPDF: model is PdfModel)
+        case .settings: SettingsSheet(settings: $model.settings, isPDF: model is PdfModel, own: Binding<Bool>(get: { model.ownSettings }, set: { model.keepSettings(here: $0) }))
+        case .who: WhoSheet(model: model)
         case .mark(let m): MarkSheet(model: model, mark: m)
         case .note(let m): NoteSheet(model: model, mark: m)
         case .footnote(let t): FootnoteSheet(text: t)
@@ -163,7 +191,14 @@ private struct Reading: View {
     private func awake() { UIApplication.shared.isIdleTimerDisabled = model.settings.awake }
 
     @ViewBuilder private var footer: some View {
-        if !model.bars, model.pageIsWhole {
+        if !model.bars, speaks {
+            // The page itself takes no touches from VoiceOver, so the controls are reached from here.
+            Text(model.foot.isEmpty ? Format.percent(model.progress) : model.foot).font(.caption2).monospacedDigit().foregroundStyle(Color(rgb: model.paper.text).opacity(0.55)).lineLimit(1).padding(.bottom, 4)
+                .accessibilityAddTraits(.isButton).accessibilityHint("Muestra los controles")
+                .accessibilityAction { model.bars = true }
+                .accessibilityAction(named: Text("Página siguiente")) { model.turn(onward: true) }
+                .accessibilityAction(named: Text("Página anterior")) { model.turn(onward: false) }
+        } else if !model.bars, model.pageIsWhole {
             Text(model.foot).font(.caption2).monospacedDigit().foregroundStyle(Color(rgb: model.paper.text).opacity(0.55)).lineLimit(1).padding(.bottom, 4).allowsHitTesting(false)
         }
     }
@@ -180,10 +215,17 @@ private struct Reading: View {
             if let t = model.toast { pill { Text(t) } }
             if let epub = model as? EpubModel { EpubExtras(model: epub, scroller: epub.scroller) }
             if !model.freshOnTop { quick }
+            if let p = model.elsewhere { news(p) }
             if model.offersBack, let stop = model.trail.stops.last { back(stop.label) }
             if model.bars { bottom.transition(.move(edge: .bottom).combined(with: .opacity)) }
         }
         .padding(.bottom, model.bars ? 0 : 26)
+    }
+    private func news(_ p: Position) -> some View {
+        pill {
+            Button("Has seguido en otro dispositivo. Ir al \(Format.percent(p.progress))") { model.goElsewhere() }
+            Button { model.elsewhere = nil } label: { Image(systemName: "xmark") }.accessibilityLabel("Quedarse aquí")
+        }
     }
     private func back(_ label: String) -> some View {
         pill {

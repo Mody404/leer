@@ -5,6 +5,8 @@ import SwiftUI
 struct SettingsSheet: View {
     @Binding var settings: ReaderSettings
     let isPDF: Bool
+    /// What is changed stays in this book.
+    @Binding var own: Bool
 
     var body: some View {
         NavigationStack {
@@ -22,12 +24,19 @@ struct SettingsSheet: View {
                 if isPDF { pdf } else { text }
                 Section {
                     NavigationLink("Pasar página") { TurningPage(settings: $settings, isPDF: isPDF) }
+                    NavigationLink("Ayudas para leer") { HelpPage(settings: $settings, isPDF: isPDF) }
                     if !isPDF {
-                        NavigationLink("Ayudas para leer") { HelpPage(settings: $settings) }
                         Picker("Al pie de la página", selection: $settings.foot) { ForEach(ReaderSettings.Foot.allCases, id: \.self) { Text($0.name).tag($0) } }
                     }
                     Toggle("Pantalla siempre encendida", isOn: $settings.awake)
+                    // The iPad only turns the screen as the person holds it.
+                    if UIDevice.current.userInterfaceIdiom == .phone {
+                        Picker("Giro de la pantalla", selection: $settings.way) { ForEach(ReaderSettings.Way.allCases, id: \.self) { Text($0.name).tag($0) } }
+                    }
                 }
+                Section {
+                    Toggle("Solo para este libro", isOn: $own)
+                } footer: { Text(own ? "Lo que cambies aquí no toca a los demás libros. Al quitarlo, este vuelve a los ajustes de todos." : "Los ajustes son los mismos en todos los libros.") }
             }
             .navigationTitle("Ajustes de lectura").navigationBarTitleDisplayMode(.inline)
         }
@@ -176,6 +185,11 @@ private struct TurningPage: View {
             Section {
                 Toggle("Doble toque para ver los controles", isOn: $settings.doubleTap)
             } footer: { Text("Sin esto, tocar dos veces seguidas en un lado pasa dos páginas.") }
+            Section {
+                Toggle("Brillo con el dedo en el borde izquierdo", isOn: $settings.edgeLight)
+                Toggle("Marcador al deslizar hacia abajo", isOn: $settings.swipeMark)
+            } header: { Text("Gestos") } footer: { Text("El dedo sube o baja por el borde de la página para cambiar el brillo. Deslizarlo hacia abajo pone un marcador, o lo quita si ya lo había.") }
+            .disabled(scrolls)
         }
         .navigationTitle("Pasar página").navigationBarTitleDisplayMode(.inline)
     }
@@ -227,8 +241,21 @@ private struct WarmPage: View {
 
 private struct HelpPage: View {
     @Binding var settings: ReaderSettings
+    let isPDF: Bool
     var body: some View {
         Form {
+            Section {
+                Picker("Recordar descansar", selection: $settings.rest) {
+                    Text("Nunca").tag(0)
+                    ForEach([15, 20, 30, 45, 60], id: \.self) { (n: Int) in Text("Cada \(n) minutos").tag(n) }
+                }
+            } footer: { Text("Un aviso breve al pie de la página, sin sonido, para apartar la vista un momento.") }
+            if !isPDF { forText }
+        }
+        .navigationTitle("Ayudas para leer").navigationBarTitleDisplayMode(.inline)
+    }
+    private var forText: some View {
+        Group {
             Section {
                 Toggle("Regla de lectura", isOn: $settings.ruler)
                 if settings.ruler { Slider(value: $settings.rulerHeight, in: 44...220).accessibilityLabel("Altura de la regla") }
@@ -240,7 +267,6 @@ private struct HelpPage: View {
                 Text(settings.scroll ? "Con los controles a la vista, toca «Avanzar solo». Para pararlo, toca la página." : "Funciona al desplazar en vez de pasar páginas, que se elige en «Pasar página».")
             }
         }
-        .navigationTitle("Ayudas para leer").navigationBarTitleDisplayMode(.inline)
     }
     private var speed: String { settings.scrollSpeed < 20 ? "Lenta" : settings.scrollSpeed < 45 ? "Normal" : settings.scrollSpeed < 80 ? "Rápida" : "Muy rápida" }
 }

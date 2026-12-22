@@ -24,8 +24,7 @@ final class EpubModel: ReadingModel {
     /// Pages still to turn: to the right if positive. Taps that come while one is being turned wait here.
     private var pending = 0
     private var turning = false
-    /// The last tap that turned pages, and when there was no page left to turn to.
-    private var lastTurn: (pages: Int, at: TimeInterval)?
+    /// When there was no page left to turn to.
     private var stuck: TimeInterval = 0
     /// Where the voice went on to with the screen locked.
     private var heardAt: Locator?
@@ -48,6 +47,9 @@ final class EpubModel: ReadingModel {
     private var settlingUntil: Date?
     /// Where the book opened.
     private var firstSeen: Locator?
+    /// Until then what moves is the page settling, not the reader.
+    private var quietUntil = Date.distantFuture
+    private var gestures: PageGestures?
 
     static func open(_ file: URL, book: Book, app: AppModel, opening: Opening, at place: String?) async throws -> EpubModel {
         let http = DefaultHTTPClient()
@@ -81,15 +83,18 @@ final class EpubModel: ReadingModel {
 
     private init(publication: Publication, start: Locator?, book: Book, app: AppModel, opening: Opening) throws {
         self.publication = publication
-        let settings = ReaderSettings.load()
+        let settings = ReaderSettings.load(for: book.id)
         let dark = UITraitCollection.current.userInterfaceStyle == .dark
         let first = Self.preferences(settings, paper: settings.paper(deviceIsDark: dark, night: settings.isNight), wide: false)
         navigator = try EPUBNavigatorViewController(publication: publication, initialLocation: start, config: .init(
             preferences: first,
+            // The system adds its own dictionary to these.
             editingActions: [
                 EditingAction(title: "Subrayar", action: #selector(EpubHost.highlightSelection)),
                 EditingAction(title: "Nota", action: #selector(EpubHost.annotateSelection)),
                 EditingAction(title: "Escuchar", action: #selector(EpubHost.listenSelection)),
+                EditingAction(title: "¿Quién es?", action: #selector(EpubHost.askSelection)),
+                EditingAction(title: "Guardar palabra", action: #selector(EpubHost.keepSelection)),
             ] + EditingAction.defaultActions,
             decorationTemplates: HTMLDecorationTemplate.defaultTemplates().merging([Self.drawn: HTMLDecorationTemplate(layout: .boxes, element: { d in
                 "<div style=\"box-sizing:border-box;\((d.style.config as? String) ?? "")\"/>"
@@ -118,6 +123,13 @@ final class EpubModel: ReadingModel {
     /// The page exists. Asking for it any sooner would lay the book out for a screen it is not on yet, and lose the place.
     fileprivate func ready() {
         turner = PageTurner(page: navigator.view, stage: host.view)
+        quietUntil = Date().addingTimeInterval(2.5)
+        let g = PageGestures(page: host.view)
+        g.lightAllowed = { [weak self] in self.map { $0.settings.edgeLight && !$0.scrolls } ?? false }
+        g.markAllowed = { [weak self] in self.map { $0.settings.swipeMark && !$0.scrolls && !$0.bars && $0.navigator.currentSelection == nil } ?? false }
+        g.onLight = { [weak self] gone in self?.light(gone) }
+        g.onMark = { [weak self] in self?.toggleBookmark() }
+        gestures = g
         scroller.page = navigator.view
         applySettings()
         drawMarks()
@@ -131,9 +143,7 @@ final class EpubModel: ReadingModel {
 
     private func touch(_ id: String) {
         guard let m = marks.first(where: { $0.id == id }) else { return }
-        // At a side of the page the same tap has just turned it.
-        if let t = lastTurn, ProcessInfo.processInfo.systemUptime - t.at < 0.4 { undo(t.pages) }
-        lastTurn = nil
+        // The engine keeps such a tap to itself: it never gets as far as turning the page.
         bars = false; fresh = nil
         panel = .mark(m)
     }
@@ -166,6 +176,7 @@ final class EpubModel: ReadingModel {
         chapterLinks = places
         chapters = ChapterList(named)
         toc = entries
+        tocReady = true
         if let l = navigator.currentLocation { describe(l) }
     }
 
@@ -227,11 +238,7 @@ final class EpubModel: ReadingModel {
             if b { scroller.stop() }
             bars = b
         }
-        lastTurn = nil
-        if o.turn != 0, o.bars == true { undo(-o.turn) } else if o.turn != 0 {
-            lastTurn = (o.turn, ProcessInfo.processInfo.systemUptime)
-            turn(o.turn)
-        } else if o.bars == true, let image = event.targetElement?.content as? ImageContentElement { offer(image.embeddedLink) }
+        if o.turn != 0, o.bars == true { undo(-o.turn) } else if o.turn != 0 { turn(o.turn) } else if o.bars == true, let image = event.targetElement?.content as? ImageContentElement { offer(image.embeddedLink) }
     }
     /// Takes back pages just turned, if they were turned at all: at the very first there was nowhere to go.
     private func undo(_ pages: Int) {
@@ -255,9 +262,11 @@ final class EpubModel: ReadingModel {
         return true
     }
 
+    override func turn(onward: Bool) { travel = .turned; turn(onward != rightToLeft ? 1 : -1) }
     func turn(_ n: Int) {
         if settings.haptic, !scrolls { host.tick() }
-        pending += n
+        // A key held down asks for more than can be turned, and they must not go on by themselves once it is let go.
+        pending = min(8, max(-8, pending + n))
         trip += 1 // a jump still on its way would undo this
         steady = nil; settlingUntil = nil; heardAt = nil
         travel = .turned
@@ -317,6 +326,7 @@ final class EpubModel: ReadingModel {
     }
     /// The pages follow the finger by themselves; this is only for swiping on past the last one.
     private func swiped(left: Bool) {
+        travel = .turned
         if left != rightToLeft, !turning, isAtEdge(true) { finish() }
     }
 
@@ -343,6 +353,8 @@ final class EpubModel: ReadingModel {
 
     override var view: UIViewController { host }
     override var pageIsWhole: Bool { !scrolls }
+    override func standStill() { super.standStill(); firstSeen = navigator.currentLocation }
+    override func isNearEnd(_ p: Double) -> Bool { p >= 0.99 && (total == 0 || (1 - p) * Double(total) < 3) }
     /// The same with the status bar on or off: if they changed, so would every page. The line at the foot needs its own room.
     override func margins(safe: (top: CGFloat, bottom: CGFloat)) -> (top: CGFloat, bottom: CGFloat) {
         if isFixed { return (safe.top, safe.bottom + 20) }
@@ -364,7 +376,12 @@ final class EpubModel: ReadingModel {
     }
     override func go(to location: String, text: String?) {
         Task {
-            guard let l = await Self.locator(location, text: text, progress: nil, in: publication), await visit(l) else { say("No se encuentra ese sitio en el libro"); return }
+            if let l = await Self.locator(location, text: text, progress: nil, in: publication) {
+                if await !visit(l) { say("No se encuentra ese sitio en el libro") }
+            } else if let p = Self.part(of: location), let l = await publication.locate(progression: min(max(p, 0), 0.9999)), await visit(l) {
+                // Its file is no longer there: the book was changed for another copy.
+                say("El libro ha cambiado: este es el sitio aproximado", for: 4)
+            } else { say("No se encuentra ese sitio en el libro") }
         }
     }
     override func go(toProgress p: Double) {
@@ -415,8 +432,11 @@ final class EpubModel: ReadingModel {
         let new = Self.preferences(settings, paper: paper, wide: host.view.bounds.width >= 640)
         guard let old = applied, new != old else { return }
         applied = new
+        quietUntil = Date().addingTimeInterval(2)
         // Changing only the colours moves nothing; changing how it scrolls loads the page again, at its place.
-        if old.scroll != new.scroll || Self.shape(old) == Self.shape(new) || isFixed || navigator.currentLocation == nil {
+        // While the device is being turned the place is found again by other means.
+        let settling = settlingUntil.map { Date() < $0 } ?? false
+        if settling || old.scroll != new.scroll || Self.shape(old) == Self.shape(new) || isFixed || navigator.currentLocation == nil {
             navigator.submitPreferences(new)
             return
         }
@@ -457,12 +477,15 @@ final class EpubModel: ReadingModel {
         turner?.settle()
         steady = here
         settlingUntil = Date().addingTimeInterval(1.6)
+        quietUntil = Date().addingTimeInterval(3)
         trip += 1
         let mine = trip
         Task {
             try? await Task.sleep(for: .milliseconds(600))
             guard mine == trip else { return }
+            let before = applied
             applySettings()
+            if applied != before { try? await Task.sleep(for: .milliseconds(200)) }
             for _ in 0..<20 where mine == trip {
                 if await navigator.go(to: here, options: .none) { break }
                 try? await Task.sleep(for: .milliseconds(50))
@@ -487,6 +510,65 @@ final class EpubModel: ReadingModel {
             navigator.apply(decorations: tints, in: "subrayados")
             navigator.apply(decorations: lines, in: "notas")
         }
+    }
+
+    /// What the current chapter says from its beginning to the last letter in sight.
+    private static let readSoFar = """
+    (function(){var w=window.innerWidth,h=window.innerHeight,last=null;
+    for(var i=1;i<24;i++){for(var j=1;j<28;j++){var c=document.caretRangeFromPoint(w*i/24,h*j/28);
+    if(!c||c.startContainer.nodeType!==3||!c.startContainer.length)continue;
+    var o=Math.min(c.startOffset,c.startContainer.length-1),p=document.createRange();p.setStart(c.startContainer,o);p.setEnd(c.startContainer,o+1);
+    var b=p.getBoundingClientRect();if(b.left<0||b.left>=w||b.top<0||b.bottom>h+1)continue;
+    if(!last||last.compareBoundaryPoints(Range.END_TO_END,p)<0)last=p}}
+    if(!last)return '';
+    var t=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),out='',block=null,n;
+    while(n=t.nextNode()){var e=n.parentElement;if(!e||e.closest('script,style'))continue;
+    var k=e.closest('p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,dt,dd,section,body');if(k!==block){out+='\\n';block=k}
+    if(n===last.endContainer)return out+n.data.slice(0,last.endOffset);out+=n.data}
+    return ''})()
+    """
+    override func mentions(of name: String) -> AsyncStream<Hit> {
+        AsyncStream { out in
+            let task = Task {
+                defer { out.finish() }
+                guard let here = navigator.currentLocation else { return }
+                let order = publication.readingOrder.map { $0.url().removingFragment().string }
+                guard let current = order.firstIndex(of: here.href.removingFragment().string) else { return }
+                // Asked for before anything else, while the page is still the one being read.
+                let read = (try? await navigator.evaluateJavaScript(Self.readSoFar).get()) as? String ?? ""
+                let whole = here.locations.totalProgression ?? progress
+                var n = 0
+                @MainActor func tell(_ before: String, _ match: String, _ after: String, _ l: Locator, _ p: Double?) {
+                    let title = chapterTitle(at: p ?? whole), place = title.isEmpty ? l.title ?? "" : title
+                    out.yield(Hit(id: n, before: before, match: match, after: after, place: place, go: { [weak self] in self?.leave(); self?.bars = false; Task { await self?.visit(l) } }))
+                    n += 1
+                }
+                if current > 0, case .success(let iterator) = await publication.search(query: name) {
+                    search: while !Task.isCancelled, let page = try? await iterator.next().get() {
+                        for l in page.locators {
+                            // From here on it has not been read, or it is this very chapter, which is looked at below.
+                            guard let i = order.firstIndex(of: l.href.removingFragment().string), i < current else { break search }
+                            let before = l.text.before ?? "", after = l.text.after ?? ""
+                            if Passage.isWhole(before: before, after: after) { tell(String(before.suffix(60)), l.text.highlight ?? name, String(after.prefix(80)), l, l.locations.totalProgression ?? parts.first { $0.href == order[i] }?.start) }
+                        }
+                    }
+                }
+                if Task.isCancelled { return }
+                for m in Passage.mentions(of: name, in: read) {
+                    var l = here
+                    l.text = .init(after: m.after, before: m.before, highlight: m.match)
+                    l.locations.fragments = []
+                    tell(m.before, m.match, m.after, l, nil)
+                }
+            }
+            out.onTermination = { _ in task.cancel() }
+        }
+    }
+    override func isHere(_ m: Mark) -> Bool {
+        guard let v = navigator.viewport?.resources.first, let l = try? Locator(jsonString: m.location), let p = l.locations.progression,
+              l.href.removingFragment().string == v.href.removingFragment().string else { return m.location == currentPlace?.location }
+        // The same page may begin at another letter since the text was made larger.
+        return p >= v.progression.lowerBound - 0.0005 && (p < v.progression.upperBound - 0.0005 || p == v.progression.lowerBound)
     }
 
     override func results(for query: String) -> AsyncStream<Hit> {
@@ -544,6 +626,16 @@ final class EpubModel: ReadingModel {
         return m
     }
     func annotateSelection() { if let m = makeMark() { panel = .note(m) } }
+    func askSelection() {
+        guard let t = navigator.currentSelection?.locator.text.highlight else { return }
+        navigator.clearSelection()
+        whoIs(t)
+    }
+    func keepSelection() {
+        guard let t = navigator.currentSelection?.locator.text, let word = t.highlight else { return }
+        navigator.clearSelection()
+        keepWord(word, before: t.before ?? "", after: t.after ?? "")
+    }
     func listenSelection() {
         guard let l = navigator.currentSelection?.locator else { return }
         navigator.clearSelection()
@@ -563,6 +655,7 @@ final class EpubModel: ReadingModel {
                 if let problem { self?.say(problem) }
             }
             v?.onHeard = { [weak self] l in self?.heard(l) }
+            v?.onEnd = { [weak self] l in self?.heardAll(l) }
             v?.onChapter = { [weak self] ahead in self?.listen(toChapterAhead: ahead) }
             voice = v
             let id = book.id, downloads = app.downloads
@@ -578,9 +671,18 @@ final class EpubModel: ReadingModel {
         heardAt = l
         moved(to: json, progress: whole)
     }
+    /// Listened to the last word. With the screen locked no page says so.
+    private func heardAll(_ l: Locator) {
+        guard let whole = l.locations.totalProgression, whole > 0.9, let json = Self.write(l) else { return }
+        travel = .turned
+        moved(to: json, progress: whole, end: true, sure: true)
+    }
     /// The voice may have gone on, and even finished, while the page stood still.
     override func cameBack() {
         guard let l = heardAt else { return }
+        heardAt = nil
+        // Still speaking: the page follows on its own, and going there first would make it repeat itself.
+        if voice?.playing == true { return }
         Task {
             await visit(l)
             travel = .turned
@@ -649,8 +751,9 @@ extension EpubModel: EPUBNavigatorDelegate {
     func navigator(_ navigator: Navigator, locationDidChange l: Locator) {
         if let until = settlingUntil, Date() < until { describe(l); return }
         steady = nil; settlingUntil = nil
-        // With VoiceOver the pages move without any touch being heard of.
-        if travel == .none, UIAccessibility.isVoiceOverRunning, let f = firstSeen, f.href != l.href || f.locations.progression != l.locations.progression { travel = .turned }
+        // VoiceOver, and a finger that starts on a highlight, move the pages without any touch being heard of.
+        if Date() < quietUntil, travel == .none { firstSeen = l }
+        if travel == .none, let f = firstSeen, f.href != l.href || f.locations.progression != l.locations.progression { travel = .turned }
         if firstSeen == nil { firstSeen = l }
         arrived(l, end: isAtEdge(true))
     }
@@ -673,7 +776,7 @@ extension EpubModel: EPUBNavigatorDelegate {
 /// and with it many quick taps are lost.
 @MainActor
 private final class TapObserver: InputObserving {
-    private struct Touch { var at: CGPoint; var time: TimeInterval; var wandered = false }
+    private struct Touch { var at: CGPoint; var time: TimeInterval; var heard: TimeInterval; var wandered = false }
     private let onTap: @MainActor (PointerEvent) -> Void
     private let onDrag: @MainActor () -> Void
     private var down: [AnyHashable: Touch] = [:]
@@ -684,13 +787,14 @@ private final class TapObserver: InputObserving {
         let id = event.pointer.id, now = ProcessInfo.processInfo.systemUptime
         switch event.phase {
         case .down:
-            // One whose end was never heard of must not spoil the rest.
-            down = down.filter { now - $0.value.time < 3 }
+            // One whose end was never heard of, because it was lifted over a highlight, must not spoil the rest.
+            down = down.filter { now - $0.value.heard < 0.6 }
             if down.isEmpty { several = false }
             if case .mouse(let m) = event.pointer, m.buttons.contains(.secondary) { return false }
-            down[id] = Touch(at: event.location, time: now)
+            down[id] = Touch(at: event.location, time: now, heard: now)
             if down.count > 1 { several = true }
         case .move:
+            down[id]?.heard = now
             if let t = down[id], hypot(t.at.x - event.location.x, t.at.y - event.location.y) > 12 {
                 down[id]?.wandered = true
                 onDrag()
@@ -749,6 +853,8 @@ final class EpubHost: UIViewController, UIGestureRecognizerDelegate {
     @objc func highlightSelection() { model?.highlightSelection() }
     @objc func annotateSelection() { model?.annotateSelection() }
     @objc func listenSelection() { model?.listenSelection() }
+    @objc func askSelection() { model?.askSelection() }
+    @objc func keepSelection() { model?.keepSelection() }
 }
 
 /// Not really a font: it is the way to put a style into each chapter before it is first laid out.

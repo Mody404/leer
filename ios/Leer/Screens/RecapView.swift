@@ -6,6 +6,7 @@ struct RecapView: View {
     @State private var period = Period.week
     @State private var date = Day.today()
     @State private var recap: Recap?
+    @State private var picture: Image?
     @State private var problem = ""
     @State private var noNetwork = false
     @State private var today = Day.today()
@@ -31,14 +32,38 @@ struct RecapView: View {
                 if let r = recap, r.period == period {
                     if r.seconds == 0 && r.booksFinished.isEmpty { Blank(icon: "book.closed", title: "Aún no has leído en este periodo") } else { content(r) }
                 }
+                more
             }
             .frame(maxWidth: 620).padding(.horizontal, 20).padding(.bottom, 24).frame(maxWidth: .infinity)
         }
         .background(Color.page)
         .navigationTitle("Recap")
+        .whenBack(!problem.isEmpty) { await load() }
+        .toolbar { if let picture, let r = recap, r.period == period { ShareLink(item: picture, preview: SharePreview("Mi recap", image: picture)) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Compartir el recap") } }
         .refreshable { await load() }
         .onChange(of: model.day) { d in if date == today { date = d }; today = d }
         .task(id: "\(period)\(date)\(model.changes)") { await load() }
+    }
+
+    private var more: some View {
+        VStack(spacing: 0) {
+            way(.year, "calendar", "Tu año en libros", "Un reto, y lo terminado mes a mes")
+            Rectangle().fill(Color.soft).frame(height: 1).padding(.vertical, 4)
+            way(.achievements, "rosette", "Logros", "Lo que has conseguido leyendo")
+        }
+        .card()
+    }
+    private func way(_ room: Room, _ icon: String, _ title: String, _ text: String) -> some View {
+        NavigationLink(value: room) {
+            HStack(spacing: 14) {
+                Image(systemName: icon).foregroundStyle(Color.leaf).frame(width: 28).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) { Text(title).font(.callout.weight(.medium)).foregroundStyle(Color.ink); Text(text).font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.leading) }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet).accessibilityHidden(true)
+            }
+            .frame(minHeight: 52).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder private func content(_ r: Recap) -> some View {
@@ -102,12 +127,21 @@ struct RecapView: View {
         }
     }
 
+    private func draw(_ r: Recap) async -> Image? {
+        var lines = [Format.duration(r.seconds) + " de lectura", r.daysRead.count == 1 ? "1 día" : "\(r.daysRead.count) días"]
+        if !r.booksFinished.isEmpty { lines.append(r.booksFinished.count == 1 ? "1 libro terminado" : "\(r.booksFinished.count) libros terminados") }
+        if r.booksFinished.isEmpty, let top = r.topBook { lines.append("Sobre todo, «\(top.title)»") }
+        let books = r.booksFinished.isEmpty ? r.topBook.map { [Book(id: $0.id, title: $0.title)] } ?? [] : r.booksFinished
+        return await RecapPicture.make(title: Format.period(r.period, from: r.from, to: r.to), lines: lines, books: books)
+    }
+
     private func load() async {
         let asked = (period, date)
         do {
             let r = try await model.api?.recap(asked.0, date: asked.1)
             guard asked == (period, date), !Task.isCancelled else { return }
-            recap = r; problem = ""
+            recap = r; problem = ""; picture = nil
+            if let r, r.seconds > 0 || !r.booksFinished.isEmpty { picture = await draw(r) }
         } catch {
             guard asked == (period, date), !Task.isCancelled else { return }
             recap = nil; noNetwork = error is URLError; problem = model.message(error)

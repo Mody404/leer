@@ -23,6 +23,8 @@ final class Voice: NSObject, ObservableObject {
     var chapterTitle = "" { didSet { if chapterTitle != oldValue { showOutside() } } }
     /// Each sentence, as it starts.
     var onHeard: ((Locator) -> Void)?
+    /// It has come to the end of the book by itself: the last sentence.
+    var onEnd: ((Locator) -> Void)?
     /// The person asks for the next chapter, or the one before.
     var onChapter: ((Bool) -> Void)?
     /// How far into the book it is, from 0 to 1.
@@ -185,7 +187,9 @@ extension Voice: PublicationSpeechSynthesizerDelegate {
     private func changed(_ state: PublicationSpeechSynthesizer.State) {
         guard !over else { return }
         switch state {
-        case .stopped: finish()
+        case .stopped:
+            if let sentence { onEnd?(sentence) }
+            finish()
         case .paused: playing = false
         case .playing(let u, let range):
             let here = u.locator.href.string
