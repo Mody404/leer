@@ -47,6 +47,8 @@ struct RecapView: View {
 
     private var more: some View {
         VStack(spacing: 0) {
+            way(.profile, "person.text.rectangle", "Tu perfil de lector", "Lo que más te gusta, y qué leer ahora")
+            Rectangle().fill(Color.soft).frame(height: 1).padding(.vertical, 4)
             way(.year, "calendar", "Tu año en libros", "Un reto, y lo terminado mes a mes")
             Rectangle().fill(Color.soft).frame(height: 1).padding(.vertical, 4)
             way(.achievements, "rosette", "Logros", "Lo que has conseguido leyendo")

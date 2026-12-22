@@ -383,6 +383,15 @@ final class ReadingTests: XCTestCase {
         down.tap(); XCTAssertTrue(until { !down.isSelected && !up.isSelected }, "no se puede quitar")
     }
 
+    func testGProfile() {
+        enter(); tab("Recap")
+        let way = button("Tu perfil de lector")
+        for _ in 0..<5 where !(way.exists && way.isHittable) { app.swipeUp() }
+        see(way).tap()
+        see(app.navigationBars["Tu perfil de lector"]); see(text("Autores"), 30); still(); photo("33-perfil")
+        app.swipeUp(); still(); photo("34-perfil-abajo")
+    }
+
     func testHWord() {
         enter(); open("El faro", chapter: "uno")
         point(0.35, 0.7).press(forDuration: 1.2)

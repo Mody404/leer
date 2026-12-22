@@ -216,6 +216,14 @@ extension API {
     public func suggestions(day: String) async throws -> [Suggestion] { try await suggestions(day: day, hidden: []) }
     /// What to read next. The same all day, as long as nothing else is read. About a dozen questions, most of them at once.
     public func suggestions(day: String, hidden: Set<String>, tastes: Tastes = Tastes()) async throws -> [Suggestion] {
+        await suggestions(from: try await history(day: day), day: day, hidden: hidden, tastes: tastes)
+    }
+    public func suggestions(from h: History, day: String, hidden: Set<String>, tastes: Tastes = Tastes()) async -> [Suggestion] {
+        await Suggestions.make(finished: h.finished, reading: h.reading, day: day, hidden: hidden, genres: h.genres, newest: h.newest, tastes: tastes,
+                               questions: day.dropFirst(5).hasPrefix("01") ? 6 : 7) { try await books($0, page: $1) }
+    }
+    /// What has been read and what is being read, the latest first.
+    public func history(day: String) async throws -> History {
         var done = Query(), now = Query()
         done.status = .finished; done.sort = .added; now.status = .inProgress; now.sort = .added
         let ended = done, open = now
@@ -230,7 +238,6 @@ extension API {
         finished += try await all.items
         reading += try await current.items
         func once(_ list: [Book]) -> [Book] { var seen = Set<String>(); return list.filter { seen.insert($0.id).inserted } }
-        return await Suggestions.make(finished: once(finished), reading: once(reading), day: day, hidden: hidden, genres: await kinds ?? [], newest: front?.recentlyAdded ?? [], tastes: tastes,
-                                      questions: january ? 6 : 7) { try await books($0, page: $1) }
+        return History(finished: once(finished), reading: once(reading), genres: await kinds ?? [], newest: front?.recentlyAdded ?? [])
     }
 }

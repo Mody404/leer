@@ -42,6 +42,7 @@ struct NewsView: View {
         List {
             Section("Lo último") {
                 Explained(icon: "hand.thumbsup", title: "Me gusta y no me gusta", text: "En la ficha de cada libro. Las sugerencias lo tienen en cuenta.")
+                Explained(icon: "person.text.rectangle", title: "Tu perfil de lector", text: "En Recap: tus géneros y autores preferidos, libros elegidos para ti y otros para cambiar.")
                 Explained(icon: "books.vertical", title: "Parecidos a este", text: "En cada ficha, otros libros de tu biblioteca del mismo estilo y de otros autores.")
                 Explained(icon: "calendar.badge.clock", title: "Cuándo lo acabarás", text: "Con lo que lees al día, la fecha en que terminarás el libro.")
                 Explained(icon: "quote.opening", title: "Una frase que subrayaste", text: "Cada día una, en la pantalla de inicio. Se puede compartir como imagen.")
