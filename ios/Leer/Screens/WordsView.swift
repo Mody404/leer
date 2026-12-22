@@ -32,7 +32,7 @@ struct WordsView: View {
             }
             Section {
                 ForEach(shown) { w in row(w) }
-            } footer: { if !words.isEmpty { Text("Se guardan solo en este dispositivo.") } }
+            } footer: { if !words.isEmpty { Text("Las tendrás en todos tus dispositivos.") } }
             .listRowBackground(Color.surface)
         }
         .scrollContentBackground(.hidden).background(Color.page)

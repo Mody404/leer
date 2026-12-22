@@ -194,13 +194,14 @@ struct Cover: View {
         .frame(width: width, height: width * 1.5)
         .clipShape(RoundedRectangle(cornerRadius: Appearance.shared.corners.cover(width)))
         .shadow(color: .black.opacity(0.16), radius: width / 14, y: width / 20)
-        .task(id: "\(book.id)-\(size)") { await load() }
+        .task(id: "\(book.id)-\(size)-\(book.coverV ?? 0)") { await load() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(book.title)
         .accessibilityAddTraits(.isImage)
     }
 
     private func load() async {
+        Covers.shared.hear(book)
         if imageOf != book.id { image = nil; imageOf = book.id }
         if let ready = Covers.shared.cached(book.id, width: size) { image = ready; return }
         let found = await Covers.shared.cover(book.id, width: size)
@@ -334,6 +335,7 @@ extension View {
             .navigationDestination(for: Shelf.self) { LibraryView(query: $0.query, title: $0.title) }
             .navigationDestination(for: GenreRoom.self) { GenreView(genre: $0.genre) }
             .navigationDestination(for: Room.self) { $0.view }
+            .navigationDestination(for: Managing.self) { ManagedBookView(id: $0.id) }
             .navigationDestination(for: SeriesRoom.self) { SeriesView(name: $0.name) }
     }
     /// What can be done with a book by holding its cover.
@@ -359,7 +361,7 @@ private struct Card: ViewModifier {
 
 /// Screens that do not depend on a book.
 enum Room: Hashable {
-    case genres, writers, wished, notebook, words, lists, liked, list(String), year, achievements, profile
+    case genres, writers, wished, notebook, words, lists, liked, list(String), year, achievements, profile, requests, asking(String), notices
     @MainActor @ViewBuilder var view: some View {
         switch self {
         case .genres: GenresView()
@@ -373,6 +375,9 @@ enum Room: Hashable {
         case .year: YearView()
         case .achievements: AchievementsView()
         case .profile: ProfileView()
+        case .requests: RequestsView()
+        case .asking(let text): RequestsView(typed: text)
+        case .notices: NoticesView()
         }
     }
 }
@@ -401,6 +406,7 @@ private struct BookMenu: ViewModifier {
             Label(book.finished == true ? "Marcar como no leído" : "Marcar como terminado", systemImage: book.finished == true ? "arrow.uturn.backward" : "checkmark")
         }
         ThumbMenu(book: book)
+        Button { model.recommending = book } label: { Label("Recomendar a alguien", systemImage: "paperplane") }
         if let notForMe { Button(action: notForMe) { Label("No me interesa", systemImage: "eye.slash") } }
     }
     @ViewBuilder private var wish: some View {

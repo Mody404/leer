@@ -30,6 +30,8 @@ public struct Book: Codable, Identifiable, Hashable, Sendable {
     public var language: String?
     public var year: String?
     public var sizeBytes: Double?
+    /// Changes when the cover does.
+    public var coverV: Int?
     public init(id: String, title: String, authors: [String] = [], category: String = "", format: BookFormat = .epub, addedAt: Double = 0) {
         self.id = id; self.title = title; self.authors = authors; self.category = category; self.format = format; self.addedAt = addedAt
     }

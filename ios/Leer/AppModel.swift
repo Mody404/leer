@@ -41,6 +41,12 @@ final class AppModel: ObservableObject {
     @Published var newListWith: [Book]?
     /// A book just finished, to ask what it was like.
     @Published var asking: Book?
+    /// A code that arrived from outside, for the sign-in screen.
+    @Published var pairing: Pairing?
+    /// A book about which something is wrong.
+    @Published var reporting: Book?
+    /// A book to recommend to someone else.
+    @Published var recommending: Book?
     /// The questions about tastes are on screen.
     @Published var askingTastes = false
     /// Goes up when they are answered anew.
@@ -84,6 +90,18 @@ final class AppModel: ObservableObject {
         enter(s)
     }
 
+    /// With a code shown in another device, or an invitation. False when it is one, and a name has to be chosen.
+    func signIn(with p: Pairing, username: String? = nil, password: String? = nil) async throws -> Bool {
+        let url = try Server.normalize(p.server), open = API(server: url, token: nil)
+        try await open.check()
+        guard case .signedIn(let token, let user) = try await open.enter(code: p.code, username: username, password: password) else { return false }
+        let s = Saved(server: url, user: user, token: token)
+        Secret.write(try? JSONEncoder().encode(s))
+        UserDefaults.standard.set(url.absoluteString.replacingOccurrences(of: "https://", with: ""), forKey: "server")
+        enter(s)
+        return true
+    }
+
     private func enter(_ s: Saved, resuming: Bool = false) {
         let api = API(server: s.server, token: s.token)
         let owner = Server.owner(server: s.server, userId: s.user.id)
@@ -91,6 +109,7 @@ final class AppModel: ObservableObject {
         let sync = Sync(store: store, api: api)
         server = s.server; self.api = api; self.store = store; self.sync = sync
         downloads.enter(server: s.server, api: api)
+        Notifier.shared.enter(Self.folder.appendingPathComponent("avisos-\(owner).json"))
         user = s.user
         expired = false; tab = .reading
         for r in routes.values { r.path = NavigationPath() }
@@ -103,9 +122,14 @@ final class AppModel: ObservableObject {
             wished = wishes
             await readThumbs()
             lists = await store.lists()
+            if await store.likings() == nil { await shareOwn() } // answered on another device, perhaps
+            guard self.store === store else { return }
             if await store.likings() == nil, !UserDefaults.standard.bool(forKey: askedKey), !UserDefaults.standard.bool(forKey: "sin-preguntas") { askingTastes = true }
             await sync.now()
+            await shareOwn()
+            guard self.store === store else { return }
             reload()
+            await lookForNews()
             await downloads.catchUp(onlyWifi: Preferences.onlyWifi)
         }
     }
@@ -141,7 +165,8 @@ final class AppModel: ObservableObject {
     private func forget() {
         Secret.write(nil)
         account = false; askingTastes = false; openAt = nil; opens = []; wished = []; thumbs = [:]; known = [:]
-        lists = []; newListWith = nil; asking = nil; reading = nil
+        lists = []; newListWith = nil; asking = nil; recommending = nil; reporting = nil; reading = nil
+        Notifier.shared.leave()
         user = nil; api = nil; store = nil; sync = nil
         searches = []
         downloads.leave()
@@ -158,7 +183,20 @@ final class AppModel: ObservableObject {
         newDay()
         returned += 1
         await sync?.now()
+        await shareOwn()
+        await lookForNews()
         await downloads.catchUp(onlyWifi: Preferences.onlyWifi)
+    }
+    func lookForNews(aloud: Bool = false) async {
+        guard let api, let store else { return }
+        await Notifier.shared.look(api, store, aloud: aloud)
+    }
+    /// Lists, stars, words and tastes, the same on every device. A server from before does not know how: nothing is lost.
+    func shareOwn() async {
+        guard let api, let store, (try? await Sync.own(store, api)) == true, self.store === store else { return }
+        wished = await store.wished(); lists = await store.lists(); await readThumbs()
+        tastesChanged += 1
+        reload()
     }
 
     /// Turns an error into something to show. An expired session goes back to signing in.
@@ -388,6 +426,13 @@ final class AppModel: ObservableObject {
         Task { [store] in await store?.setWished(book, on) }
     }
 
+    /// Shows an opinion to the others, or takes away the one they were seeing. False when it was not possible.
+    func share(_ o: Opinion?, of id: String) async -> Bool {
+        let was = await store?.opinion(id)?.shared == true
+        guard was || o?.shared == true else { return true }
+        do { try await api?.setReview(id, o?.shared == true ? o : nil); return true } catch { return false }
+    }
+
     // MARK: Liking
 
     /// The same thumb again takes it back.
@@ -456,6 +501,7 @@ final class AppModel: ObservableObject {
         Task {
             try? await Task.sleep(for: .milliseconds(200)) // the open book puts its reading time away first
             await sync.now()
+            await shareOwn()
             if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
         }
     }

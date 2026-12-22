@@ -1,6 +1,6 @@
 import Foundation
 
-// What a person keeps about their books on this device only: the server knows nothing of it.
+// What a person keeps about their books. It is only theirs: the server keeps it for their other devices.
 
 public struct BookList: Codable, Identifiable, Equatable, Sendable {
     public var id: String
@@ -17,11 +17,14 @@ public struct Opinion: Codable, Equatable, Sendable {
     public var liked: Bool?
     /// The book itself, with a thumb: it may be one never opened here, and suggestions go by its author and genre.
     var book: Book?
-    public init(stars: Int, text: String, liked: Bool? = nil) { self.stars = stars; self.text = text; self.liked = liked }
+    /// The others who read from the same server can see it.
+    public var shared: Bool?
+    public init(stars: Int, text: String, liked: Bool? = nil, shared: Bool? = nil) { self.stars = stars; self.text = text; self.liked = liked; self.shared = shared }
     /// nil when it says nothing.
     var fitted: Opinion? {
         var o = Opinion(stars: min(5, max(0, stars)), text: text.trimmingCharacters(in: .whitespacesAndNewlines), liked: liked)
         if liked != nil { o.book = book }
+        if shared == true, o.stars > 0 || !o.text.isEmpty { o.shared = true }
         return o.stars == 0 && o.text.isEmpty && o.liked == nil ? nil : o
     }
 }

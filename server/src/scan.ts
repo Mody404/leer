@@ -3,6 +3,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, s
 import { extname, join } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { ScanResult } from '../../shared/api'
+import { bookFile, corrected, HIDDEN, SENT } from './library'
 import { cleanText, describeBook, displayAuthor } from './describe'
 
 export { displayAuthor }
@@ -101,7 +102,7 @@ export function findCover(folder: string): string | null {
   }
 }
 
-export function scanLibrary(db: Database.Database, booksDir: string): ScanResult {
+export function scanLibrary(db: Database.Database, booksDir: string, dataDir?: string): ScanResult {
   const result: ScanResult = { added: 0, updated: 0, missing: 0 }
   // An unmounted or absent library must not flag every book as gone.
   if (!existsSync(booksDir)) return result
@@ -111,6 +112,24 @@ export function scanLibrary(db: Database.Database, booksDir: string): ScanResult
     for (const folder of dirs(join(booksDir, category))) {
       const b = readBook(booksDir, category, folder)
       if (b) found.push(b)
+    }
+  }
+
+  // What whoever runs the library has corrected by hand stays, whatever the folders say.
+  const edits = new Map((db.prepare('select * from edits').all() as any[]).map(e => [e.book_id as string, e]))
+  const keepOriginal = db.prepare('update edits set original = ? where book_id = ?')
+  const hidden = new Set<string>()
+  for (const b of found) {
+    const e = edits.get(b.id)
+    if (!e) continue
+    if (e.hidden) hidden.add(b.id)
+    keepOriginal.run(JSON.stringify(b), b.id)
+    Object.assign(b, corrected(b, JSON.parse(e.fields)))
+    if (e.file && dataDir) {
+      try {
+        const st = statSync(bookFile(booksDir, dataDir, e.file))
+        Object.assign(b, { path: e.file, format: extname(e.file) === '.pdf' ? 'pdf' : 'epub', size_bytes: st.size })
+      } catch { /* the new file is gone: the one of the library will do */ }
     }
   }
 
@@ -129,6 +148,7 @@ export function scanLibrary(db: Database.Database, booksDir: string): ScanResult
   db.transaction(() => {
     const existing = new Map((db.prepare('select * from books').all() as any[]).map(r => [r.id, r]))
     const seen = new Set<string>()
+    const hide = db.prepare(`update books set missing = ${HIDDEN} where id = ?`)
     const reindexAll = db.prepare("select value from meta where key = 'index_version'").pluck().get() !== INDEX_VERSION
     for (const b of found) {
       if (seen.has(b.id)) continue
@@ -138,6 +158,8 @@ export function scanLibrary(db: Database.Database, booksDir: string): ScanResult
         insert.run(row(b))
         index(b)
         result.added++
+      } else if (hidden.has(b.id)) {
+        if (old.missing !== HIDDEN || FIELDS.some(f => old[f] !== b[f])) { update.run(row(b)); index(b); hide.run(b.id) }
       } else if (old.missing || FIELDS.some(f => old[f] !== b[f])) {
         update.run(row(b))
         index(b)
@@ -147,6 +169,8 @@ export function scanLibrary(db: Database.Database, booksDir: string): ScanResult
     db.prepare("insert into meta(key, value) values ('index_version', ?) on conflict(key) do update set value = excluded.value").run(INDEX_VERSION)
     const markMissing = db.prepare('update books set missing = 1 where id = ?')
     for (const [id, old] of existing) {
+      // Those sent from the app are not among the library's folders.
+      if (old.path.startsWith(SENT)) continue
       if (!seen.has(id) && !old.missing) {
         markMissing.run(id)
         result.missing++

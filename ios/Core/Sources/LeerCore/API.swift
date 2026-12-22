@@ -82,7 +82,7 @@ public struct API: SyncAPI {
         return r
     }
 
-    private func send(_ r: URLRequest, accept: Set<Int> = []) async throws -> (Data, Int) {
+    func send(_ r: URLRequest, accept: Set<Int> = []) async throws -> (Data, Int) {
         let (data, response) = try await load(r)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if !(200..<300).contains(status), !accept.contains(status) { throw Self.failure(status, data) }
@@ -113,14 +113,14 @@ public struct API: SyncAPI {
         if (try? JSONSerialization.jsonObject(with: data)) == nil { throw APIError(status: 0, message: "La red no deja llegar al servidor", fromServer: false) }
     }
 
-    private func get<T: Decodable>(_ path: String, _ query: [URLQueryItem] = []) async throws -> T {
+    func get<T: Decodable>(_ path: String, _ query: [URLQueryItem] = []) async throws -> T {
         try JSONDecoder().decode(T.self, from: try await send(request(path, query: query)).0)
     }
     @discardableResult
-    private func send<B: Encodable>(_ method: String, _ path: String, _ body: B, accept: Set<Int> = []) async throws -> (Data, Int) {
+    func send<B: Encodable>(_ method: String, _ path: String, _ body: B, accept: Set<Int> = []) async throws -> (Data, Int) {
         try await send(request(path, method: method, body: try JSONEncoder().encode(body)), accept: accept)
     }
-    private func enc(_ s: String) -> String {
+    func enc(_ s: String) -> String {
         s.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))) ?? s
     }
 
@@ -163,7 +163,9 @@ public struct API: SyncAPI {
     }
     public func fileRequest(_ id: String) -> URLRequest { request("/books/\(enc(id))/file") }
     public func cover(_ id: String, width: Int) async throws -> Data {
-        try await send(request("/books/\(enc(id))/cover", query: [URLQueryItem(name: "w", value: String(width))])).0
+        var r = request("/books/\(enc(id))/cover", query: [URLQueryItem(name: "w", value: String(width))])
+        r.cachePolicy = .reloadIgnoringLocalCacheData // the app keeps its own, and knows when they change
+        return try await send(r).0
     }
     public func recap(_ period: Period, date: String, timeZone: TimeZone = .current) async throws -> Recap {
         try await get("/recap", [URLQueryItem(name: "period", value: period.rawValue), URLQueryItem(name: "date", value: date),

@@ -1,10 +1,11 @@
 import { createReadStream, statSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import type { FastifyInstance } from 'fastify'
+import { dirname } from 'node:path'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type Database from 'better-sqlite3'
 import { PAGE_SIZE, type BookDetail, type BookSummary, type Category, type Home, type Page } from '../../../shared/api'
 import type { Ctx } from '../app'
 import { HttpError } from '../errors'
+import { bookFile, HIDDEN, ownCover } from '../library'
 import { findCover } from '../scan'
 import { thumbnail } from '../thumbs'
 
@@ -18,6 +19,7 @@ export function toSummary(r: any): BookSummary {
     format: r.format, addedAt: r.added_at,
   }
   if (r.series) s.series = r.series
+  if (r.cover_v) s.coverV = r.cover_v
   if (r.p_user != null) {
     s.progress = r.p_progress
     s.finished = !!r.p_finished
@@ -49,8 +51,10 @@ export function summariesByIds(db: Database.Database, userId: number, ids: strin
 
 export default function catalogRoutes(app: FastifyInstance, { db, auth, booksDir, dataDir }: Ctx) {
   const pre = { preHandler: auth.requireUser }
-  const visible = (id: string) => {
-    const row = db.prepare('select * from books where id = ? and missing = 0').get(id) as any
+  /** Whoever runs the library looks a book over before the others can see it. */
+  const seen = (req: FastifyRequest) => (req.user.role === 'admin' ? `in (0, ${HIDDEN})` : '= 0')
+  const visible = (req: FastifyRequest) => {
+    const row = db.prepare(`select * from books where id = ? and missing ${seen(req)}`).get((req.params as { id: string }).id) as any
     if (!row) throw new HttpError(404, 'Ese libro no existe')
     return row
   }
@@ -88,22 +92,22 @@ export default function catalogRoutes(app: FastifyInstance, { db, auth, booksDir
 
   app.get('/books/:id', pre, async (req): Promise<BookDetail> => {
     const { id } = req.params as { id: string }
-    const row = db.prepare(`${SELECT} where b.id = ? and b.missing = 0`).get(req.user.id, id)
+    const row = db.prepare(`${SELECT} where b.id = ? and b.missing ${seen(req)}`).get(req.user.id, id)
     if (!row) throw new HttpError(404, 'Ese libro no existe')
     return toDetail(row)
   })
 
   app.get('/books/:id/cover', pre, async (req, reply) => {
-    const row = visible((req.params as { id: string }).id)
+    const row = visible(req)
     const width = (req.query as { w?: string }).w === '480' ? 480 : 240
-    const buf = await thumbnail(dataDir, row.id, width, () => (row.has_cover ? findCover(dirname(join(booksDir, row.path))) : null))
+    const buf = await thumbnail(dataDir, row.id, width, () => ownCover(dataDir, row.id) ?? (row.has_cover && !row.path.startsWith('@') ? findCover(dirname(bookFile(booksDir, dataDir, row.path))) : null))
     if (!buf) throw new HttpError(404, 'Sin portada')
     return reply.header('content-type', 'image/jpeg').header('cache-control', 'private, max-age=604800').send(buf)
   })
 
   app.get('/books/:id/file', pre, async (req, reply) => {
-    const row = visible((req.params as { id: string }).id)
-    const file = join(booksDir, row.path)
+    const row = visible(req)
+    const file = bookFile(booksDir, dataDir, row.path)
     let size: number
     try { size = statSync(file).size } catch { throw new HttpError(404, 'El archivo de este libro no está disponible') }
     reply.header('content-type', row.format === 'epub' ? 'application/epub+zip' : 'application/pdf')

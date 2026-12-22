@@ -13,6 +13,7 @@ struct LoginView: View {
     /// Whether there is a server where it says. nil while it is not known.
     @State private var there: Bool?
     @State private var looking = false
+    @State private var joining = false
     /// The server is known from the last time, and is not asked for again.
     @State private var settled = false
     private struct Known: Codable, Hashable, Identifiable { var server: String; var username: String; var id: String { server + "|" + username } }
@@ -27,6 +28,7 @@ struct LoginView: View {
                     .background(Color.leaf, in: RoundedRectangle(cornerRadius: min(18, Appearance.shared.corners.block), style: .continuous)).accessibilityHidden(true)
                 Text(before.isEmpty ? "Bienvenido a Leer" : "Hola de nuevo").font(.title(size: 36)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 Text("Tu biblioteca, para seguir donde lo dejaste.").foregroundStyle(Color.quiet).padding(.bottom, 8)
+                Button { joining = true } label: { Label("Entrar con un código", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }.buttonStyle(Filled(secondary: true))
                 if model.expired { Text("Tu sesión ha caducado. Vuelve a entrar: lo que has leído y descargado sigue aquí.").font(.subheadline).card() }
                 if before.count > 1 || (before.count == 1 && before.first?.username != username) { accounts }
                 if settled {
@@ -78,6 +80,10 @@ struct LoginView: View {
             if let k = before.first, k.server == server { username = k.username; focus = .password }
         }
         .task(id: server) { await look() }
+        .sheet(isPresented: $joining) { JoinView(server: server, given: model.pairing) { name in let k = Known(server: model.lastServer, username: name); keep([k] + before.filter { $0 != k }) }.environmentObject(model).tint(Color.ink) }
+        .onAppear { if model.pairing != nil { joining = true } }
+        .onChange(of: model.pairing) { p in if p != nil { joining = true } }
+        .onChange(of: joining) { on in if !on { model.pairing = nil } }
     }
 
     /// Whether the server is there, told while it is being written.

@@ -25,7 +25,11 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleLocalizations: [es]
         UILaunchScreen: { UIColorName: Fondo }
-        UIBackgroundModes: [audio]
+        # The code to join a device, read by the system's camera.
+        CFBundleURLTypes: [{ CFBundleURLName: io.github.mody404.leer, CFBundleURLSchemes: [leer] }]
+        NSCameraUsageDescription: Para leer el código que vincula este dispositivo con tu servidor.
+        UIBackgroundModes: [audio, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [io.github.mody404.leer.avisos]
         # People may run their server at home, without a certificate.
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
         NSLocalNetworkUsageDescription: Para conectar con tu servidor de Leer si está en tu casa.

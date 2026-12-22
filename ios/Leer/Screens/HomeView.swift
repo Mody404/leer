@@ -20,6 +20,7 @@ enum HomePart: String, CaseIterable {
 }
 
 struct HomeView: View {
+    @ObservedObject private var notifier = Notifier.shared
     @EnvironmentObject private var model: AppModel
     @Environment(\.horizontalSizeClass) private var wide
     @Environment(\.dynamicTypeSize) private var letters
@@ -73,6 +74,7 @@ struct HomeView: View {
         .navigationTitle("Leyendo")
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
+                NavigationLink(value: Room.notices) { Image(systemName: notifier.box.unread > 0 ? "bell.badge" : "bell") }.accessibilityLabel(notifier.box.unread > 0 ? "Avisos, \(notifier.box.unread) sin leer" : "Avisos")
                 NavigationLink(value: Room.notebook) { Image(systemName: "highlighter") }.accessibilityLabel("Tus subrayados")
                 Button { model.account = true } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Tu cuenta")
             }

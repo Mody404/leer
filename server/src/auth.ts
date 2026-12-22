@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomInt } from 'node:crypto'
 import argon2 from 'argon2'
 import type Database from 'better-sqlite3'
 import type { FastifyReply, FastifyRequest } from 'fastify'
@@ -11,6 +11,11 @@ const DAY = 86_400_000
 export const SESSION_MS = 90 * DAY
 const WINDOW_MS = 15 * 60_000
 const MAX_FAILS = 5
+const MAX_CODE_FAILS = 8, MAX_CODE_FAILS_ALL = 200
+const LINK_MS = 10 * 60_000, INVITE_MS = 7 * DAY, MOST_INVITES = 20
+/** Without I, L, O nor U. */
+const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', CODE_LENGTH = 8
+export const BAD_CODE = 'Ese código no vale o ha caducado'
 export const BAD_LOGIN = 'Usuario o contraseña incorrectos'
 
 declare module 'fastify' {
@@ -70,12 +75,56 @@ export function makeAuth(db: Database.Database) {
       throw new HttpError(401, BAD_LOGIN)
     }
     fails.delete(key)
+    return open(row)
+  }
+
+  function open(row: { id: number; username: string; role: Role }): { token: string; user: User } {
     const token = randomBytes(32).toString('base64url')
     const now = Date.now()
     db.prepare('insert into sessions(token_hash, user_id, created_at, expires_at) values (?,?,?,?)').run(hashToken(token), row.id, now, now + SESSION_MS)
     db.prepare('update users set last_seen_at = ? where id = ?').run(now, row.id)
     db.prepare('delete from sessions where expires_at < ?').run(now)
     return { token, user: { id: row.id, username: row.username, role: row.role } }
+  }
+
+  // ---- Coming in with a code instead of a password.
+
+  /** One use only, and told once: here only its mark is kept. */
+  function makeCode(userId: number, invite: boolean): { code: string; expiresAt: number } {
+    const now = Date.now(), expiresAt = now + (invite ? INVITE_MS : LINK_MS)
+    db.prepare('delete from codes where expires_at < ?').run(now)
+    // Showing a new one puts the one before out of use.
+    if (!invite) db.prepare('delete from codes where user_id = ? and invite = 0').run(userId)
+    else if ((db.prepare('select count(*) from codes where user_id = ? and invite = 1').pluck().get(userId) as number) >= MOST_INVITES) throw new ValidationError('Hay demasiadas invitaciones sin usar')
+    const code = Array.from({ length: CODE_LENGTH }, () => LETTERS[randomInt(LETTERS.length)]).join('')
+    db.prepare('insert into codes(code_hash, user_id, invite, created_at, expires_at) values (?,?,?,?,?)').run(hashToken(code), userId, invite ? 1 : 0, now, expiresAt)
+    return { code: `${code.slice(0, 4)}-${code.slice(4)}`, expiresAt }
+  }
+
+  /** nil without a name when it is an invitation: whoever comes has to choose one first. */
+  async function useCode(typed: string, ip: string, who?: { username: string; password: string }): Promise<{ token: string; user: User } | null> {
+    const key = `código|${ip}`
+    if (recentFails(key).length >= MAX_CODE_FAILS || recentFails('código').length >= MAX_CODE_FAILS_ALL) throw new HttpError(429, 'Demasiados intentos. Prueba dentro de 15 minutos')
+    // Easily mistaken ones are not used, so there is no doubt about what was meant.
+    const hash = hashToken(typed.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1'))
+    const find = () => db.prepare(`select c.invite, u.id, u.username, u.role from codes c join users u on u.id = c.user_id and u.active = 1
+      where c.code_hash = ? and c.expires_at > ? and (c.invite = 0 or u.role = 'admin')`).get(hash, Date.now()) as any
+    const row = find()
+    if (!row) {
+      if (fails.size > 10_000) fails.clear()
+      for (const k of [key, 'código']) fails.set(k, [...recentFails(k), Date.now()])
+      throw new HttpError(401, BAD_CODE)
+    }
+    const spend = () => db.prepare('delete from codes where code_hash = ?').run(hash).changes === 1
+    if (!row.invite) {
+      if (!spend()) throw new HttpError(401, BAD_CODE)
+      return open(row)
+    }
+    if (!who) return null
+    const user = await createUser(db, { ...who, role: 'user' })
+    // Two at once with the same invitation: only one comes in.
+    if (!spend()) { db.prepare('delete from users where id = ?').run(user.id); throw new HttpError(401, BAD_CODE) }
+    return open(user)
   }
 
   async function requireUser(request: FastifyRequest, _reply: FastifyReply) {
@@ -100,6 +149,6 @@ export function makeAuth(db: Database.Database) {
     if (request.user.role !== 'admin') throw new HttpError(403, 'Solo para administradores')
   }
 
-  return { login, requireUser, requireAdmin }
+  return { login, makeCode, useCode, requireUser, requireAdmin }
 }
 export type Auth = ReturnType<typeof makeAuth>

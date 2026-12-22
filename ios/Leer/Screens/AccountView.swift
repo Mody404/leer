@@ -27,11 +27,13 @@ struct AccountView: View {
                 Section {
                     LabeledContent("Usuario", value: model.user?.username ?? "")
                     LabeledContent("Servidor", value: model.lastServer)
-                    NavigationLink("Cambiar la contraseña") { PasswordView() }
-                    if model.user?.role == .admin { NavigationLink("Administración") { AdminView() } }
+                    NavigationLink { LinkDeviceView() } label: { Label("Vincular otro dispositivo", systemImage: "qrcode") }
+                    NavigationLink { PasswordView() } label: { Label("Cambiar la contraseña", systemImage: "key") }
+                    if model.user?.role == .admin { NavigationLink { AdminView() } label: { Label("Administración", systemImage: "slider.horizontal.3") } }
                 }
                 Section {
                     NavigationLink { AppearanceView() } label: { Label("Aspecto de la app", systemImage: "paintpalette") }
+                    NavigationLink { NoticesView() } label: { Label("Avisos", systemImage: "bell") }
                     NavigationLink { BackupView() } label: { Label("Copia de seguridad", systemImage: "arrow.down.doc") }
                     NavigationLink { GesturesView() } label: { Label("Cómo se usa", systemImage: "hand.tap") }
                     NavigationLink { NewsView() } label: { Label("Novedades", systemImage: "sparkles") }
@@ -54,6 +56,7 @@ struct AccountView: View {
                     Button(leaving ? "Cerrando la sesión…" : "Cerrar sesión", role: .destructive) { leaving = true; Task { await model.signOut() } }.disabled(leaving)
                 } footer: { Text("Tus descargas y tu progreso se quedan guardados en este dispositivo. Para usar otro servidor, cierra sesión y escribe su dirección al entrar.") }
             }
+            .destinations()
             .navigationTitle("Tu cuenta").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Listo") { dismiss() } }
             // The wheel goes by many hours before it stops.
@@ -107,86 +110,4 @@ private struct PasswordView: View {
             catch { answer = (error as? APIError)?.message ?? "Sin conexión. Inténtalo de nuevo." }
         }
     }
-}
-
-struct AdminView: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var users: [AdminUser] = []
-    @State private var problem = ""
-    @State private var scan = ""
-    @State private var scanning = false
-    @State private var creating = false
-    @State private var resetting: AdminUser?
-    @State private var deleting: AdminUser?
-    @State private var name = ""
-    @State private var password = ""
-    @State private var admin = false
-
-    var body: some View {
-        List {
-            if !problem.isEmpty { Text(problem).foregroundStyle(.red); Button("Reintentar") { problem = ""; Task { await load() } } }
-            Section("Usuarios") {
-                ForEach(users) { u in
-                    Menu {
-                        Button("Nueva contraseña") { password = ""; resetting = u }
-                        if u.id != model.user?.id {
-                            Button(u.active ? "Desactivar" : "Activar") { act { try await $0.updateUser(u.id, .init(active: !u.active)) } }
-                            Button(u.role == .admin ? "Quitar administración" : "Hacer administrador") { act { try await $0.updateUser(u.id, .init(role: u.role == .admin ? .user : .admin)) } }
-                            Button("Borrar", role: .destructive) { deleting = u }
-                        }
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(u.username).foregroundStyle(u.active ? Color.ink : .quiet)
-                                Text([u.role == .admin ? "Administrador" : nil, u.active ? nil : "Desactivado", "\(u.finishedCount) terminados"].compactMap { $0 }.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet)
-                            }
-                            Spacer()
-                            Image(systemName: "ellipsis").foregroundStyle(Color.quiet)
-                        }
-                    }
-                }
-                Button("Añadir usuario") { name = ""; password = ""; admin = false; creating = true }
-            }
-            Section {
-                Button(scanning ? "Buscando…" : "Buscar libros nuevos") {
-                    scanning = true
-                    Task {
-                        defer { scanning = false }
-                        do { if let r = try await model.api?.rescan() { scan = "\(r.added) nuevos, \(r.updated) cambiados, \(r.missing) que ya no están"; model.reload() } } catch { scan = model.message(error) }
-                    }
-                }.disabled(scanning)
-            } footer: { Text(scan) }
-        }
-        .navigationTitle("Administración")
-        .task { await load() }
-        .sheet(isPresented: $creating) {
-            NavigationStack {
-                Form {
-                    TextField("Nombre", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    TextField("Contraseña (8 o más caracteres)", text: $password).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Toggle("Administrador", isOn: $admin)
-                }
-                .navigationTitle("Usuario nuevo").navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { creating = false } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Crear") { creating = false; act { try await $0.createUser(username: name, password: password, role: admin ? .admin : .user) } }.disabled(name.count < 3 || password.count < 8)
-                    }
-                }
-            }.presentationDetents([.medium])
-        }
-        .alert("Nueva contraseña para \(resetting?.username ?? "")", isPresented: Binding(get: { resetting != nil }, set: { if !$0 { resetting = nil } }), presenting: resetting) { u in
-            TextField("8 o más caracteres", text: $password).textInputAutocapitalization(.never)
-            Button("Cambiar") { act { try await $0.updateUser(u.id, .init(password: password)) } }
-            Button("Cancelar", role: .cancel) {}
-        }
-        .confirmationDialog("¿Borrar a \(deleting?.username ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { u in
-            Button("Borrar", role: .destructive) { act { try await $0.deleteUser(u.id) } }
-        } message: { _ in Text("Se borra también todo su progreso y sus notas.") }
-    }
-
-    private func act(_ work: @escaping (API) async throws -> Void) {
-        Task { do { if let api = model.api { try await work(api) }; problem = "" } catch { problem = model.message(error) }; await load() }
-    }
-    private func load() async { do { users = try await model.api?.users() ?? [] } catch { problem = model.message(error) } }
 }

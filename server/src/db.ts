@@ -1,3 +1,5 @@
+import { mkdirSync, readdirSync, unlinkSync } from 'node:fs'
+import { join } from 'node:path'
 import Database from 'better-sqlite3'
 
 const MIGRATIONS = [`
@@ -79,6 +81,86 @@ create table meta (key text primary key, value text not null);
 alter table bookmarks add column color text;
 alter table bookmarks add column text text;
 alter table bookmarks add column note text;
+`, `
+create table requests (
+  id text primary key,
+  user_id integer not null references users(id) on delete cascade,
+  kind text not null check (kind in ('book','series')),
+  title text not null,
+  authors text not null,
+  year integer,
+  cover text,
+  note text,
+  status text not null check (status in ('pending','done','refused')),
+  reply text,
+  book_id text,
+  created_at integer not null,
+  updated_at integer not null
+);
+create index requests_user on requests(user_id);
+create table own (
+  user_id integer primary key references users(id) on delete cascade,
+  json text not null,
+  version integer not null,
+  updated_at integer not null
+);
+create table recommendations (
+  id text primary key,
+  from_user integer not null references users(id) on delete cascade,
+  to_user integer not null references users(id) on delete cascade,
+  book_id text not null,
+  note text,
+  created_at integer not null
+);
+create index recommendations_to on recommendations(to_user);
+`, `
+alter table books add column cover_v integer not null default 0;
+create table edits (
+  book_id text primary key,
+  fields text not null default '{}',
+  original text not null,
+  hidden integer not null default 0,
+  file text,
+  updated_at integer not null
+);
+create table reviews (
+  user_id integer not null references users(id) on delete cascade,
+  book_id text not null,
+  stars integer not null check (stars between 0 and 5),
+  text text not null,
+  created_at integer not null,
+  updated_at integer not null,
+  removed integer not null default 0,
+  primary key (user_id, book_id)
+);
+create index reviews_book on reviews(book_id);
+create table reports (
+  id text primary key,
+  user_id integer not null references users(id) on delete cascade,
+  book_id text not null,
+  kind text not null check (kind in ('broken','wrong','details','cover','other')),
+  note text,
+  status text not null check (status in ('pending','done','refused')),
+  reply text,
+  created_at integer not null,
+  updated_at integer not null
+);
+create index reports_user on reports(user_id);
+create table faults (book_id text primary key, reason text not null, found_at integer not null);
+create table codes (
+  code_hash text primary key,
+  user_id integer not null references users(id) on delete cascade,
+  invite integer not null default 0,
+  created_at integer not null,
+  expires_at integer not null
+);
+create table admin_log (
+  id integer primary key,
+  user_id integer references users(id) on delete set null,
+  action text not null,
+  detail text not null,
+  at integer not null
+);
 `]
 
 export function openDb(path: string): Database.Database {
@@ -93,4 +175,16 @@ export function openDb(path: string): Database.Database {
     })()
   }
   return db
+}
+
+const KEEP = 14
+const COPY = /^leer-\d{4}-\d{2}-\d{2}\.sqlite$/
+export const backups = (folder: string): string[] => { try { return readdirSync(folder).filter(f => COPY.test(f)).sort().reverse() } catch { return [] } }
+/** One a day; the last fourteen are kept. */
+export async function backup(db: Database.Database, folder: string): Promise<string> {
+  mkdirSync(folder, { recursive: true })
+  const name = `leer-${new Date().toISOString().slice(0, 10)}.sqlite`
+  await db.backup(join(folder, name))
+  for (const f of backups(folder).slice(KEEP)) unlinkSync(join(folder, f))
+  return name
 }

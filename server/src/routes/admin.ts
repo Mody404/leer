@@ -10,7 +10,7 @@ const Create = z.object({ username: z.string(), password: z.string(), role: z.en
 const Patch = z.object({ active: z.boolean().optional(), password: z.string().optional(), role: z.enum(['admin', 'user']).optional() })
 const LAST_ADMIN = 'Tiene que quedar al menos un administrador'
 
-export default function adminRoutes(app: FastifyInstance, { db, auth, booksDir }: Ctx) {
+export default function adminRoutes(app: FastifyInstance, { db, auth, booksDir, dataDir }: Ctx) {
   const pre = { preHandler: auth.requireAdmin }
   const LIST = `select u.id, u.username, u.role, u.active, u.created_at, u.last_seen_at,
     (select count(*) from progress p where p.user_id = u.id and p.finished = 1) as finished_count from users u`
@@ -42,7 +42,7 @@ export default function adminRoutes(app: FastifyInstance, { db, auth, booksDir }
     if (body.role) db.prepare('update users set role = ? where id = ?').run(body.role, id)
     if (body.active !== undefined) db.prepare('update users set active = ? where id = ?').run(body.active ? 1 : 0, id)
     if (body.password !== undefined) await setPassword(db, id, body.password)
-    if (body.password !== undefined || body.active === false) db.prepare('delete from sessions where user_id = ?').run(id)
+    if (body.password !== undefined || body.active === false) for (const t of ['sessions', 'codes']) db.prepare(`delete from ${t} where user_id = ?`).run(id)
     return one(id)
   })
 
@@ -53,5 +53,5 @@ export default function adminRoutes(app: FastifyInstance, { db, auth, booksDir }
     return { ok: true }
   })
 
-  app.post('/admin/rescan', pre, async () => scanLibrary(db, booksDir))
+  app.post('/admin/rescan', pre, async () => scanLibrary(db, booksDir, dataDir))
 }

@@ -134,6 +134,7 @@ struct LibraryView: View {
                 if isRoot {
                     NavigationLink(value: Room.genres) { ChipLabel(text: "Géneros", icon: "square.grid.2x2") }.buttonStyle(.plain)
                     NavigationLink(value: Room.writers) { ChipLabel(text: "Autores y series", icon: "person.2") }.buttonStyle(.plain)
+                    NavigationLink(value: Room.requests) { ChipLabel(text: "Pedir un libro", icon: "text.badge.plus") }.buttonStyle(.plain)
                 }
                 if !offline, !asked.best, (total ?? 0) > pageSize || letter != nil { Chip(text: "A–Z", icon: "textformat.abc") { choosingLetter = true }.accessibilityLabel("Ir a una letra") }
             }
@@ -148,7 +149,7 @@ struct LibraryView: View {
 
     @ViewBuilder private var nothing: some View {
         if asked.best { Blank(icon: "star", title: "Aún no has puntuado ninguno", text: "Las estrellas se ponen en la ficha de cada libro terminado.") }
-        else if !query.text.isEmpty { Blank(icon: "magnifyingglass", title: "Nada con «\(query.text)»", text: offline ? "Solo se ha buscado en tus descargas." : "Prueba con menos palabras, o con el nombre del autor.") }
+        else if !query.text.isEmpty { Blank(icon: "magnifyingglass", title: "Nada con «\(query.text)»", text: offline ? "Solo se ha buscado en tus descargas." : "Prueba con menos palabras, o con el nombre del autor.") { if !offline { NavigationLink(value: Room.asking(query.text)) { Text("Pedir este libro") }.buttonStyle(Filled()) } } }
         else if query.status != .all { Blank(icon: "books.vertical", title: "No hay libros aquí") { Button("Ver todos") { query.status = .all }.buttonStyle(Filled(secondary: true)) } }
         else { Blank(icon: "books.vertical", title: "No hay libros aquí") }
     }

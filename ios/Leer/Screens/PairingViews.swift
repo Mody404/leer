@@ -1,0 +1,172 @@
+import CoreImage.CIFilterBuiltins
+import LeerCore
+import SwiftUI
+import VisionKit
+
+/// A code as a picture, to be read by a camera.
+struct CodePicture: View {
+    let text: String
+    var body: some View {
+        if let i = Self.draw(text) {
+            Image(uiImage: i).interpolation(.none).resizable().scaledToFit().frame(width: 220, height: 220)
+                .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 18)).accessibilityLabel("Código QR")
+        }
+    }
+    static func draw(_ text: String) -> UIImage? {
+        let f = CIFilter.qrCodeGenerator()
+        f.message = Data(text.utf8); f.correctionLevel = "M"
+        guard let o = f.outputImage, let c = CIContext().createCGImage(o, from: o.extent) else { return nil }
+        return UIImage(cgImage: c)
+    }
+}
+
+/// A code with how long it still lasts, made again when it is of no more use.
+private struct CodeCard: View {
+    let make: (API) async throws -> Code
+    let steps: [String]
+    var share: String?
+    @EnvironmentObject private var model: AppModel
+    @State private var code: Code?
+    @State private var problem = ""
+    private var pairing: Pairing? { code.map { Pairing(server: model.lastServer, code: $0.code) } }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                if let code, let pairing {
+                    CodePicture(text: pairing.url.absoluteString).transition(.scale(scale: 0.92).combined(with: .opacity))
+                    Text(code.code).font(.system(size: 34, weight: .semibold, design: .monospaced)).foregroundStyle(Color.ink).textSelection(.enabled)
+                        .accessibilityLabel(code.code.map(String.init).joined(separator: " "))
+                    TimelineView(.periodic(from: .now, by: 1)) { t in
+                        let left = Int(code.expiresAt / 1000 - t.date.timeIntervalSince1970)
+                        if left <= 0 { Button("Ha caducado. Crear otro") { Task { await load() } }.buttonStyle(Filled()) }
+                        else { Text(left > 86_400 ? "Vale 7 días y una sola vez" : "Caduca en \(left / 60):\(String(format: "%02d", left % 60))").font(.footnote.monospacedDigit()).foregroundStyle(Color.quiet) }
+                    }
+                    if let share { ShareLink(item: "\(share)\n\(pairing.url.absoluteString)\n\nServidor: \(pairing.server)\nCódigo: \(code.code)") { Label("Enviar la invitación", systemImage: "square.and.arrow.up") }.buttonStyle(Filled()) }
+                } else if !problem.isEmpty { Trouble(text: problem) { await load() } } else { ProgressView().frame(height: 252) }
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { i, s in
+                        HStack(alignment: .firstTextBaseline, spacing: 12) { Text("\(i + 1).").font(.callout.weight(.semibold)).foregroundStyle(Color.leaf); Text(s).font(.callout).foregroundStyle(Color.ink) }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).card()
+            }
+            .frame(maxWidth: 440).padding(24).frame(maxWidth: .infinity)
+        }
+        .background(Color.page)
+        .animation(.easeOut(duration: 0.25), value: code)
+        .task { if code == nil { await load() } }
+    }
+    private func load() async {
+        code = nil; problem = ""
+        do { if let api = model.api { code = try await make(api) } } catch { problem = (error as? APIError)?.status == 404 ? "Tu servidor aún no lo admite." : model.message(error) }
+    }
+}
+
+struct LinkDeviceView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var others = 0
+    @State private var closing = false
+    var body: some View {
+        CodeCard(make: { try await $0.myCode() }, steps: ["Abre Leer en el otro dispositivo.", "Toca «Entrar con un código».", "Escanea este código, o escríbelo. Entrarás con tu cuenta."])
+            .safeAreaInset(edge: .bottom) {
+                if others > 0 { Button(others == 1 ? "Cerrar la sesión en el otro dispositivo" : "Cerrar la sesión en los otros \(others) dispositivos") { closing = true }.font(.subheadline.weight(.medium)).padding(14).frame(maxWidth: .infinity).background(Color.page) }
+            }
+            .navigationTitle("Vincular un dispositivo").navigationBarTitleDisplayMode(.inline)
+            .task { others = (try? await model.api?.otherSessions()) ?? 0 }
+            .confirmationDialog("¿Cerrar las demás sesiones?", isPresented: $closing, titleVisibility: .visible) {
+                Button("Cerrar sesiones", role: .destructive) { Task { do { try await model.api?.closeOtherSessions(); others = 0; model.say("Sesiones cerradas") } catch { model.say(model.message(error)) } } }
+            } message: { Text("Habrá que volver a entrar en ellos. En este sigues dentro.") }
+    }
+}
+struct InviteView: View {
+    var body: some View {
+        CodeCard(make: { try await $0.invite() }, steps: ["La persona invitada instala Leer.", "Escanea el código o abre el enlace que le envíes.", "Elige su nombre y su contraseña, y ya está dentro."], share: "Te invito a mi biblioteca en Leer. Abre este enlace en tu iPhone o iPad con la app instalada:")
+            .navigationTitle("Invitar").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Coming in with a code: read by the camera or written.
+struct JoinView: View {
+    let entered: (String) -> Void
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var server: String
+    @State private var code = ""
+    @State private var busy = false
+    @State private var problem = ""
+    /// It is an invitation, and it is good.
+    @State private var invited: Pairing?
+    @State private var name = ""
+    @State private var password = ""
+    private let given: Pairing?
+
+    init(server: String, given: Pairing?, entered: @escaping (String) -> Void) {
+        self.entered = entered; self.given = given
+        _server = State(initialValue: given?.server ?? server); _code = State(initialValue: given?.code ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let invited {
+                    Section { Text("Tu invitación vale. Elige cómo quieres entrar a partir de ahora.") }
+                    Section {
+                        TextField("Nombre de usuario", text: $name).textContentType(.username)
+                        SecureField("Contraseña", text: $password).textContentType(.newPassword)
+                    } footer: { Text("El nombre, de 3 o más letras o números, sin espacios. La contraseña, de 8 o más caracteres.") }
+                    Section { Button { go(invited, name.trimmingCharacters(in: .whitespaces), password) } label: { working("Crear mi cuenta") }.disabled(busy || name.count < 3 || password.count < 8) }
+                } else {
+                    if DataScannerViewController.isSupported, DataScannerViewController.isAvailable {
+                        Section { Scanner { t in guard !busy, let p = Pairing(t) else { return }; server = p.server; code = p.code; Haptic.done(); go(p) }.frame(height: 260).listRowInsets(EdgeInsets()) } footer: { Text("Apunta al código que sale en el otro dispositivo o en la invitación.") }
+                    }
+                    Section("O escríbelo") {
+                        TextField("Servidor: libros.ejemplo.com", text: $server).keyboardType(.URL)
+                        TextField("Código: K7QM-4RXD", text: $code).font(.body.monospaced()).textInputAutocapitalization(.characters)
+                        Button { go(Pairing(server: server, code: code)) } label: { working("Entrar") }.disabled(busy || server.isEmpty || !Pairing.fits(code))
+                    }
+                }
+                if !problem.isEmpty { Label(problem, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
+            }
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .navigationTitle(invited == nil ? "Entrar con un código" : "Tu cuenta nueva").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } } }
+        }
+        .task { if let given { go(given) } }
+    }
+    @ViewBuilder private func working(_ text: String) -> some View { if busy { ProgressView() } else { Text(text) } }
+
+    private func go(_ p: Pairing, _ user: String? = nil, _ pass: String? = nil) {
+        guard !busy else { return }
+        busy = true; problem = ""
+        Task {
+            defer { busy = false }
+            do {
+                if try await model.signIn(with: p, username: user, password: pass) { entered(model.user?.username ?? ""); Haptic.done(); dismiss() }
+                else { withAnimation { invited = p } }
+            } catch ServerError.invalid { problem = "Esa dirección no es válida. Escríbela así: libros.ejemplo.com" }
+            catch ServerError.noServer { problem = "No se encuentra un servidor de Leer en esa dirección. Compruébala, y que tengas conexión." }
+            catch let e as APIError { problem = e.status == 404 ? "Ese servidor aún no admite códigos." : e.message }
+            catch { problem = "Sin conexión. Comprueba la red e inténtalo de nuevo." }
+        }
+    }
+}
+
+private struct Scanner: UIViewControllerRepresentable {
+    let read: (String) -> Void
+    func makeCoordinator() -> Reader { Reader(read) }
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let v = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], isHighlightingEnabled: true)
+        v.delegate = context.coordinator
+        return v
+    }
+    func updateUIViewController(_ v: DataScannerViewController, context: Context) { context.coordinator.read = read; if !v.isScanning { try? v.startScanning() } }
+    static func dismantleUIViewController(_ v: DataScannerViewController, coordinator: Reader) { v.stopScanning() }
+    @MainActor final class Reader: NSObject, DataScannerViewControllerDelegate {
+        var read: (String) -> Void
+        private var last = ""
+        init(_ r: @escaping (String) -> Void) { read = r }
+        func dataScanner(_ s: DataScannerViewController, didAdd items: [RecognizedItem], allItems: [RecognizedItem]) {
+            for case .barcode(let b) in items { if let t = b.payloadStringValue, t != last { last = t; read(t) } }
+        }
+    }
+}

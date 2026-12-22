@@ -35,6 +35,8 @@ struct OpinionSheet: View {
     @State private var stars = 0
     @State private var text = ""
     @State private var ready = false
+    @State private var shared = false
+    @State private var problem = ""
 
     var body: some View {
         NavigationStack {
@@ -46,7 +48,8 @@ struct OpinionSheet: View {
                     ThumbButtons(book: book)
                     TextField("Tu opinión, si quieres", text: $text, axis: .vertical).lineLimit(3...10)
                         .padding(14).background(Color.surface, in: RoundedRectangle(cornerRadius: min(14, Appearance.shared.corners.block)))
-                    Text("Solo la ves tú, y se guarda solo en este dispositivo.").font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.center)
+                    Toggle(isOn: $shared) { VStack(alignment: .leading, spacing: 2) { Text("Compartirla como reseña").font(.callout.weight(.medium)); Text(shared ? "La verán, con tu nombre, los demás lectores de tu servidor." : "Ahora solo la ves tú.").font(.footnote).foregroundStyle(Color.quiet) } }.tint(Color.leaf)
+                    if !problem.isEmpty { Text(problem).font(.footnote).foregroundStyle(.red) }
                 }
                 .frame(maxWidth: 480).padding(24).frame(maxWidth: .infinity)
             }
@@ -60,14 +63,17 @@ struct OpinionSheet: View {
         }
         .presentationDetents([.medium, .large])
         .task {
-            if let o = await model.store?.opinion(book.id) { stars = o.stars; text = o.text }
+            if let o = await model.store?.opinion(book.id) { stars = o.stars; text = o.text; shared = o.shared == true }
             ready = true
         }
     }
     private func save() {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let o: Opinion? = stars == 0 && words.isEmpty ? nil : Opinion(stars: stars, text: words)
+        let o: Opinion? = stars == 0 && words.isEmpty ? nil : Opinion(stars: stars, text: words, shared: shared ? true : nil)
+        ready = false; problem = ""
         Task { [store = model.store] in
+            defer { ready = true }
+            guard await model.share(o, of: book.id) else { problem = "Sin conexión no se puede cambiar la reseña que ven los demás. Desactiva compartir o inténtalo luego."; return }
             await store?.setOpinion(book.id, o)
             saved(o)
             model.touched(book.id)
@@ -94,7 +100,7 @@ struct OpinionCard: View {
                     Stars(stars: opinion?.stars ?? 0) { rate($0) }.padding(.leading, -10)
                     if let t = opinion?.text, !t.isEmpty { Text(t).font(.system(.callout, design: .serif)).textSelection(.enabled) }
                     Button(opinion?.text.isEmpty ?? true ? "Escribir unas palabras" : "Cambiar lo escrito") { writing = true }.font(.subheadline.weight(.medium)).frame(minHeight: 36)
-                    Text("Se guarda solo en este dispositivo.").font(.caption).foregroundStyle(Color.quiet)
+                    Text(opinion?.shared == true ? "La ven los demás lectores de tu servidor." : "Solo la ves tú.").font(.caption).foregroundStyle(Color.quiet)
                 }
                 .card()
             }
@@ -104,8 +110,11 @@ struct OpinionCard: View {
     }
     private func rate(_ n: Int) {
         let text = opinion?.text ?? ""
-        let o: Opinion? = n == 0 && text.isEmpty ? nil : Opinion(stars: n, text: text)
+        let o: Opinion? = n == 0 && text.isEmpty ? nil : Opinion(stars: n, text: text, shared: opinion?.shared)
+        let before = opinion
         opinion = o
-        Task { [store = model.store] in await store?.setOpinion(book.id, o); model.touched(book.id) }
+        Task { [store = model.store] in
+            guard await model.share(o, of: book.id) else { opinion = before; model.say("Sin conexión no se puede cambiar una reseña compartida"); return }
+            await store?.setOpinion(book.id, o); model.touched(book.id) }
     }
 }

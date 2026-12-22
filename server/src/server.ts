@@ -17,7 +17,7 @@ app.listen({ port: PORT, host: '0.0.0.0' }).then(() => {
   // Pick up new books at start; the admin screen can ask for it again.
   setImmediate(() => {
     try {
-      const r = scanLibrary(db, BOOKS_DIR)
+      const r = scanLibrary(db, BOOKS_DIR, DATA_DIR)
       console.log(`leer: catálogo ${JSON.stringify(r)}`)
     } catch (e) {
       console.error('leer: fallo al leer el catálogo', e)

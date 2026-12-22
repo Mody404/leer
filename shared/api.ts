@@ -6,6 +6,8 @@ export interface User { id: number; username: string; role: Role }
 export interface BookSummary {
   id: string; title: string; authors: string[]; category: string; series?: string
   format: BookFormat; addedAt: number; progress?: number; finished?: boolean
+  /** Changes when the cover does. */
+  coverV?: number
 }
 export interface BookDetail extends BookSummary { description?: string; language?: string; year?: string; sizeBytes: number }
 export interface Page<T> { items: T[]; total: number; page: number }
@@ -33,3 +35,24 @@ export interface Category { name: string; count: number }
 export interface Home { continueReading: BookSummary[]; recentlyAdded: BookSummary[] }
 export interface ScanResult { added: number; updated: number; missing: number }
 export const PAGE_SIZE = 60
+
+/** A book or a whole series someone would like the library to have. */
+export interface BookRequest {
+  id: string; kind: 'book' | 'series'; title: string; authors: string[]; status: 'pending' | 'done' | 'refused'; createdAt: number
+  year?: number; cover?: string; note?: string; reply?: string; bookId?: string
+  /** Only for whoever runs the server. */
+  username?: string
+}
+export interface Review { userId: number; username: string; stars: number; text: string; updatedAt: number; mine: boolean; removed?: boolean; book?: BookSummary }
+export type ReportKind = 'broken' | 'wrong' | 'details' | 'cover' | 'other'
+export interface Report { id: string; kind: ReportKind; note?: string; status: 'pending' | 'done' | 'refused'; reply?: string; createdAt: number; book?: BookSummary; username?: string }
+/** A book as whoever runs the library sees it. */
+export interface ManagedBook extends BookDetail { state: 'visible' | 'hidden' | 'missing'; edited: boolean; sent: boolean; newFile: boolean; hasCover: boolean; path: string; fault?: string; reports: number; readers: number }
+export interface Overview {
+  books: number; epub: number; pdf: number; hidden: number; missing: number; noCover: number; edited: number; sent: number; faults: number
+  bytes: number; freeBytes: number; users: number; activeUsers: number; secondsWeek: number
+  requests: number; reports: number; reviews: number
+  lastBackup?: string; check: { running: boolean; done: number; total: number; at?: number }
+  popular: { book: BookSummary; readers: number }[]
+}
+export interface Recommendation { id: string; from: string; book: BookSummary; note?: string; createdAt: number }

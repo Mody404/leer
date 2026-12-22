@@ -2,6 +2,7 @@ import CoreSpotlight
 import LeerCore
 import SwiftUI
 import UIKit
+import UserNotifications
 
 @main
 struct LeerApp: App {
@@ -20,7 +21,11 @@ struct LeerApp: App {
         }
         .onChange(of: phase) { now in
             if now == .active { Task { await model.arrived() } }
-            if now == .background { model.leaving() }
+            if now == .background { model.leaving(); Notifier.plan() }
+        }
+        .backgroundTask(.appRefresh(Notifier.task)) {
+            Notifier.plan()
+            await model.lookForNews(aloud: true)
         }
         .commands { CommandMenu("Ir a") { GoTo(model: model) } }
     }
@@ -63,12 +68,20 @@ struct RootView: View {
         .overlay(alignment: .bottom) { notice }
         .animation(still ? nil : .easeOut(duration: 0.25), value: model.notice)
         .sheet(isPresented: $model.account) { AccountView().tint(Color.ink) }
+        .background { Color.clear.sheet(item: $model.recommending) { b in RecommendSheet(book: b).environmentObject(model).environmentObject(model.downloads).tint(Color.ink) } }
+        .background { Color.clear.sheet(item: $model.reporting) { b in ReportSheet(book: b).environmentObject(model).environmentObject(model.downloads).tint(Color.ink) } }
+        .onOpenURL { u in
+            guard let p = Pairing(u.absoluteString) else { return }
+            if model.user == nil { model.pairing = p } else { model.say("Ya has entrado con una cuenta. Cierra la sesión para usar ese código.") }
+        }
+        .onReceive(Notifier.shared.$opened) { id in follow(book: id) }
+        .onChange(of: model.user?.id) { _ in follow(book: Notifier.shared.opened) }
         .sheet(item: $model.asking) { b in OpinionSheet(book: b).tint(Color.ink) }
         .alert("Lista nueva", isPresented: naming) {
             TextField("Nombre", text: $listName)
             Button("Crear") { model.createList(listName, with: listBooks) }
             Button("Cancelar", role: .cancel) {}
-        } message: { Text("Se guarda solo en este dispositivo.") }
+        } message: { Text("La tendrás en todos tus dispositivos.") }
         .onChange(of: model.newListWith) { b in if let b { listBooks = b; listName = "" } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in model.newDay() }
         .onContinueUserActivity(CSSearchableItemActionType) { a in found(a) }
@@ -97,6 +110,14 @@ struct RootView: View {
     private func found(_ a: NSUserActivity) {
         guard let id = a.userInfo?[CSSearchableItemActivityIdentifier] as? String, model.user != nil, model.reading == nil else { return }
         if let b = model.downloads.book(id) { model.go(b, in: .downloads) }
+    }
+
+    /// The book of a notice that was touched.
+    private func follow(book id: String?) {
+        guard let id, model.user != nil else { return }
+        Notifier.shared.opened = nil
+        guard model.reading == nil else { return }
+        Task { if let b = await model.book(id) { model.go(b, in: .library) } }
     }
 
     /// What was chosen by holding the app's icon.
@@ -162,6 +183,10 @@ final class Shortcuts: ObservableObject {
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        UNUserNotificationCenter.current().delegate = Notifier.shared
+        return true
+    }
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         if let item = options.shortcutItem { Shortcuts.shared.take(item) }
         let c = UISceneConfiguration(name: nil, sessionRole: session.role)

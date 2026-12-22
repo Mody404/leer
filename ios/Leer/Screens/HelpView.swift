@@ -56,7 +56,7 @@ struct NewsView: View {
                 Explained(icon: "calendar", title: "Tu año en libros", text: "En Recap: un reto para el año, lo terminado mes a mes y una imagen para compartir.")
                 Explained(icon: "rosette", title: "Logros", text: "También en Recap, para mirarlos cuando quieras.")
                 Explained(icon: "character.book.closed", title: "Tus palabras", text: "Las que guardas al leer, con su frase, para repasarlas. Están junto a tus subrayados.")
-                Explained(icon: "arrow.down.doc", title: "Copia de seguridad", text: "Guarda en un archivo lo que solo está en este dispositivo, y recupéralo.")
+                Explained(icon: "arrow.down.doc", title: "Copia de seguridad", text: "Guarda en un archivo lo que es solo tuyo, y recupéralo.")
                 Explained(icon: "mic", title: "Siri y Atajos", text: "Di «Continuar leyendo en Leer». Los libros descargados salen también en la búsqueda del dispositivo.")
                 Explained(icon: "square.on.square", title: "Copias juntas", text: "Un mismo título repetido ocupa un solo sitio, y en su ficha eliges la copia.")
             }

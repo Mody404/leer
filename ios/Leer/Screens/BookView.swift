@@ -45,6 +45,7 @@ struct BookView: View {
                 if old, downloads.has(summary.id) { renewal }
                 if !copies.isEmpty { copiesCard }
                 OpinionCard(book: book, finished: finished)
+                ReviewsCard(book: book)
                 summaryCard
                 if let e = facts?.work { ExtractCard(title: "Sobre la obra", extract: e) }
                 if let e = facts?.author { ExtractCard(title: e.title, extract: e, portrait: true) }
@@ -63,6 +64,9 @@ struct BookView: View {
                 Menu {
                     Button { Task { await mark(!finished) } } label: { Label(finished ? "Marcar como no leído" : "Marcar como terminado", systemImage: finished ? "arrow.uturn.backward" : "checkmark") }
                     ListMenu(books: [book])
+                    Button { model.recommending = summary } label: { Label("Recomendar a alguien", systemImage: "paperplane") }
+                    Button { model.reporting = summary } label: { Label("Avisar de un problema", systemImage: "exclamationmark.bubble") }
+                    if model.user?.role == .admin { NavigationLink(value: Managing(id: summary.id)) { Label("Editar el libro", systemImage: "pencil") } }
                     ShareLink(item: card) { Label("Compartir título y autor", systemImage: "square.and.arrow.up") }
                     if let file, downloads.has(summary.id) { ShareLink(item: file) { Label("Compartir el archivo", systemImage: "doc") } }
                 } label: { Image(systemName: "ellipsis.circle") }

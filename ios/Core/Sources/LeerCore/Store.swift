@@ -46,7 +46,10 @@ public actor Store {
         var finished: [Finished]?
         var furthest: [String: Position]?
         var likings: Likings?
+        var ownBase: OwnBase?
     }
+    /// What the server and this device last agreed on.
+    struct OwnBase: Codable, Equatable { var version: Int; var hash: String }
     struct Pace: Codable { var positions: Double; var seconds: Double }
 
     /// One change. Each says how things are afterwards, so taking one in twice does no harm.
@@ -67,6 +70,8 @@ public actor Store {
         /// From a backup: `wished` and `listed` go behind what is there, and `leastDays` only raises.
         var behind: Bool?, leastDays: [String: Int]?
         var likings: Likings?, unhidden: [String]?
+        /// All of what is the person's own, in place of what there was.
+        var own: Backup?, ownBase: OwnBase?
     }
     struct ListName: Codable { var id: String; var name: String }
     struct InList: Codable { var list: String; var book: Book }
@@ -172,6 +177,8 @@ public actor Store {
     }
     /// Lists, opinions, words, and what was finished when.
     private static func applyOwn(_ s: Step, to c: inout Contents) {
+        if let o = s.own { c.lists = o.lists; c.opinions = o.opinions; c.words = o.words; c.wished = o.wished; c.hidden = o.hidden; c.finished = o.finished; c.likings = o.likings ?? c.likings }
+        if let b = s.ownBase { c.ownBase = b }
         if s.lists != nil || s.listed != nil {
             var all = c.lists ?? []
             for l in s.lists ?? [] { if let i = all.firstIndex(where: { $0.id == l.id }) { all[i].name = l.name } else { all.append(BookList(id: l.id, name: l.name)) } }
@@ -518,6 +525,33 @@ public actor Store {
     public func finished(year: String) -> [Finished] {
         (c.finished ?? []).enumerated().filter { $0.element.day.hasPrefix(year + "-") }.sorted { ($0.element.day, $0.offset) > ($1.element.day, $1.offset) }.map(\.element)
     }
+
+    // MARK: The same on every device
+
+    /// Without the minutes and the pace, which are this device's.
+    private func own() throws -> Data {
+        guard waiting == nil else { throw BackupError.notReady }
+        return try Backup(lists: lists(), opinions: c.opinions ?? [:], words: words(), wished: wished(), hidden: c.hidden ?? [], days: [:], finished: c.finished ?? [], pace: nil, likings: c.likings).data()
+    }
+    private static func hash(_ d: Data) -> String { String(d.reduce(UInt64(0xcbf2_9ce4_8422_2325)) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }, radix: 16) }
+    func isBehind(_ version: Int) -> Bool { version != (c.ownBase?.version ?? 0) }
+    /// What another device left on the server. With nothing changed here it takes the place of what there is; otherwise it is added.
+    func take(_ data: Data, version: Int) throws -> Bool {
+        let before = Self.hash(try own())
+        if c.ownBase?.hash == before { commit(Step(own: try Backup(data))) } else { _ = try restore(data) }
+        let after = Self.hash(try own())
+        // What is here and not there is still to be sent.
+        commit(Step(ownBase: OwnBase(version: version, hash: Self.hash(data))))
+        return after != before
+    }
+    /// nil when the server has it all.
+    func toSend() throws -> Data? {
+        let now = try own()
+        if c.ownBase?.hash == Self.hash(now) { return nil }
+        let nothing = try Backup(lists: [], opinions: [:], words: [], wished: [], hidden: [], days: [:], finished: [], pace: nil).data()
+        return c.ownBase == nil && now == nothing ? nil : now
+    }
+    func sentOwn(_ data: Data, version: Int) { commit(Step(ownBase: OwnBase(version: version, hash: Self.hash(data)))) }
 
     // MARK: Backup
 

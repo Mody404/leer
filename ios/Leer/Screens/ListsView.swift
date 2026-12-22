@@ -37,13 +37,13 @@ struct ListsView: View {
                     NavigationLink(value: Room.list(l.id)) { row(l) }
                         .swipeActions { Button("Borrar", role: .destructive) { deleting = l } }
                 }
-            } footer: { if !model.lists.isEmpty { Text("Tus listas se guardan solo en este dispositivo.") } }
+            } footer: { if !model.lists.isEmpty { Text("Tus listas están en todos tus dispositivos.") } }
             .listRowBackground(Color.surface)
         }
         .scrollContentBackground(.hidden).background(Color.page)
         .overlay {
             if model.lists.isEmpty, !model.thumbs.values.contains(true) {
-                Blank(icon: "text.badge.plus", title: "Aún no tienes listas", text: "Para agrupar libros a tu manera: los del verano, los del club de lectura… Se guardan solo en este dispositivo.") {
+                Blank(icon: "text.badge.plus", title: "Aún no tienes listas", text: "Para agrupar libros a tu manera: los del verano, los del club de lectura… Las tendrás en todos tus dispositivos.") {
                     Button("Crear una lista") { model.newListWith = [] }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
                 }
             }

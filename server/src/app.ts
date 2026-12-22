@@ -12,6 +12,8 @@ import progressRoutes from './routes/progress'
 import sessionRoutes from './routes/sessions'
 import recapRoutes from './routes/recap'
 import adminRoutes from './routes/admin'
+import socialRoutes from './routes/social'
+import libraryRoutes from './routes/library'
 
 export interface AppOptions { db: Database.Database; booksDir: string; dataDir: string }
 export interface Ctx extends AppOptions { auth: Auth }
@@ -58,6 +60,8 @@ export function buildApp(o: AppOptions): FastifyInstance {
     sessionRoutes(api, ctx)
     recapRoutes(api, ctx)
     adminRoutes(api, ctx)
+    socialRoutes(api, ctx)
+    libraryRoutes(api, ctx)
   }, { prefix: '/leer/api' })
 
   return app

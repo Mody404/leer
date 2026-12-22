@@ -466,7 +466,7 @@ class ReadingModel: ObservableObject {
         Task { [weak self, app] in
             guard let store = app.store else { return }
             await store.addWord(word, sentence: sentence, book: book)
-            self?.say("«\(word)» guardada en tus palabras, en este dispositivo", for: 3)
+            self?.say("«\(word)» guardada en tus palabras", for: 3)
         }
     }
 

@@ -284,6 +284,23 @@ final class Covers {
     /// Books the server has no cover for: asking again each time they go by is of no use.
     private var without: Set<String> = []
 
+    /// Which cover of each book is known here, for when whoever runs the library changes it.
+    private static let versionsKey = "portadas-cambiadas"
+    private var versions = UserDefaults.standard.dictionary(forKey: Covers.versionsKey) as? [String: Int] ?? [:]
+    /// A newer cover puts the ones kept out of use.
+    func hear(_ book: Book) {
+        guard let v = book.coverV, v > versions[book.id] ?? 0 else { return }
+        versions[book.id] = v
+        UserDefaults.standard.set(versions, forKey: Self.versionsKey)
+        forget(book.id)
+    }
+    func forget(_ id: String) {
+        without.remove(id)
+        for w in [240, 480] { images.removeObject(forKey: Self.key(id, w)); try? FileManager.default.removeItem(at: passingFile(id, w)) }
+        let kept = keptFile(id)
+        if FileManager.default.fileExists(atPath: kept.path) { try? FileManager.default.removeItem(at: kept); Task { await keep(id) } }
+    }
+
     private init() { images.totalCostLimit = 120_000_000 }
 
     func enter(api: API, kept: URL, passing: URL) {
