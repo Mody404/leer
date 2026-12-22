@@ -66,7 +66,8 @@ final class EpubModel: ReadingModel {
             ] + EditingAction.defaultActions,
             decorationTemplates: HTMLDecorationTemplate.defaultTemplates().merging([Self.drawn: HTMLDecorationTemplate(layout: .boxes, element: { d in
                 "<div style=\"box-sizing:border-box;\((d.style.config as? String) ?? "")\"/>"
-            })]) { $1 }
+            })]) { $1 },
+            fontFamilyDeclarations: [FullPages().eraseToAnyHTMLFontFamilyDeclaration()]
         ))
         host = EpubHost(navigator: navigator)
         super.init(book: book, app: app, opening: opening)
@@ -162,11 +163,11 @@ final class EpubModel: ReadingModel {
         return (json, l.title ?? chapter)
     }
     override func go(to location: String, text: String?) {
-        Task { if let l = await Self.locator(location, text: text, progress: nil, in: publication) { await navigator.go(to: l, options: .none) } else { say("No se encuentra ese sitio en el libro") } }
+        Task { if let l = await Self.locator(location, text: text, progress: nil, in: publication) { _ = await navigator.go(to: l, options: .none) } else { say("No se encuentra ese sitio en el libro") } }
     }
     override func go(toProgress p: Double) {
         if let here = navigator.currentLocation { leaving { [weak self] in self?.show(here) } }
-        Task { if let l = await publication.locate(progression: min(p, 0.9999)) { await navigator.go(to: l, options: .none) } }
+        Task { if let l = await publication.locate(progression: min(p, 0.9999)) { _ = await navigator.go(to: l, options: .none) } }
     }
 
     static func preferences(_ s: ReaderSettings, paper: ReaderTheme.Paper) -> EPUBPreferences {
@@ -175,12 +176,13 @@ final class EpubModel: ReadingModel {
             fontFamily: s.font.isEmpty ? nil : FontFamily(rawValue: s.font),
             fontSize: s.size,
             fontWeight: s.bold ? 1.6 : nil,
+            hyphens: s.hyphens ? nil : false,
             lineHeight: s.spacing,
             pageMargins: s.margins,
             // The engine only takes spacing and alignment from us when it may set the book's own style aside.
-            publisherStyles: !(s.spacing != nil || s.justify),
+            publisherStyles: s.spacing == nil && s.align == .book && s.hyphens,
             scroll: s.scroll,
-            textAlign: s.justify ? .justify : nil,
+            textAlign: s.align == .justified ? .justify : s.align == .left ? .left : nil,
             textColor: ReadiumNavigator.Color(rawValue: paper.text),
             theme: paper.isDark ? .dark : .light
         )
@@ -314,4 +316,16 @@ final class EpubHost: UIViewController {
     @objc func highlightSelection() { model?.highlightSelection() }
     @objc func annotateSelection() { model?.annotateSelection() }
     @objc func listenSelection() { model?.listenSelection() }
+}
+
+/// Not really a font: it is the way to put a style into each chapter before it is first laid out.
+/// Fills every page to its last line. Otherwise a paragraph that would leave a single line behind moves two to the next page,
+/// and about a third of the pages end early.
+private struct FullPages: HTMLFontFamilyDeclaration {
+    let fontFamily: FontFamily = "leer-paginas-llenas"
+    let alternates: [FontFamily] = []
+    func inject(in html: String, servingFile: (FileURL) throws -> any AbsoluteURL) throws -> String {
+        guard let end = html.range(of: "</head>", options: .caseInsensitive) else { return html }
+        return html.replacingCharacters(in: end, with: "<style type=\"text/css\">html,body,p,div,li,blockquote{orphans:1 !important;widows:1 !important}</style></head>")
+    }
 }

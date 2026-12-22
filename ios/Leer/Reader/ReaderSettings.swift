@@ -33,7 +33,12 @@ struct ReaderSettings: Codable, Equatable {
     /// 1 is the size the book was made with.
     var size = 1.1
     var bold = false
-    var justify = false
+    var align = Align.book
+    enum Align: String, Codable, CaseIterable { case book, left, justified
+        var name: String { ["book": "Como el libro", "left": "A la izquierda", "justified": "Justificado"][rawValue]! }
+    }
+    /// Words split at the end of a line, with a dash.
+    var hyphens = true
     /// nil leaves the spacing of the book.
     var spacing: Double?
     var margins = 1.0
@@ -98,7 +103,8 @@ struct SettingsSheet: View {
                         Stepper(value: $settings.size, in: 0.6...2.6, step: 0.1) { LabeledContent("Tamaño", value: "\(Int((settings.size * 100).rounded())) %") }
                         Picker("Letra", selection: $settings.font) { ForEach(ReaderSettings.fonts, id: \.name) { Text($0.name).tag($0.family) } }
                         Toggle("Letra más gruesa", isOn: $settings.bold)
-                        Toggle("Texto justificado", isOn: $settings.justify)
+                        Picker("Alineación", selection: $settings.align) { ForEach(ReaderSettings.Align.allCases, id: \.self) { Text($0.name).tag($0) } }
+                        Toggle("Partir palabras con guion", isOn: $settings.hyphens)
                         Picker("Interlineado", selection: $settings.spacing) {
                             Text("El del libro").tag(Double?.none)
                             ForEach([1.2, 1.4, 1.6, 1.8, 2.0], id: \.self) { Text($0.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "es")))).tag(Optional($0)) }
