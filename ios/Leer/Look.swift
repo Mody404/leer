@@ -358,7 +358,7 @@ private struct Card: ViewModifier {
 
 /// Screens that do not depend on a book.
 enum Room: Hashable {
-    case genres, writers, wished, notebook, words, lists, list(String), year, achievements
+    case genres, writers, wished, notebook, words, lists, liked, list(String), year, achievements
     @MainActor @ViewBuilder var view: some View {
         switch self {
         case .genres: GenresView()
@@ -367,6 +367,7 @@ enum Room: Hashable {
         case .notebook: NotebookView()
         case .words: WordsView()
         case .lists: ListsView()
+        case .liked: LikedView()
         case .list(let id): ListView(id: id)
         case .year: YearView()
         case .achievements: AchievementsView()
@@ -397,7 +398,8 @@ private struct BookMenu: ViewModifier {
         Button { Task { await model.mark(book, done: book.finished != true) } } label: {
             Label(book.finished == true ? "Marcar como no leído" : "Marcar como terminado", systemImage: book.finished == true ? "arrow.uturn.backward" : "checkmark")
         }
-        if let notForMe { Button(action: notForMe) { Label("No me interesa", systemImage: "hand.thumbsdown") } }
+        ThumbMenu(book: book)
+        if let notForMe { Button(action: notForMe) { Label("No me interesa", systemImage: "eye.slash") } }
     }
     @ViewBuilder private var wish: some View {
         if model.isWished(book.id) {

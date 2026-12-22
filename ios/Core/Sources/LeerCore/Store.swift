@@ -428,8 +428,8 @@ public actor Store {
         guard !(c.hidden ?? []).contains(bookId) else { return }
         commit(Step(hidden: [bookId]))
     }
-    /// What not to suggest: the hidden ones, and those already put by for later.
-    public func hiddenSuggestions() -> Set<String> { Set(c.hidden ?? []).union(wished().map(\.id)) }
+    /// What not to suggest: the hidden ones, those not liked, and those already put by for later.
+    public func hiddenSuggestions() -> Set<String> { Set(c.hidden ?? []).union(wished().map(\.id)).union((c.opinions ?? [:]).filter { $0.value.liked == false }.keys) }
 
     // MARK: Lists of one's own, only on this device
 
@@ -458,8 +458,23 @@ public actor Store {
     // MARK: Opinions, only on this device
 
     public func opinion(_ bookId: String) -> Opinion? { c.opinions?[bookId] }
-    /// One without stars or words is none.
+    /// One without stars or words is none. The thumb is not touched here: that is `setLiked`.
     public func setOpinion(_ bookId: String, _ o: Opinion?) {
+        let had = opinion(bookId)
+        var o = o ?? (had?.liked == nil ? nil : Opinion(stars: 0, text: ""))
+        o?.liked = had?.liked; o?.book = had?.book
+        write(bookId, o)
+    }
+    public func setLiked(_ book: Book, _ liked: Bool?) {
+        var o = opinion(book.id) ?? Opinion(stars: 0, text: "")
+        o.liked = liked; o.book = liked == nil ? nil : book
+        write(book.id, o)
+    }
+    public func tastes() -> Tastes {
+        let with = (c.opinions ?? [:]).values.compactMap { o in o.liked.flatMap { l in o.book.map { (l, $0) } } }.sorted { ($0.1.title, $0.1.id) < ($1.1.title, $1.1.id) }
+        return Tastes(liked: with.filter(\.0).map(\.1), disliked: with.filter { !$0.0 }.map(\.1))
+    }
+    private func write(_ bookId: String, _ o: Opinion?) {
         if let o = o?.fitted { if o != opinion(bookId) { commit(Step(opinions: [bookId: o])) } } else if opinion(bookId) != nil { commit(Step(unopinions: [bookId])) }
     }
 

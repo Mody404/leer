@@ -369,6 +369,18 @@ final class ReadingTests: XCTestCase {
         see(app.buttons["Leer"])
     }
 
+    /// A thumb stays chosen after starting again, one takes the other's place, and it can be taken back.
+    func testGThumbs() {
+        enter(); show("Mar de fondo")
+        let up = see(app.buttons["Me gusta"]), down = app.buttons["No me gusta"]
+        if up.isSelected { up.tap() }
+        up.tap(); XCTAssertTrue(until { up.isSelected }, "no se queda el me gusta"); still(); photo("29-me-gusta")
+        down.tap(); XCTAssertTrue(until { down.isSelected && !up.isSelected }, "los dos a la vez")
+        app.terminate(); enter(); show("Mar de fondo")
+        XCTAssertTrue(until(20) { down.isSelected }, "se olvida")
+        down.tap(); XCTAssertTrue(until { !down.isSelected && !up.isSelected }, "no se puede quitar")
+    }
+
     func testHWord() {
         enter(); open("El faro", chapter: "uno")
         point(0.35, 0.7).press(forDuration: 1.2)

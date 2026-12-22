@@ -31,6 +31,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var wished: [Book] = []
     /// The person's own lists, on this device.
     @Published private(set) var lists: [BookList] = []
+    /// The books with a thumb up (true) or down.
+    @Published private(set) var thumbs: [String: Bool] = [:]
     /// What this person looked for last.
     @Published var searches: [String] = [] { didSet { if user != nil { UserDefaults.standard.set(searches, forKey: "busquedas-\(owner)") } } }
     /// Counts each time the app comes back to the screen: what failed is tried again.
@@ -95,6 +97,7 @@ final class AppModel: ObservableObject {
             let wishes = await store.wished()
             guard self.store === store else { return }
             wished = wishes
+            await readThumbs()
             lists = await store.lists()
             await sync.now()
             reload()
@@ -125,7 +128,7 @@ final class AppModel: ObservableObject {
     }
     private func forget() {
         Secret.write(nil)
-        account = false; openAt = nil; opens = []; wished = []; known = [:]
+        account = false; openAt = nil; opens = []; wished = []; thumbs = [:]; known = [:]
         lists = []; newListWith = nil; asking = nil; reading = nil
         user = nil; api = nil; store = nil; sync = nil
         searches = []
@@ -343,7 +346,7 @@ final class AppModel: ObservableObject {
         let n = try await store.restore(data)
         var goals = 0
         for (year, goal) in BackupGoals.read(data) where self.goal(of: year) == 0 { setGoal(goal, of: year); goals += 1 }
-        wished = await store.wished(); lists = await store.lists()
+        wished = await store.wished(); lists = await store.lists(); await readThumbs()
         reload()
         return n + goals
     }
@@ -370,6 +373,21 @@ final class AppModel: ObservableObject {
         if on { wished.insert(book, at: 0) }
         if !quietly { Haptic.done(); say(on ? "Guardado en Quiero leer" : "Quitado de Quiero leer") }
         Task { [store] in await store?.setWished(book, on) }
+    }
+
+    // MARK: Liking
+
+    /// The same thumb again takes it back.
+    func like(_ book: Book, _ up: Bool) {
+        let next: Bool? = thumbs[book.id] == up ? nil : up
+        thumbs[book.id] = next
+        Haptic.tap()
+        say(next == nil ? "Quitado" : up ? "Te sugeriremos más como este" : "Te sugeriremos menos como este")
+        Task { [store] in await store?.setLiked(book, next); note(book.id) }
+    }
+    func readThumbs() async {
+        let t = await store?.tastes() ?? Tastes()
+        thumbs = Dictionary(t.liked.map { ($0.id, true) } + t.disliked.map { ($0.id, false) }) { $1 }
     }
 
     // MARK: Downloading

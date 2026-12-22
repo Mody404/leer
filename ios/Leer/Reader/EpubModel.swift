@@ -776,7 +776,7 @@ extension EpubModel: EPUBNavigatorDelegate {
 /// and with it many quick taps are lost.
 @MainActor
 private final class TapObserver: InputObserving {
-    private struct Touch { var at: CGPoint; var time: TimeInterval; var heard: TimeInterval; var wandered = false }
+    private struct Touch { var at: CGPoint; var heard: TimeInterval; var wandered = false }
     private let onTap: @MainActor (PointerEvent) -> Void
     private let onDrag: @MainActor () -> Void
     private var down: [AnyHashable: Touch] = [:]
@@ -791,7 +791,7 @@ private final class TapObserver: InputObserving {
             down = down.filter { now - $0.value.heard < 0.6 }
             if down.isEmpty { several = false }
             if case .mouse(let m) = event.pointer, m.buttons.contains(.secondary) { return false }
-            down[id] = Touch(at: event.location, time: now, heard: now)
+            down[id] = Touch(at: event.location, heard: now)
             if down.count > 1 { several = true }
         case .move:
             down[id]?.heard = now
@@ -803,7 +803,8 @@ private final class TapObserver: InputObserving {
             // The page took the finger for itself, to follow it.
             if down.removeValue(forKey: id) != nil { onDrag() }
         case .up:
-            guard let t = down.removeValue(forKey: id), !several, !t.wandered, now - t.time < 0.5,
+            // Not by how long it lasted: these arrive late when the device is busy, and the tap would be lost.
+            guard let t = down.removeValue(forKey: id), !several, !t.wandered,
                   hypot(t.at.x - event.location.x, t.at.y - event.location.y) <= 12 else { return false }
             onTap(event)
             return true

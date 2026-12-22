@@ -1,0 +1,134 @@
+import LeerCore
+import SwiftUI
+
+/// What the free catalogues said of each book, kept for a while so as not to ask again.
+actor FactsBook {
+    static let shared = FactsBook()
+    static let key = "datos-internet"
+    private let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("datos-libros", isDirectory: true)
+    private var known: [String: Facts] = [:]
+    private var asking: [String: Task<Facts, Never>] = [:]
+
+    func facts(for book: Book) async -> Facts {
+        // By what it says rather than by its number, which another server may give to another book.
+        let key = Self.name(book)
+        let file = folder.appendingPathComponent(key)
+        let old = known[key] ?? (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Facts.self, from: $0) }
+        if let old, old.isFresh() { known[key] = old; return old }
+        if let t = asking[key] { return await t.value }
+        let t = Task { await Facts.find(book) }
+        asking[key] = t
+        var new = await t.value
+        asking[key] = nil
+        // With no connection, better what was known.
+        if let old, !new.whole, new.isEmpty { new = old; known[key] = old; return new }
+        known[key] = new
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(new).write(to: file, options: .atomic)
+        return new
+    }
+    private static func name(_ b: Book) -> String {
+        let h = ("\(b.title)|\(b.authors.joined(separator: "|"))").utf8.reduce(UInt64(0xcbf2_9ce4_8422_2325)) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }
+        return String(h, radix: 16)
+    }
+}
+
+/// Like it or not. The one chosen is filled, and touching it again takes it back.
+struct ThumbButtons: View {
+    let book: Book
+    @EnvironmentObject private var model: AppModel
+    var body: some View {
+        HStack(spacing: 12) { thumb(true); thumb(false) }
+    }
+    private func thumb(_ up: Bool) -> some View {
+        let on = model.thumbs[book.id] == up
+        let icon = up ? "hand.thumbsup" : "hand.thumbsdown"
+        return Button { model.like(book, up) } label: {
+            Label(up ? "Me gusta" : "No me gusta", systemImage: on ? icon + ".fill" : icon)
+                .font(.subheadline.weight(on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundStyle(on ? Color.leaf : Color.quiet).padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+struct ThumbMenu: View {
+    let book: Book
+    @EnvironmentObject private var model: AppModel
+    var body: some View {
+        let now = model.thumbs[book.id]
+        Button { model.like(book, true) } label: { Label(now == true ? "Quitar «Me gusta»" : "Me gusta", systemImage: now == true ? "hand.thumbsup.fill" : "hand.thumbsup") }
+        Button { model.like(book, false) } label: { Label(now == false ? "Quitar «No me gusta»" : "No me gusta", systemImage: now == false ? "hand.thumbsdown.fill" : "hand.thumbsdown") }
+    }
+}
+
+/// How other readers rate it, each place with its name.
+struct ScoresRow: View {
+    let scores: [Score]
+    @Environment(\.openURL) private var openURL
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 28) { ForEach(scores, id: \.source) { one($0) } }
+            VStack(spacing: 14) { ForEach(scores, id: \.source) { one($0) } }
+        }
+    }
+    private func one(_ s: Score) -> some View {
+        let n = s.stars.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "es"))), votes = s.votes.formatted(.number.locale(Locale(identifier: "es")))
+        return Button { if let u = s.link.flatMap(URL.init(string:)) { openURL(u) } } label: {
+            VStack(spacing: 2) {
+                HStack(spacing: 5) { Text(n).font(.title3.weight(.semibold)).foregroundStyle(Color.ink); Image(systemName: "star.fill").font(.footnote).foregroundStyle(Color.leaf) }
+                Text(s.votes == 1 ? "\(s.source), 1 voto" : "\(s.source), \(votes) votos").font(.caption).foregroundStyle(Color.quiet)
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(s.link == nil)
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityLabel("\(n) de 5 en \(s.source), \(votes) votos")
+    }
+}
+
+/// A long text, folded until asked for.
+private struct Folded: View {
+    let text: String
+    let lines: Int
+    @State private var open = false
+    private var long: Bool { text.count > lines * 45 || text.filter { $0 == "\n" }.count >= lines }
+    var body: some View {
+        Text(text).font(.system(.body, design: .serif)).lineSpacing(4).lineLimit(open || !long ? nil : lines).textSelection(.enabled)
+        if long { Button(open ? "Ver menos" : "Ver más") { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } }.font(.subheadline.weight(.semibold)).frame(minHeight: 36) }
+    }
+}
+
+struct SummaryCard: View {
+    let text: String
+    let source: String?
+    let link: String?
+    let genres: [String]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Resumen").font(.headline)
+            Folded(text: text, lines: 9)
+            if !genres.isEmpty { Text(genres.prefix(3).joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet) }
+            if let source { Origin(name: source, link: link) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).card()
+    }
+}
+struct ExtractCard: View {
+    let title: String
+    let extract: Extract
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline)
+            Folded(text: extract.text, lines: 5)
+            Origin(name: "Wikipedia (CC BY-SA)", link: extract.link)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).card()
+    }
+}
+private struct Origin: View {
+    let name: String
+    let link: String?
+    var body: some View {
+        if let u = link.flatMap(URL.init(string:)) { Link("De \(name)", destination: u).font(.footnote).foregroundStyle(Color.quiet).underline().frame(minHeight: 32) }
+        else { Text("De \(name)").font(.footnote).foregroundStyle(Color.quiet) }
+    }
+}

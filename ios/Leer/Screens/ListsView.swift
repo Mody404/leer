@@ -29,6 +29,9 @@ struct ListsView: View {
 
     var body: some View {
         List {
+            if model.thumbs.values.contains(true) {
+                Section { NavigationLink(value: Room.liked) { Label("Me gusta", systemImage: "hand.thumbsup.fill").foregroundStyle(Color.ink).frame(minHeight: 44) } }.listRowBackground(Color.surface)
+            }
             Section {
                 ForEach(model.lists) { l in
                     NavigationLink(value: Room.list(l.id)) { row(l) }
@@ -39,7 +42,7 @@ struct ListsView: View {
         }
         .scrollContentBackground(.hidden).background(Color.page)
         .overlay {
-            if model.lists.isEmpty {
+            if model.lists.isEmpty, !model.thumbs.values.contains(true) {
                 Blank(icon: "text.badge.plus", title: "Aún no tienes listas", text: "Para agrupar libros a tu manera: los del verano, los del club de lectura… Se guardan solo en este dispositivo.") {
                     Button("Crear una lista") { model.newListWith = [] }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
                 }
@@ -61,6 +64,19 @@ struct ListsView: View {
             }
         }
         .padding(.vertical, 4).frame(minHeight: 62)
+    }
+}
+
+/// The books with a thumb up.
+struct LikedView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var books: [Book] = []
+    var body: some View {
+        List { ForEach(books) { b in NavigationLink(value: b) { BookLine(book: b) }.bookMenu(b).listRowBackground(Color.surface) } }
+            .scrollContentBackground(.hidden).background(Color.page)
+            .overlay { if books.isEmpty { Blank(icon: "hand.thumbsup", title: "Aún no hay nada aquí", text: "Toca «Me gusta» en la ficha de un libro.") } }
+            .navigationTitle("Me gusta")
+            .task(id: model.changes) { books = await model.withProgress(await model.store?.tastes().liked ?? []) }
     }
 }
 

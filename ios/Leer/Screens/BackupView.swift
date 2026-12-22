@@ -18,7 +18,7 @@ struct BackupView: View {
                 else if problem.isEmpty { Text("Preparando la copia…").foregroundStyle(Color.quiet) }
                 else { Text(problem).foregroundStyle(Color.quiet); Button("Reintentar") { Task { await prepare() } } }
             } header: { Text("Copia") } footer: {
-                Text("Lleva lo que solo está en este dispositivo: tus listas, estrellas y opiniones, palabras, Quiero leer, el reto de cada año, sugerencias que quitaste y los minutos leídos cada día.\n\nNo lleva tu contraseña ni tu sesión. Tampoco los libros descargados, ni el progreso y los subrayados: esos ya están en el servidor.")
+                Text("Lleva lo que solo está en este dispositivo: tus listas, «me gusta», estrellas y opiniones, palabras, Quiero leer, el reto de cada año, sugerencias que quitaste y los minutos leídos cada día.\n\nNo lleva tu contraseña ni tu sesión. Tampoco los libros descargados, ni el progreso y los subrayados: esos ya están en el servidor.")
             }
             Section {
                 Button { choosing = true } label: { Label(busy ? "Recuperando…" : "Recuperar una copia", systemImage: "arrow.down.doc") }.disabled(busy)

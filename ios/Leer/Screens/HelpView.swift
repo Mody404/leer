@@ -41,6 +41,8 @@ struct NewsView: View {
     var body: some View {
         List {
             Section("Lo último") {
+                Explained(icon: "hand.thumbsup", title: "Me gusta y no me gusta", text: "En la ficha de cada libro. Las sugerencias lo tienen en cuenta.")
+                Explained(icon: "globe", title: "Valoraciones y resúmenes", text: "La nota de otros lectores, el resumen y quién es el autor, de Apple Books, Open Library y Wikipedia. Se quita en Tu cuenta.")
                 Explained(icon: "text.badge.plus", title: "Tus listas", text: "Agrupa libros a tu manera. Están en el menú de la Biblioteca.")
                 Explained(icon: "star", title: "Estrellas y opinión", text: "Al terminar un libro puedes puntuarlo y escribir qué te pareció. En «Terminados», ve primero los mejor valorados.")
                 Explained(icon: "calendar", title: "Tu año en libros", text: "En Recap: un reto para el año, lo terminado mes a mes y una imagen para compartir.")

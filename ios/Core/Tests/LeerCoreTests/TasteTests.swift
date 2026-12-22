@@ -153,4 +153,17 @@ final class TasteTests: XCTestCase {
         _ = await ideas(finished: read, read, genres: [LeerCore.Category(name: "Humor", count: 500)])
         XCTAssertLessThanOrEqual(count.n, 7) // and five before, for what has been read
     }
+
+    func testWhatIsLikedWeighsAndWhatIsNotLikedCounts() async {
+        func b(_ id: String, _ t: String, _ a: String, _ s: String? = nil) -> Book { book(id, t, a, series: s) }
+        let read = [b("a1", "Uno", "Ana Ruiz", "Faros #1"), b("c1", "Tres", "Marta Gil", "Mareas #1")]
+        let all = read + [b("a2", "Dos", "Ana Ruiz", "Faros #2"), b("a3", "Suelto", "Ana Ruiz"), b("c2", "Cuatro", "Marta Gil", "Mareas #2"), b("e1", "Cinco", "Eva Sol"), b("e2", "Seis", "Eva Sol")]
+        let ask = shelf(all, started: read)
+        let t = Tastes(liked: [all[5]], disliked: [read[0]])
+        let out = await Suggestions.make(finished: read, reading: [], day: "2026-12-22", tastes: t, books: ask)
+        let ids = out.map(\.id)
+        XCTAssertFalse(ids.contains("a2") || ids.contains("a3"), "ni la serie ni el autor de lo que no gustó: \(ids)")
+        XCTAssertTrue(ids.contains("c2"))
+        XCTAssertTrue(ids.contains("e2"), "más del autor de un libro que gusta sin haberlo leído aquí: \(ids)")
+    }
 }

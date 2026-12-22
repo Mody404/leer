@@ -41,13 +41,19 @@ public enum Suggestions {
     /// `finished` and `reading` go the latest first. `genres` are the library's categories with their sizes, and `newest` its latest
     /// arrivals, for someone who has read nothing yet. `books` asks the library, at most `questions` times (once more in a rare case).
     public static func make(finished: [Book], reading: [Book], day: String, hidden: Set<String> = [], genres: [Category] = [], newest: [Book] = [],
-                            limit: Int = 20, questions: Int = 7, books: @escaping @Sendable (Query, Int) async throws -> BookPage) async -> [Suggestion] {
+                            tastes: Tastes = Tastes(), limit: Int = 20, questions: Int = 7, books: @escaping @Sendable (Query, Int) async throws -> BookPage) async -> [Suggestion] {
         // What each book says about this person. A book left near the start, with others read since, says no.
         var known: [(book: Book, weight: Double)] = finished.enumerated().map { ($1, 1.5 + 2.5 * pow(0.92, Double($0))) }
         for (i, b) in reading.enumerated() {
             let p = b.progress ?? 0.5
             known.append((b, i >= 3 && p < 0.1 ? -2 : 1.5 + p))
         }
+        // A thumb says more than having finished it.
+        let up = Set(tastes.liked.map(\.id)), down = Set(tastes.disliked.map(\.id)), had = Set(known.map(\.book.id))
+        for i in known.indices { let id = known[i].book.id; if up.contains(id) { known[i].weight += 3 } else if down.contains(id) { known[i].weight = -6 } }
+        known += tastes.disliked.filter { !had.contains($0.id) }.map { ($0, -4) }
+        /// Liked without having opened them here: they tell about tastes, and may still be suggested.
+        let admired = tastes.liked.filter { !had.contains($0.id) }.map { (book: $0, weight: 3.0) }
         var used: [String: [Titles.Key]] = [:]
         var usedIds = hidden
         func note(_ b: Book) { let k = Titles.Key(b); usedIds.insert(b.id); used[k.main, default: []].append(k) }
@@ -76,13 +82,20 @@ public enum Suggestions {
                 return short.contains(" ") && long.hasSuffix(" " + short) && !series[o]!.authors.isDisjoint(with: b.authors)
             }
         }
+        for (b, w) in admired {
+            for a in b.authors { authors.add(a, w) }
+            if isGenre(b.category) { categories.add(b.category, w) }
+        }
+        var votes: [String: Int] = [:]
         for (b, w) in known {
             for a in b.authors { authors.add(a, w); times[a, default: 0] += 1 }
-            if isGenre(b.category) { categories.add(b.category, w) }
+            // One bad book is no reason to leave a genre.
+            if isGenre(b.category) { categories.add(b.category, max(w, -2)) }
             guard let raw = b.series else { continue }
             let s = Series(raw), k = mine(b) ?? s.key
             if series[k] == nil { series[k] = (s.name, raw, [], w, []); seriesOrder.append(k) }
             series[k]!.score = max(series[k]!.score, w)
+            votes[k, default: 0] += up.contains(b.id) ? 1 : down.contains(b.id) ? -1 : 0
             series[k]!.authors.formUnion(b.authors)
             if let v = b.volume { series[k]!.volumes.insert(v) }
         }
@@ -95,7 +108,7 @@ public enum Suggestions {
         // A copy in another file of something hidden is not wanted either.
         for s in shelves { for b in s.items where hidden.contains(b.id) { note(b) } }
 
-        let started = seriesOrder.filter { series[$0]!.score > 0 }.enumerated().sorted { (series[$1.element]!.score, $0.offset) < (series[$0.element]!.score, $1.offset) }.map(\.element)
+        let started = seriesOrder.filter { series[$0]!.score > 0 && votes[$0, default: 0] >= 0 }.enumerated().sorted { (series[$1.element]!.score, $0.offset) < (series[$0.element]!.score, $1.offset) }.map(\.element)
         let elsewhere = started.prefix(6).first { k in !shelves.contains { $0.whole && series[k]!.authors.contains($0.author) } }
 
         // An author's other books tell their genre when the ones read were in a folder by year.
@@ -202,7 +215,7 @@ public enum Suggestions {
 extension API {
     public func suggestions(day: String) async throws -> [Suggestion] { try await suggestions(day: day, hidden: []) }
     /// What to read next. The same all day, as long as nothing else is read. About a dozen questions, most of them at once.
-    public func suggestions(day: String, hidden: Set<String>) async throws -> [Suggestion] {
+    public func suggestions(day: String, hidden: Set<String>, tastes: Tastes = Tastes()) async throws -> [Suggestion] {
         var done = Query(), now = Query()
         done.status = .finished; done.sort = .added; now.status = .inProgress; now.sort = .added
         let ended = done, open = now
@@ -217,7 +230,7 @@ extension API {
         finished += try await all.items
         reading += try await current.items
         func once(_ list: [Book]) -> [Book] { var seen = Set<String>(); return list.filter { seen.insert($0.id).inserted } }
-        return await Suggestions.make(finished: once(finished), reading: once(reading), day: day, hidden: hidden, genres: await kinds ?? [], newest: front?.recentlyAdded ?? [],
+        return await Suggestions.make(finished: once(finished), reading: once(reading), day: day, hidden: hidden, genres: await kinds ?? [], newest: front?.recentlyAdded ?? [], tastes: tastes,
                                       questions: january ? 6 : 7) { try await books($0, page: $1) }
     }
 }

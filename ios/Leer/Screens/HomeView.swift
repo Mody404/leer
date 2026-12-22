@@ -282,13 +282,14 @@ struct HomeView: View {
         guard parts.contains(.ideas), let api = model.api, let store = model.store, !thinking else { return }
         if again { turn += 1 }
         let day = turn == 0 ? Day.today() : "\(Day.today())-\(turn)"
-        let key = day + (home?.continueReading.map(\.id).sorted().joined(separator: ",") ?? "")
+        let tastes = await store.tastes()
+        let key = day + (home?.continueReading.map(\.id).sorted().joined(separator: ",") ?? "") + "+" + tastes.liked.map(\.id).joined(separator: ",") + "-" + tastes.disliked.map(\.id).joined(separator: ",")
         guard again || key != ideasFor else { return }
         thinking = true
         defer { thinking = false }
         do {
             let hidden = await store.hiddenSuggestions()
-            let list = try await api.suggestions(day: day, hidden: hidden)
+            let list = try await api.suggestions(day: day, hidden: hidden, tastes: tastes)
             guard !Task.isCancelled else { return } // half of the answers
             withAnimation(.easeOut(duration: 0.2)) { ideas = list }
             ideasFor = key

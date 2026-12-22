@@ -43,6 +43,7 @@ struct OpinionSheet: View {
                     Cover(book: book, width: 84)
                     Text(book.title).font(.title(.title3)).multilineTextAlignment(.center)
                     Stars(stars: stars) { stars = $0 }
+                    ThumbButtons(book: book)
                     TextField("Tu opinión, si quieres", text: $text, axis: .vertical).lineLimit(3...10)
                         .padding(14).background(Color.surface, in: RoundedRectangle(cornerRadius: min(14, Appearance.shared.corners.block)))
                     Text("Solo la ves tú, y se guarda solo en este dispositivo.").font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.center)

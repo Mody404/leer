@@ -18,6 +18,8 @@ struct BookView: View {
     @State private var file: URL?
     /// The library has a newer file than the one downloaded.
     @State private var old = false
+    @State private var facts: Facts?
+    @AppStorage(FactsBook.key) private var online = true
 
     private var book: Book { full ?? model.localBook(summary.id) ?? summary }
     /// Until its file is in place, which is a little after it has all arrived.
@@ -33,11 +35,15 @@ struct BookView: View {
                     VStack(spacing: 6) { Meter(value: finished ? 1 : progress); Text(finished ? "Terminado" : "Leído: \(Format.percent(progress))").font(.footnote).foregroundStyle(Color.quiet) }.frame(maxWidth: 260)
                 }
                 actions
+                ThumbButtons(book: book)
+                if let facts, !facts.scores.isEmpty { ScoresRow(scores: facts.scores) }
                 if !problem.isEmpty { Trouble(text: problem) { await load() } }
                 if old, downloads.has(summary.id) { renewal }
                 if !copies.isEmpty { copiesCard }
                 OpinionCard(book: book, finished: finished)
-                if let text = book.description, !text.isEmpty { Text(Note.text(text)).font(.system(.body, design: .serif)).lineSpacing(4).textSelection(.enabled).card() }
+                summaryCard
+                if let e = facts?.work { ExtractCard(title: "Sobre la obra", extract: e) }
+                if let e = facts?.author { ExtractCard(title: e.title, extract: e) }
                 if series.count > 1 { seriesRow }
                 if !more.isEmpty, let author = book.authors.first { moreRow(author) }
                 Text(details).font(.footnote).foregroundStyle(Color.quiet)
@@ -61,6 +67,11 @@ struct BookView: View {
         .confirmationDialog("¿Quitar la descarga?", isPresented: $removing, titleVisibility: .visible) { Button("Quitar descarga", role: .destructive) { downloads.remove(summary.id) } } message: { Text("Podrás volver a descargarlo. Tu progreso y tus subrayados no se borran.") }
         .task(id: model.changes) { await load(); await gather() }
         .whenBack(!problem.isEmpty) { await load() }
+        .task(id: online) {
+            guard online else { facts = nil; return }
+            let f = await FactsBook.shared.facts(for: summary)
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { facts = f } }
+        }
         .task(id: !coming && downloads.has(summary.id)) {
             file = downloads.has(summary.id) ? downloads.toShare(book) : nil
             if let full { old = downloads.isOld(full) }
@@ -68,7 +79,13 @@ struct BookView: View {
     }
 
     private var details: String {
-        [book.format.rawValue.uppercased(), book.sizeBytes.map(Format.size), book.year].compactMap { $0 }.joined(separator: ", ")
+        [book.format.rawValue.uppercased(), book.sizeBytes.map(Format.size), facts?.pages.map { "unas \($0) páginas" }, book.year ?? facts?.year.map(String.init)].compactMap { $0 }.joined(separator: ", ")
+    }
+    /// What the library says of it or, when that is little or nothing, what the publisher does.
+    @ViewBuilder private var summaryCard: some View {
+        let mine = Note.text(book.description ?? "")
+        if mine.count < 120, let s = facts?.summary, s.count > mine.count { SummaryCard(text: s, source: "Apple Books", link: facts?.summaryLink, genres: facts?.genres ?? []) }
+        else if !mine.isEmpty { SummaryCard(text: mine, source: nil, link: nil, genres: facts?.genres ?? []) }
     }
     private var card: String { book.authors.isEmpty ? book.title : "«\(book.title)», de \(book.authors.joined(separator: ", "))" }
 

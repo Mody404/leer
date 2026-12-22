@@ -13,12 +13,24 @@ public struct Opinion: Codable, Equatable, Sendable {
     /// From 1 to 5; 0 is none.
     public var stars: Int
     public var text: String
-    public init(stars: Int, text: String) { self.stars = stars; self.text = text }
+    /// The thumb up or down; nil when neither.
+    public var liked: Bool?
+    /// The book itself, with a thumb: it may be one never opened here, and suggestions go by its author and genre.
+    var book: Book?
+    public init(stars: Int, text: String, liked: Bool? = nil) { self.stars = stars; self.text = text; self.liked = liked }
     /// nil when it says nothing.
     var fitted: Opinion? {
-        let o = Opinion(stars: min(5, max(0, stars)), text: text.trimmingCharacters(in: .whitespacesAndNewlines))
-        return o.stars == 0 && o.text.isEmpty ? nil : o
+        var o = Opinion(stars: min(5, max(0, stars)), text: text.trimmingCharacters(in: .whitespacesAndNewlines), liked: liked)
+        if liked != nil { o.book = book }
+        return o.stars == 0 && o.text.isEmpty && o.liked == nil ? nil : o
     }
+}
+
+/// The books with a thumb up and with a thumb down.
+public struct Tastes: Equatable, Sendable {
+    public var liked: [Book]
+    public var disliked: [Book]
+    public init(liked: [Book] = [], disliked: [Book] = []) { self.liked = liked; self.disliked = disliked }
 }
 
 /// A word met while reading, with the sentence it was in.

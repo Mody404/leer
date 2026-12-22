@@ -9,6 +9,7 @@ struct AccountView: View {
     @AppStorage(Reminder.onKey) private var reminder = false
     @AppStorage(Reminder.minutesKey) private var minutes = Reminder.usual
     @Environment(\.openURL) private var openURL
+    @AppStorage(FactsBook.key) private var online = true
 
     /// The hour of the reminder, as the picker wants it.
     private var hour: Binding<Date> {
@@ -35,6 +36,9 @@ struct AccountView: View {
                     NavigationLink { GesturesView() } label: { Label("Cómo se usa", systemImage: "hand.tap") }
                     NavigationLink { NewsView() } label: { Label("Novedades", systemImage: "sparkles") }
                 }
+                Section {
+                    Toggle("Datos de los libros en internet", isOn: $online).tint(Color.leaf)
+                } footer: { Text("Al abrir la ficha de un libro, busca su valoración, su resumen y su autor en Apple Books, Open Library y Wikipedia. Se les envía el título y el autor, nunca quién eres ni lo que lees.") }
                 Section {
                     Toggle("Recordatorio diario", isOn: Binding<Bool>(get: { reminder }, set: { turn($0) })).tint(Color.leaf)
                     if reminder { DatePicker("Hora", selection: hour, displayedComponents: .hourAndMinute) }
