@@ -10,7 +10,7 @@ import { Sheet } from '../ui/Sheet'
 import { toast } from '../ui/Toast'
 import { addBookmark, loadBookmarks, removeBookmark } from './bookmarks'
 import { BookmarkList } from './Marks'
-import { fromLocation, renderScale, toLocation, toProgress } from './pdfPosition'
+import { bookmarkOn, fromLocation, renderScale, toLocation, toProgress } from './pdfPosition'
 import { ReaderChrome } from './ReaderChrome'
 import { ReaderError } from './ReaderError'
 import { SettingsSheet } from './SettingsSheet'
@@ -254,7 +254,7 @@ export default function PdfReader({ book, source, settings, onSettings }: Props)
     } catch { toast('Esa entrada del índice no lleva a ninguna página') }
   }
 
-  const here = marks.find(m => fromLocation(m.location, count) === page)
+  const here = bookmarkOn(marks, page, count)
   async function removeMark(m: Bookmark) {
     await removeBookmark(m.id)
     setMarks(list => list.filter(x => x.id !== m.id))
@@ -348,7 +348,7 @@ export default function PdfReader({ book, source, settings, onSettings }: Props)
               {toc.map((t, i) => <li key={i} className={t.depth ? 'sub' : ''}><button type="button" onClick={() => void openEntry(t.dest)}>{t.label || 'Sin título'}</button></li>)}
             </ul>
           ) : <p className="empty">Este PDF no trae índice</p>)}
-          {tab === 'marks' && <BookmarkList marks={marks} onGo={m => jump(fromLocation(m.location, count))} onRemove={m => void removeMark(m)} />}
+          {tab === 'marks' && <BookmarkList marks={marks.filter(m => !m.color)} onGo={m => jump(fromLocation(m.location, count))} onRemove={m => void removeMark(m)} />}
           {tab === 'pages' && (
             <>
               <form onSubmit={goTyped} style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>

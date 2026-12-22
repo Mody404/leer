@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { fromLocation, renderScale, toLocation, toProgress } from './pdfPosition'
+import { bookmarkOn, fromLocation, renderScale, toLocation, toProgress } from './pdfPosition'
 
 test('a page becomes its number as text and back', () => {
   expect(toLocation(37)).toBe('37')
@@ -13,6 +13,19 @@ test('anything unusable opens on page 1', () => {
   expect(fromLocation('abc', 200)).toBe(1)
   expect(fromLocation('epubcfi(/6/4)', 200)).toBe(1)
   expect(fromLocation('3.7', 200)).toBe(1)
+})
+test('a highlight made in the iPhone app knows its page', () => {
+  expect(fromLocation('{"page":3,"start":120,"length":45,"estilo":"ondas"}', 200)).toBe(3)
+  expect(fromLocation('{"page":999,"start":1,"length":4}', 200)).toBe(1)
+  expect(fromLocation('{"page":"3"}', 200)).toBe(1)
+  expect(fromLocation('{rota', 200)).toBe(1)
+})
+test('the bookmark button never takes a highlight for the bookmark of its page', () => {
+  const highlight = { id: 'h', location: '{"page":3,"start":120,"length":45}', color: 'yellow' as const }
+  const bookmark = { id: 'b', location: '3' }
+  expect(bookmarkOn([highlight], 3, 200)).toBeUndefined()
+  expect(bookmarkOn([highlight], 1, 200)).toBeUndefined()
+  expect(bookmarkOn([highlight, bookmark], 3, 200)?.id).toBe('b')
 })
 test('progress is the page over the total', () => {
   expect(toProgress(200, 200)).toBe(1)
