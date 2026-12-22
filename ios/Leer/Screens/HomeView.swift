@@ -289,7 +289,10 @@ struct HomeView: View {
         if again { turn += 1 }
         let day = turn == 0 ? Day.today() : "\(Day.today())-\(turn)"
         let tastes = await store.tastes()
-        let key = day + (home?.continueReading.map(\.id).sorted().joined(separator: ",") ?? "") + "+" + tastes.liked.map(\.id).joined(separator: ",") + "-" + tastes.disliked.map(\.id).joined(separator: ",") + "/\(model.tastesChanged)"
+        // Bit by bit: all at once is too much for the compiler.
+        let reading: String = (home?.continueReading ?? []).map(\.id).sorted().joined(separator: ",")
+        let ups: String = tastes.liked.map(\.id).joined(separator: ","), downs: String = tastes.disliked.map(\.id).joined(separator: ",")
+        let key: String = "\(day)\(reading)+\(ups)-\(downs)/\(model.tastesChanged)"
         guard again || key != ideasFor else { return }
         thinking = true
         defer { thinking = false }

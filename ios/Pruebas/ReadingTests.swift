@@ -271,7 +271,7 @@ final class ReadingTests: XCTestCase {
 
     func testBTemplates() {
         enter()
-        see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Cerrar sesión"]); photo("20b-cuenta")
+        see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Aspecto de la app"]); photo("20b-cuenta")
         app.buttons["Aspecto de la app"].tap()
         see(app.buttons["Plantilla Rosa"]).tap()
         XCTAssertTrue(until { self.app.buttons["Plantilla Rosa"].isSelected }, "la plantilla no cambia")
@@ -386,6 +386,34 @@ final class ReadingTests: XCTestCase {
     }
 
     /// The questions, and choosing books by sliding them.
+    func testJAdmin() {
+        enter(); see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Administración"]).tap()
+        see(app.buttons["Subir libros"]); see(text("ocupan los libros")); still(); photo("40-panel")
+        app.buttons["Todos los libros"].tap(); see(button("El faro")).tap()
+        let year = see(app.textFields["Año"]); still(); photo("41-editar")
+        if !year.isHittable { app.swipeUp() }
+        year.tap(); year.typeText("1987"); app.buttons["Guardar"].tap()
+        see(text("Guardado")); photo("42-guardado")
+        back(); see(button("El faro")); back(); see(app.buttons["Subir libros"])
+        if !button("Usuarios e invitaciones").exists { app.swipeUp() }
+        see(button("Usuarios e invitaciones")).tap(); see(app.buttons["Invitar con un código"]).tap()
+        see(text("Vale 7 días")); still(); photo("43-invitar")
+    }
+
+    func testJLinkAndNotices() {
+        enter(); see(app.buttons["Avisos"]).tap(); see(text("Nada nuevo")); photo("44-avisos"); back()
+        see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Vincular otro dispositivo"]).tap()
+        see(text("Caduca en")); still(); photo("45-vincular")
+    }
+
+    func testJRequest() {
+        enter(); tab("Biblioteca"); see(app.buttons["Pedir un libro"]).tap()
+        let box = see(app.textFields["Título, autor o serie"]); box.tap(); box.typeText("Barrio inexistente")
+        see(button("Pedir «Barrio inexistente»"), 40).tap()
+        see(text("Pedido")); still(); photo("46-pedido")
+        app.buttons["Borrar lo escrito"].tap(); see(text("Tus peticiones")); still(); photo("47-peticiones")
+    }
+
     func testGDiscover() {
         enter(); tab("Descubrir")
         see(app.buttons["Cambiar tus gustos"]).tap()
