@@ -1,0 +1,108 @@
+import Foundation
+
+public enum BookFormat: String, Codable, Sendable { case epub, pdf }
+public enum Status: String, CaseIterable, Sendable {
+    case all, inProgress = "in-progress", notStarted = "not-started", finished
+}
+public enum Sort: String, CaseIterable, Sendable { case title, author, added }
+public enum Period: String, Codable, CaseIterable, Sendable { case week, month, year }
+public enum Role: String, Codable, CaseIterable, Sendable { case admin, user }
+
+public struct User: Codable, Equatable, Sendable {
+    public var id: Int
+    public var username: String
+    public var role: Role
+    public init(id: Int, username: String, role: Role) { self.id = id; self.username = username; self.role = role }
+}
+
+/// A book, as listed or in full: the listing leaves the last four fields out.
+public struct Book: Codable, Identifiable, Hashable, Sendable {
+    public var id: String
+    public var title: String
+    public var authors: [String]
+    public var category: String
+    public var series: String?
+    public var format: BookFormat
+    public var addedAt: Double
+    public var progress: Double?
+    public var finished: Bool?
+    public var description: String?
+    public var language: String?
+    public var year: String?
+    public var sizeBytes: Double?
+    public init(id: String, title: String, authors: [String] = [], category: String = "", format: BookFormat = .epub, addedAt: Double = 0) {
+        self.id = id; self.title = title; self.authors = authors; self.category = category; self.format = format; self.addedAt = addedAt
+    }
+}
+
+public struct BookPage: Codable, Sendable { public var items: [Book]; public var total: Int; public var page: Int }
+public struct Home: Codable, Sendable { public var continueReading: [Book]; public var recentlyAdded: [Book] }
+public struct Category: Codable, Hashable, Sendable { public var name: String; public var count: Int }
+
+public struct Position: Codable, Equatable, Sendable {
+    public var location: String
+    public var progress: Double
+    public var updatedAt: Int64
+    public var finished: Bool
+    public init(location: String, progress: Double, updatedAt: Int64, finished: Bool = false) {
+        self.location = location; self.progress = progress; self.updatedAt = updatedAt; self.finished = finished
+    }
+}
+
+public enum HighlightColor: String, Codable, CaseIterable, Sendable { case amarillo, verde, azul, rosa }
+
+/// A marked place. With a colour it is a highlight: `location` is then a stretch of text, and `text` what it says.
+public struct Mark: Codable, Identifiable, Equatable, Sendable {
+    public var id: String
+    public var bookId: String
+    public var location: String
+    public var label: String
+    public var createdAt: Int64
+    public var color: HighlightColor?
+    public var text: String?
+    public var note: String?
+    public init(id: String = UUID().uuidString.lowercased(), bookId: String, location: String, label: String, createdAt: Int64 = nowMs(),
+                color: HighlightColor? = nil, text: String? = nil, note: String? = nil) {
+        self.id = id; self.bookId = bookId; self.location = location; self.createdAt = createdAt; self.color = color
+        // The server turns away anything longer.
+        self.label = String(label.prefix(300)); self.text = text.map { String($0.prefix(4000)) }; self.note = note.map { String($0.prefix(4000)) }
+    }
+}
+
+public struct ReadingSession: Codable, Equatable, Sendable {
+    public var id: String
+    public var bookId: String
+    public var day: String
+    public var startedAt: Int64
+    public var endedAt: Int64
+    public var seconds: Int
+    public var progressFrom: Double
+    public var progressTo: Double
+}
+
+public struct Recap: Codable, Sendable {
+    public struct Amount: Codable, Hashable, Sendable { public var name: String; public var seconds: Double }
+    public struct Top: Codable, Sendable { public var id: String; public var title: String; public var seconds: Double }
+    public var period: Period
+    public var from: String
+    public var to: String
+    public var seconds: Double
+    public var daysRead: [String]
+    public var streakDays: Int
+    public var booksFinished: [Book]
+    public var topAuthors: [Amount]
+    public var topCategories: [Amount]
+    public var topBook: Top?
+}
+
+public struct AdminUser: Codable, Identifiable, Sendable {
+    public var id: Int
+    public var username: String
+    public var role: Role
+    public var active: Bool
+    public var lastSeenAt: Double?
+    public var finishedCount: Int
+}
+public struct ScanResult: Codable, Sendable { public var added: Int; public var updated: Int; public var missing: Int }
+
+public func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }

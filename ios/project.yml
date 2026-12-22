@@ -1,0 +1,56 @@
+# The Xcode project is made from this file: `xcodegen` (brew install xcodegen), then open Leer.xcodeproj.
+name: Leer
+options:
+  bundleIdPrefix: io.github.mody404
+  deploymentTarget: { iOS: "16.4" }
+  developmentLanguage: es
+packages:
+  LeerCore: { path: Core }
+  Readium: { url: https://github.com/readium/swift-toolkit.git, exactVersion: 3.11.1 }
+targets:
+  Leer:
+    type: application
+    platform: iOS
+    sources: [Leer]
+    dependencies:
+      - package: LeerCore
+      - { package: Readium, product: ReadiumShared }
+      - { package: Readium, product: ReadiumStreamer }
+      - { package: Readium, product: ReadiumNavigator }
+    info:
+      path: Leer/Info.plist
+      properties:
+        CFBundleDisplayName: Leer
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleLocalizations: [es]
+        UILaunchScreen: { UIColorName: Fondo }
+        UIBackgroundModes: [audio]
+        # People may run their server at home, without a certificate.
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+        NSLocalNetworkUsageDescription: Para conectar con tu servidor de Leer si está en tu casa.
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.mody404.leer
+        PRODUCT_NAME: Leer
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "2.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: Acento
+  # Drives the app in a simulator, against a server with the two books of ci/ios/library.mjs.
+  Pruebas:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Pruebas]
+    dependencies: [{ target: Leer }]
+    settings:
+      base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", TARGETED_DEVICE_FAMILY: "1,2" }
+schemes:
+  Leer:
+    build: { targets: { Leer: all, Pruebas: [test] } }
+    test: { targets: [Pruebas] }

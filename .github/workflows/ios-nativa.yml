@@ -1,0 +1,84 @@
+# Builds the native iPhone and iPad app (ios/) on one of GitHub's Macs, and tries it out in the simulators.
+# Run it by hand: Actions → iOS nativa → Run workflow.
+#
+# The result, Leer.ipa, is NOT signed: install it with Sideloadly or AltStore and any Apple ID.
+name: iOS nativa
+on:
+  workflow_dispatch:
+    inputs:
+      probar:
+        description: Probar también en los simuladores de iPhone y iPad
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency: { group: ios-nativa, cancel-in-progress: true }
+
+jobs:
+  app:
+    name: Leer.ipa
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && cd ios && xcodegen
+      - name: Compilar
+        working-directory: ios
+        run: |
+          xcodebuild -project Leer.xcodeproj -scheme Leer -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$(date +%Y.%-m.%-d)" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" build > "$RUNNER_TEMP/build.log" 2>&1 && ok=1 || ok=0
+          grep -E "(error|warning): " "$RUNNER_TEMP/build.log" | grep -E "error: |/ios/Leer/" | sort -u | head -80
+          tail -5 "$RUNNER_TEMP/build.log"; [ $ok = 1 ]
+      - name: Empaquetar
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/Leer.app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa" && zip -qry Leer.ipa Payload
+          plutil -p Payload/Leer.app/Info.plist | grep -E 'Version|Identifier|MinimumOS|DeviceFamily' -A2
+          ls -lh Leer.ipa
+      - uses: actions/upload-artifact@v4
+        with: { name: Leer-ipa, path: '${{ runner.temp }}/ipa/Leer.ipa', if-no-files-found: error }
+
+  prueba:
+    name: Prueba en ${{ matrix.device }}
+    if: inputs.probar
+    runs-on: macos-26
+    timeout-minutes: 50
+    strategy: { fail-fast: false, matrix: { device: [iPhone 17, iPad Air 11] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm, cache-dependency-path: server/package-lock.json }
+      - name: Servidor de prueba
+        run: |
+          (cd server && npm ci --no-audit --no-fund && npm run build)
+          export BOOKS_DIR="$RUNNER_TEMP/books" DATA_DIR="$RUNNER_TEMP/data" PORT=8099; mkdir -p "$DATA_DIR"
+          node ci/ios/library.mjs "$BOOKS_DIR"
+          cd server
+          LEER_ADMIN_PASS=prueba-local-123 node dist/cli.js create-admin prueba
+          node dist/cli.js scan
+          nohup node dist/server.js > "$RUNNER_TEMP/server.log" 2>&1 & echo $! > "$RUNNER_TEMP/server.pid"
+      - run: brew install xcodegen && cd ios && xcodegen
+      - name: Probar
+        working-directory: ios
+        run: |
+          curl -fsS http://localhost:8099/leer/api/health; echo
+          ID="$(xcrun simctl list devices available -j | jq -r --arg n "${{ matrix.device }}" '[.devices|to_entries[]|select(.key|contains("iOS"))|.value[]|select(.name|startswith($n))]|last|.udid')"
+          run() { xcodebuild -project Leer.xcodeproj -scheme Leer -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -skipPackagePluginValidation -parallel-testing-enabled NO ARCHS=arm64 "$@"; }
+          run build-for-testing > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E "error: " "$RUNNER_TEMP/build.log" | sort -u; tail -5 "$RUNNER_TEMP/build.log"; exit 1; }
+          xcrun simctl bootstatus "$ID" -b > /dev/null
+          bad=0
+          run test-without-building -only-testing:Pruebas/ReadingTests/test1Reading -resultBundlePath "$RUNNER_TEMP/1.xcresult" 2>&1 | grep -vE '^\s+(t =|\})' | tail -60; [ "${PIPESTATUS[0]}" = 0 ] || bad=1
+          kill "$(cat "$RUNNER_TEMP/server.pid")"
+          run test-without-building -only-testing:Pruebas/ReadingTests/test2Offline -resultBundlePath "$RUNNER_TEMP/2.xcresult" 2>&1 | grep -vE '^\s+(t =|\})' | tail -60; [ "${PIPESTATUS[0]}" = 0 ] || bad=1
+          for n in 1 2; do xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$n.xcresult" --output-path "$RUNNER_TEMP/fotos/$n" || true; done
+          xcrun simctl spawn "$ID" log show --last 15m --style compact --predicate 'process == "Leer" AND messageType >= 16' 2>/dev/null | tail -200 > "$RUNNER_TEMP/fotos/app.log" || true
+          exit $bad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas-${{ matrix.device }}
+          path: |
+            ${{ runner.temp }}/fotos
+            ${{ runner.temp }}/server.log
