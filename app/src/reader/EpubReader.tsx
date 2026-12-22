@@ -17,6 +17,7 @@ import { Sheet } from '../ui/Sheet'
 import { toast } from '../ui/Toast'
 import '../vendor/foliate-js/view.js'
 import { compare } from '../vendor/foliate-js/epubcfi.js'
+import { place } from './place'
 import { Overlayer } from '../vendor/foliate-js/overlayer.js'
 import { createAloud, type AloudState, type Sleep } from './aloud'
 import { addBookmark, addHighlight, loadBookmarks, removeBookmark, updateHighlight } from './bookmarks'
@@ -162,7 +163,8 @@ export default function EpubReader({ book, file, settings, onSettings }: Props) 
   const go = useCallback((p: { location: string; progress: number }) => {
     const view = viewRef.current
     if (!view) return
-    void Promise.resolve(p.location ? view.goTo(p.location) : view.goToFraction(p.progress)).catch(() => view.goToFraction(p.progress))
+    const to = place(p.location, p.progress)!
+    void Promise.resolve('cfi' in to ? view.goTo(to.cfi) : view.goToFraction(to.fraction)).catch(() => view.goToFraction(p.progress))
   }, [])
   const whereRef = useRef(where)
   whereRef.current = where
@@ -350,7 +352,9 @@ export default function EpubReader({ book, file, settings, onSettings }: Props) 
         setToc(flatten(view.book?.toc))
         apply(view, settingsRef.current, themeRef.current)
         try {
-          await view.init(initial?.location ? { lastLocation: initial.location } : { showTextStart: true })
+          const to = initial && (initial.location || initial.progress) ? place(initial.location, initial.progress) : null
+          if (to && 'fraction' in to) await view.goToFraction(to.fraction)
+          else await view.init(to ? { lastLocation: to.cfi } : { showTextStart: true })
         } catch {
           await view.goToFraction(initial?.progress ?? 0)
         }
@@ -458,7 +462,9 @@ export default function EpubReader({ book, file, settings, onSettings }: Props) 
     remember()
     setSheet(null)
     setChrome(false)
-    void viewRef.current?.goTo(target)
+    const to = place(target)
+    if (to && 'fraction' in to) void viewRef.current?.goToFraction(to.fraction)
+    else void viewRef.current?.goTo(target)
   }
 
   const colors = THEMES[theme]

@@ -24,6 +24,13 @@ describe('progress', () => {
     expect((await get('ana', 'b1')).json()).toEqual(pos)
   })
 
+  test('the long places the iPhone app writes are taken', async () => {
+    const location = JSON.stringify({ href: 'c1.xhtml', text: { highlight: 'a'.repeat(4000) } })
+    expect((await put('ana', 'b1', { location, progress: 0.3, updatedAt: now(), finished: false })).statusCode).toBe(200)
+    const mark = { bookId: 'b1', location, label: '', createdAt: now(), color: 'amarillo', text: 'a'.repeat(4000), note: '' }
+    expect((await k.req('PUT', '/bookmarks/m1', k.tokens.ana, { id: 'm1', ...mark })).statusCode).toBeLessThan(300)
+  })
+
   test('an older or equal position is refused with 409 and the stored one', async () => {
     const t = now() - 10_000
     const newer = { location: 'B', progress: 0.5, updatedAt: t, finished: false }
@@ -67,7 +74,7 @@ describe('progress', () => {
     const ok = { location: 'A', progress: 0.5, updatedAt: now() - 100, finished: false }
     expect((await put('ana', 'b1', { ...ok, progress: 1.5 })).statusCode).toBe(400)
     expect((await put('ana', 'b1', { ...ok, progress: -0.1 })).statusCode).toBe(400)
-    expect((await put('ana', 'b1', { ...ok, location: 'x'.repeat(5000) })).statusCode).toBe(400)
+    expect((await put('ana', 'b1', { ...ok, location: 'x'.repeat(8001) })).statusCode).toBe(400)
     expect((await put('ana', 'b1', { location: 'A' })).statusCode).toBe(400)
     expect((await put('ana', 'nope', ok)).statusCode).toBe(404)
     expect((await k.req('PUT', '/progress/b1', undefined, ok)).statusCode).toBe(401)

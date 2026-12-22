@@ -13,7 +13,6 @@
     "@capacitor-community/text-to-speech": "^6.1.0",
     "@capacitor/android": "^7.6.11",
     "@capacitor/core": "^7.6.11",
-    "@capacitor/ios": "^7.6.11",
     "@capacitor/share": "^7.0.4",
     "@capacitor/status-bar": "^7.0.6",
     "@fontsource-variable/instrument-sans": "^5.3.1",

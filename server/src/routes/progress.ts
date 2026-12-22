@@ -5,7 +5,7 @@ import type { Ctx } from '../app'
 import { HttpError, ValidationError } from '../errors'
 
 const PositionBody = z.object({
-  location: z.string().max(2000),
+  location: z.string().max(8000),
   progress: z.number().min(0).max(1),
   updatedAt: z.number().int().positive(),
   finished: z.boolean(),
@@ -13,7 +13,7 @@ const PositionBody = z.object({
 const BookmarkBody = z.object({
   id: z.string().min(1).max(64),
   bookId: z.string().min(1).max(64),
-  location: z.string().min(1).max(2000),
+  location: z.string().min(1).max(8000),
   label: z.string().max(300),
   createdAt: z.number().int().nonnegative(),
   color: z.enum(HIGHLIGHT_COLORS).optional(),

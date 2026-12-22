@@ -18,7 +18,7 @@ echo "› Copiando el código a $HOST:/opt/leer/src"
 sshpass -e ssh "${SSH_OPTS[@]}" "$HOST" 'mkdir -p /opt/leer/src /opt/leer/data/public /opt/leer/data/backups'
 sshpass -e rsync -az --delete -e "ssh ${SSH_OPTS[*]}" \
   --exclude .git --exclude .superpowers --exclude node_modules --exclude /server/dist \
-  --exclude /app --exclude /ci --exclude /docs --exclude '*.log' --exclude '.env*' \
+  --exclude /app --exclude /ios --exclude /ci --exclude /docs --exclude '*.log' --exclude '.env*' \
   "$ROOT/" "$HOST:/opt/leer/src/"
 
 APK="$ROOT/app/leer.apk"

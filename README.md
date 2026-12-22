@@ -15,7 +15,7 @@ App para leer tu propia biblioteca de **epub y PDF** en iPhone, iPad y Android, 
 
 En iPhone, iPad y Android se instala y, al entrar, pide **la dirección de tu servidor**, tu usuario y tu contraseña.
 
-**iPhone y iPad (iOS 16.4 o posterior).** En *Actions → iOS → Run workflow* GitHub compila `Leer.ipa`, sin firmar.
+**iPhone y iPad (iOS 16.4 o posterior).** Es una app nativa en SwiftUI (carpeta `ios/`). En *Actions → iOS nativa → Run workflow* GitHub compila `Leer.ipa`, sin firmar.
 Se instala con [Sideloadly](https://sideloadly.io) o [AltStore](https://altstore.io) y cualquier Apple ID; con uno gratuito hay que renovarla cada 7 días.
 
 **Android.** `deploy/build-apk.sh` crea `app/leer.apk` (necesita Java 21 y el SDK de Android). Exige que el servidor use https.
@@ -54,4 +54,4 @@ cd server && npm ci && npm test
 cd app && npm ci && npm test && npm run dev
 ```
 
-El lector de epub es [foliate-js](https://github.com/johnfactotum/foliate-js) (MIT) con cambios propios, y el de PDF, [PDF.js](https://github.com/mozilla/pdf.js) (Apache 2.0).
+En iPhone y iPad, los epub se leen con [Readium](https://github.com/readium/swift-toolkit) (BSD) y los PDF con el lector de Apple. En Android, el lector de epub es [foliate-js](https://github.com/johnfactotum/foliate-js) (MIT) con cambios propios, y el de PDF, [PDF.js](https://github.com/mozilla/pdf.js) (Apache 2.0).
