@@ -7,6 +7,8 @@ struct RecapView: View {
     @State private var date = Day.today()
     @State private var recap: Recap?
     @State private var problem = ""
+    @State private var noNetwork = false
+    @State private var today = Day.today()
 
     private var atPresent: Bool { Day.shift(period, date, 1) > Day.today() }
 
@@ -21,7 +23,11 @@ struct RecapView: View {
                     Spacer()
                     Button { date = min(Day.today(), Day.shift(period, date, 1)) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.disabled(atPresent).accessibilityLabel("Periodo siguiente")
                 }
-                if !problem.isEmpty { Blank(icon: "wifi.slash", title: "El recap necesita conexión") }
+                if !problem.isEmpty {
+                    Blank(icon: noNetwork ? "wifi.slash" : "exclamationmark.triangle", title: noNetwork ? "El recap necesita conexión" : "No se ha podido cargar el recap", text: noNetwork ? "Se calcula en el servidor, con lo leído en todos tus dispositivos." : problem) {
+                        Button("Reintentar") { Task { await load() } }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
+                    }
+                } else if recap?.period != period { VStack(spacing: 14) { Ghost(height: 190); Ghost(height: 104) }.accessibilityElement(children: .ignore).accessibilityLabel("Cargando") }
                 if let r = recap, r.period == period {
                     if r.seconds == 0 && r.booksFinished.isEmpty { Blank(icon: "book.closed", title: "Aún no has leído en este periodo") } else { content(r) }
                 }
@@ -31,6 +37,7 @@ struct RecapView: View {
         .background(Color.page)
         .navigationTitle("Recap")
         .refreshable { await load() }
+        .onChange(of: model.day) { d in if date == today { date = d }; today = d }
         .task(id: "\(period)\(date)\(model.changes)") { await load() }
     }
 
@@ -47,7 +54,7 @@ struct RecapView: View {
                     Cover(book: Book(id: top.id, title: top.title), width: 48)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Lo que más has leído").font(.footnote).foregroundStyle(Color.quiet)
-                        Text(top.title).font(.title(.body).weight(.medium)).multilineTextAlignment(.leading)
+                        Text(top.title).font(.title(.body)).multilineTextAlignment(.leading)
                         Text(Format.duration(top.seconds)).font(.footnote).foregroundStyle(Color.quiet)
                     }
                 }.card()
@@ -77,7 +84,7 @@ struct RecapView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
                 ForEach(Day.between(r.from, r.to), id: \.self) { d in
                     Text(String(Int(d.suffix(2)) ?? 0)).font(.footnote.weight(.medium)).frame(maxWidth: .infinity, minHeight: 36)
-                        .background(read.contains(d) ? Color.leaf : .soft, in: RoundedRectangle(cornerRadius: 10)).foregroundStyle(read.contains(d) ? Color.onInk : .quiet)
+                        .background(read.contains(d) ? Color.leaf : Color.soft, in: RoundedRectangle(cornerRadius: min(10, Appearance.shared.corners.block))).foregroundStyle(read.contains(d) ? Color.onLeaf : Color.quiet)
                         .accessibilityLabel("\(d.suffix(2)), \(read.contains(d) ? "leído" : "sin leer")")
                 }
             }
@@ -96,6 +103,14 @@ struct RecapView: View {
     }
 
     private func load() async {
-        do { recap = try await model.api?.recap(period, date: date); problem = "" } catch { if !Task.isCancelled { recap = nil; problem = model.message(error) } }
+        let asked = (period, date)
+        do {
+            let r = try await model.api?.recap(asked.0, date: asked.1)
+            guard asked == (period, date), !Task.isCancelled else { return }
+            recap = r; problem = ""
+        } catch {
+            guard asked == (period, date), !Task.isCancelled else { return }
+            recap = nil; noNetwork = error is URLError; problem = model.message(error)
+        }
     }
 }

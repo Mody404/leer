@@ -1,7 +1,10 @@
+import LeerCore
 import SwiftUI
+import UIKit
 
 @main
 struct LeerApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel()
     @StateObject private var look = Appearance.shared
     @Environment(\.scenePhase) private var phase
@@ -12,11 +15,29 @@ struct LeerApp: App {
                 .environmentObject(model)
                 .environmentObject(model.downloads)
                 .environmentObject(look)
-                .preferredColorScheme(look.dark.map { $0 ? .dark : .light })
+                .preferredColorScheme(look.scheme)
         }
         .onChange(of: phase) { now in
-            if now == .active { Task { await model.sync?.now() } }
+            if now == .active { Task { await model.arrived() } }
             if now == .background { model.leaving() }
+        }
+        .commands { CommandMenu("Ir a") { GoTo(model: model) } }
+    }
+}
+
+/// For a keyboard joined to the iPad. Holding the command key lists them.
+private struct GoTo: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        // The open book has shortcuts of its own.
+        if model.user != nil, model.reading == nil {
+            Button("Leyendo") { model.tab = .reading }.keyboardShortcut("1", modifiers: .command)
+            Button("Biblioteca") { model.tab = .library }.keyboardShortcut("2", modifiers: .command)
+            Button("Descargas") { model.tab = .downloads }.keyboardShortcut("3", modifiers: .command)
+            Button("Recap") { model.tab = .recap }.keyboardShortcut("4", modifiers: .command)
+            Button("Buscar un libro") { model.search() }.keyboardShortcut("f", modifiers: .command)
+            Button("Continuar el último libro") { if let b = model.lastBook { model.read(b) } }.keyboardShortcut("l", modifiers: .command)
+            Button("Tu cuenta") { model.account = true }.keyboardShortcut(",", modifiers: .command)
         }
     }
 }
@@ -24,32 +45,107 @@ struct LeerApp: App {
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var look: Appearance
+    @ObservedObject private var shortcuts = Shortcuts.shared
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        let _ = look.dressTitles()
         Group {
             if model.user == nil { LoginView() } else { Tabs() }
         }
         .id(look.signature)
         .tint(Color.ink)
+        .overlay(alignment: .bottom) { notice }
+        .animation(still ? nil : .easeOut(duration: 0.25), value: model.notice)
         .sheet(isPresented: $model.account) { AccountView().tint(Color.ink) }
         .fullScreenCover(item: $model.reading) { book in
             ReaderView(book: book).environmentObject(model).environmentObject(model.downloads)
         }
+        .onAppear { follow(shortcuts.asked) }
+        .onChange(of: shortcuts.asked) { asked in follow(asked) }
+    }
+
+    @ViewBuilder private var notice: some View {
+        if let text = model.notice {
+            Text(text)
+                .font(.subheadline.weight(.medium)).foregroundStyle(Color.onInk).multilineTextAlignment(.center)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .background(Color.ink, in: RoundedRectangle(cornerRadius: 22))
+                .padding(.horizontal, 24).padding(.bottom, 78)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+        }
+    }
+
+    /// What was chosen by holding the app's icon.
+    private func follow(_ asked: Shortcuts.Kind?) {
+        guard let asked else { return }
+        shortcuts.asked = nil
+        guard model.user != nil else { return }
+        model.account = false
+        switch asked {
+        case .search: if model.reading == nil { model.search() }
+        case .continueReading: if model.reading == nil, let b = model.lastBook { model.read(b) }
+        }
     }
 }
 
+extension AppModel {
+    func search() { tab = .library; wantsSearch = true }
+}
+
 private struct Tabs: View {
+    @EnvironmentObject private var model: AppModel
     var body: some View {
-        TabView {
-            Tab { HomeView() }.tabItem { Label("Leyendo", systemImage: "book") }
-            Tab { LibraryView(query: .init(), title: "Biblioteca") }.tabItem { Label("Biblioteca", systemImage: "books.vertical") }
-            Tab { DownloadsView() }.tabItem { Label("Descargas", systemImage: "arrow.down.circle") }
-            Tab { RecapView() }.tabItem { Label("Recap", systemImage: "chart.bar") }
+        TabView(selection: $model.tab) {
+            Tab { HomeView() }.tabItem { Label("Leyendo", systemImage: "book") }.tag(AppTab.reading)
+            Tab { LibraryView(query: .init(), title: "Biblioteca", isRoot: true) }.tabItem { Label("Biblioteca", systemImage: "books.vertical") }.tag(AppTab.library)
+            Tab { DownloadsView() }.tabItem { Label("Descargas", systemImage: "arrow.down.circle") }.tag(AppTab.downloads)
+            Tab { RecapView() }.tabItem { Label("Recap", systemImage: "chart.bar") }.tag(AppTab.recap)
         }
     }
 
     private struct Tab<Content: View>: View {
         @ViewBuilder var content: () -> Content
         var body: some View { NavigationStack { content().destinations() } }
+    }
+}
+
+// MARK: The app's icon
+
+/// What appears when the app's icon is held.
+@MainActor
+final class Shortcuts: ObservableObject {
+    enum Kind: String { case continueReading = "leer.continuar", search = "leer.buscar" }
+    static let shared = Shortcuts()
+    @Published var asked: Kind?
+    private init() {}
+
+    func take(_ item: UIApplicationShortcutItem) { asked = Kind(rawValue: item.type) }
+
+    static func offer(_ book: Book?) {
+        var items: [UIApplicationShortcutItem] = []
+        if let book {
+            items.append(UIApplicationShortcutItem(type: Kind.continueReading.rawValue, localizedTitle: "Continuar leyendo", localizedSubtitle: book.title,
+                                                   icon: UIApplicationShortcutIcon(systemImageName: "book"), userInfo: nil))
+        }
+        items.append(UIApplicationShortcutItem(type: Kind.search.rawValue, localizedTitle: "Buscar un libro", localizedSubtitle: nil,
+                                               icon: UIApplicationShortcutIcon(systemImageName: "magnifyingglass"), userInfo: nil))
+        UIApplication.shared.shortcutItems = items
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let item = options.shortcutItem { Shortcuts.shared.take(item) }
+        let c = UISceneConfiguration(name: nil, sessionRole: session.role)
+        c.delegateClass = SceneDelegate.self
+        return c
+    }
+}
+final class SceneDelegate: NSObject, UIWindowSceneDelegate {
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
+        Shortcuts.shared.take(shortcutItem)
+        completionHandler(true)
     }
 }

@@ -14,13 +14,16 @@ public struct Tracker {
     private var paused = false
     private var from = 0.0, to = 0.0
 
-    public init(bookId: String, timeZone: TimeZone = .current) { self.bookId = bookId; self.timeZone = timeZone }
+    public init(bookId: String, timeZone: TimeZone = .autoupdatingCurrent) { self.bookId = bookId; self.timeZone = timeZone }
 
     /// The reader did something. Returns a session when one is long enough to be put away.
     public mutating func activity(_ progress: Double, at t: Int64 = nowMs()) -> ReadingSession? {
+        let progress = progress.isNaN ? to : min(1, max(0, progress))
         if startedAt == nil { startedAt = t; from = progress } else if !paused { active += min(max(0, t - last), Self.idle) }
         paused = false; last = t; to = progress
-        guard active >= Self.maxPiece else { return nil }
+        // Each day gets its own: reading past midnight counts for both.
+        let midnight = active >= Int64(Self.minSeconds) * 1000 && startedAt.map { Day.of($0, timeZone) != Day.of(t, timeZone) } ?? false
+        guard active >= Self.maxPiece || midnight else { return nil }
         let s = cut(t)
         startedAt = t; from = progress
         return s
@@ -34,10 +37,12 @@ public struct Tracker {
 
     private mutating func cut(_ end: Int64) -> ReadingSession? {
         guard let start = startedAt else { return nil }
-        let seconds = Int((Double(active) / 1000).rounded())
-        startedAt = nil; active = 0
+        let active = self.active, seconds = Int((Double(active) / 1000).rounded())
+        startedAt = nil; self.active = 0
         guard seconds >= Self.minSeconds else { return nil }
-        return ReadingSession(id: UUID().uuidString.lowercased(), bookId: bookId, day: Day.of(start, timeZone), startedAt: start, endedAt: end,
+        return ReadingSession(id: UUID().uuidString.lowercased(), bookId: bookId, day: Day.of(start, timeZone), startedAt: start,
+                              endedAt: max(end, start + active), // the clock may have been set back meanwhile
+                             
                               seconds: seconds, progressFrom: from, progressTo: to)
     }
 }

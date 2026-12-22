@@ -6,10 +6,12 @@ import FoundationNetworking
 public struct APIError: Error, LocalizedError, Equatable {
     public var status: Int
     public var message: String
-    public init(status: Int, message: String) { self.status = status; self.message = message }
+    /// False when it was not Leer that answered, but something on the way: a proxy, the sign-in page of a wifi.
+    public var fromServer: Bool
+    public init(status: Int, message: String, fromServer: Bool = true) { self.status = status; self.message = message; self.fromServer = fromServer }
     public var errorDescription: String? { message }
     /// The server looked at it and said no: sending it again will never work.
-    public var isFinal: Bool { (400..<500).contains(status) && ![401, 408, 429].contains(status) }
+    public var isFinal: Bool { fromServer && (400..<500).contains(status) && ![401, 408, 429].contains(status) }
 }
 
 public enum PutProgressResult: Equatable, Sendable { case saved, serverIsNewer(Position) }
@@ -22,6 +24,24 @@ public protocol SyncAPI: Sendable {
     func putMark(_ m: Mark) async throws
     func deleteMark(_ id: String) async throws
     func postSessions(_ s: [ReadingSession]) async throws
+    /// What has to be added to this device's clock to get the server's, in milliseconds. nil until it has answered.
+    var clockOffset: Int64? { get }
+}
+
+/// Remembers how far the server's clock is from this device's.
+final class ServerClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var known: Int64?
+    var offset: Int64? { lock.lock(); defer { lock.unlock() }; return known }
+    func hear(_ response: URLResponse) {
+        guard let date = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Date"), let o = Self.offset(date: date, now: nowMs()) else { return }
+        lock.lock(); known = o; lock.unlock()
+    }
+    static func offset(date: String, now: Int64) -> Int64? {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "GMT"); f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+        return f.date(from: date).map { Int64($0.timeIntervalSince1970 * 1000) - now }
+    }
 }
 
 public struct Query: Equatable, Sendable {
@@ -40,6 +60,8 @@ public struct API: SyncAPI {
     public let server: URL
     public let token: String?
     private let session: URLSession
+    private let clock = ServerClock()
+    public var clockOffset: Int64? { clock.offset }
 
     public init(server: URL, token: String?, session: URLSession = .shared) {
         self.server = server; self.token = token; self.session = session
@@ -64,6 +86,8 @@ public struct API: SyncAPI {
         let (data, response) = try await load(r)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if !(200..<300).contains(status), !accept.contains(status) { throw Self.failure(status, data) }
+        // Something else may answer "200, all good" with a page of its own, and what was sent would be taken for saved.
+        if r.httpMethod != "GET" { try Self.confirm(data); clock.hear(response) }
         return (data, status)
     }
 
@@ -81,7 +105,12 @@ public struct API: SyncAPI {
 
     public static func failure(_ status: Int, _ data: Data) -> APIError {
         struct Body: Decodable { var message: String? }
-        return APIError(status: status, message: (try? JSONDecoder().decode(Body.self, from: data))?.message ?? "No se ha podido completar")
+        let message = (try? JSONDecoder().decode(Body.self, from: data))?.message
+        return APIError(status: status, message: message ?? "No se ha podido completar", fromServer: message != nil)
+    }
+    /// Leer always answers in JSON.
+    static func confirm(_ data: Data) throws {
+        if (try? JSONSerialization.jsonObject(with: data)) == nil { throw APIError(status: 0, message: "La red no deja llegar al servidor", fromServer: false) }
     }
 
     private func get<T: Decodable>(_ path: String, _ query: [URLQueryItem] = []) async throws -> T {
@@ -124,12 +153,6 @@ public struct API: SyncAPI {
         }
         return try await get("/books", items)
     }
-    public func suggestions(day: String) async throws -> [Suggestion] {
-        var done = Query(), now = Query()
-        done.status = .finished; done.sort = .added; now.status = .inProgress; now.sort = .added
-        let finished = try await books(done, page: 0).items, reading = try await books(now, page: 0).items
-        return await Suggestions.make(finished: finished, reading: reading, day: day) { try await books($0, page: $1) }
-    }
     /// Any book that has not been started.
     public func surprise() async throws -> Book? {
         var q = Query(); q.status = .notStarted
@@ -144,14 +167,24 @@ public struct API: SyncAPI {
     }
     public func recap(_ period: Period, date: String, timeZone: TimeZone = .current) async throws -> Recap {
         try await get("/recap", [URLQueryItem(name: "period", value: period.rawValue), URLQueryItem(name: "date", value: date),
-                                 URLQueryItem(name: "tz", value: String(timeZone.secondsFromGMT() / 60))])
+                                 URLQueryItem(name: "tz", value: String(Day.offset(date, timeZone)))])
     }
 
     // MARK: Reading
 
     public func progress(_ bookId: String) async throws -> Position? {
-        let (data, status) = try await send(request("/progress/\(enc(bookId))"), accept: [404])
-        return status == 404 ? nil : try JSONDecoder().decode(Position.self, from: data)
+        let r = request("/progress/\(enc(bookId))"), (data, response) = try await load(r)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 404 {
+            let e = Self.failure(status, data)
+            if !e.fromServer { throw e }
+            clock.hear(response)
+            return nil
+        }
+        guard (200..<300).contains(status) else { throw Self.failure(status, data) }
+        let p = try JSONDecoder().decode(Position.self, from: data)
+        clock.hear(response)
+        return p
     }
     public func putProgress(_ bookId: String, _ p: Position) async throws -> PutProgressResult {
         let (data, status) = try await send("PUT", "/progress/\(enc(bookId))", p, accept: [409])

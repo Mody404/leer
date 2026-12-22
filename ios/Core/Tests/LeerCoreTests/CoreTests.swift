@@ -90,6 +90,10 @@ final class CoreTests: XCTestCase {
         await store.put(mark)
         await store.add(ReadingSession(id: UUID().uuidString, bookId: book.id, day: Day.today(), startedAt: nowMs() - 60_000, endedAt: nowMs(), seconds: 60, progressFrom: 0, progressTo: 0.42))
         await sync.now()
+        XCTAssertNotNil(api.clockOffset) // told by the server's answers
+        let ideas = try await api.suggestions(day: Day.today(), hidden: ["x"])
+        XCTAssertFalse(ideas.contains { $0.book.id == book.id })
+        if book.authors == ["Ana Ruiz"] { XCTAssertTrue(ideas.contains { $0.book.title == "Marea baja" && $0.reason == "Empieza una serie de Ana Ruiz" }, "\(ideas.map { ($0.book.title, $0.reason) })") }
         let there = try await api.progress(book.id)
         XCTAssertEqual(there?.progress, 0.42)
         let marks = try await api.marks(book.id)

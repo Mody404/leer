@@ -1,123 +1,417 @@
 import LeerCore
 import SwiftUI
 
+/// The parts of the first screen that can be moved or hidden.
+enum HomePart: String, CaseIterable {
+    case current = "curso", goal = "meta", wished = "quiero", ideas = "parati", surprise = "sorpresa", new = "recientes"
+    var name: String {
+        switch self {
+        case .current: return "También en curso"
+        case .goal: return "Meta diaria"
+        case .wished: return "Quiero leer"
+        case .ideas: return "Para ti"
+        case .surprise: return "Sorpréndeme con un libro"
+        case .new: return "Recién llegados"
+        }
+    }
+    static var ids: [String] { allCases.map(\.rawValue) }
+}
+
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.horizontalSizeClass) private var wide
+    @Environment(\.dynamicTypeSize) private var letters
     @State private var home: Home?
     @State private var unsent: [String: Double] = [:]
     @State private var problem = ""
     @State private var ideas: [Suggestion] = []
-    @State private var today = 0
+    @State private var ideasFor = ""
+    @State private var thinking = false
+    @State private var week: [DayAmount] = []
+    @State private var streak = 0
     @State private var chosen: Book?
+    @State private var choosing = false
+    @State private var arranging = false
+    @State private var seen: (changes: Int, at: Date)?
     @AppStorage("meta") private var goal = 20
+    @AppStorage("inicio") private var saved = ""
+    @AppStorage("consejos-vistos") private var hintsSeen = false
+    @AppStorage("ideas-vuelta") private var turn = 0
+
+    private struct Ideas: Codable { var key: String; var list: [Suggestion] }
 
     private func progress(_ b: Book) -> Double { unsent[b.id] ?? b.progress ?? 0 }
-    private var saved: URL { AppModel.folder.appendingPathComponent("inicio-\(model.user?.id ?? 0)-\(model.server?.host ?? "").json") }
+    private var parts: [HomePart] { Arrangement(saved, all: HomePart.ids).shown.compactMap(HomePart.init) }
+    private var others: [Book] { Array((home?.continueReading ?? []).dropFirst()) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                if !problem.isEmpty { Text(problem).font(.subheadline).foregroundStyle(Color.quiet).card() }
+                if !problem.isEmpty { Trouble(text: problem) { await load() } }
+                if home == nil && problem.isEmpty { placeholder }
                 if let current = home?.continueReading.first { hero(current) }
-                if let home, home.continueReading.isEmpty { Blank(icon: "book", title: "Aún no has empezado ningún libro", text: "Elige uno en la Biblioteca.") }
-                if let others = home?.continueReading.dropFirst(), !others.isEmpty {
-                    row("También en curso") {
-                        ForEach(others) { b in
-                            NavigationLink(value: b) { VStack(spacing: 8) { Cover(book: b); Meter(value: progress(b)).frame(width: 104) } }.bookMenu(b)
-                        }
-                    }
-                }
-                goalCard
-                if !ideas.isEmpty {
-                    row("Para ti") {
-                        ForEach(ideas) { i in
-                            NavigationLink(value: i.book) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Cover(book: i.book, width: 120)
-                                    Text(i.reason).font(.caption).foregroundStyle(Color.quiet).lineLimit(2).multilineTextAlignment(.leading).frame(width: 120, alignment: .leading)
-                                }
-                            }.bookMenu(i.book)
-                        }
-                    }
-                }
-                Button { Task { chosen = try? await model.api?.surprise() } } label: { Label("Sorpréndeme con un libro", systemImage: "shuffle").frame(maxWidth: .infinity) }.buttonStyle(Filled(secondary: true))
-                if let new = home?.recentlyAdded, !new.isEmpty {
-                    row("Recién llegados") { ForEach(new) { b in NavigationLink(value: b) { Cover(book: b) }.bookMenu(b) } }
+                if let home, home.continueReading.isEmpty { empty }
+                if !hintsSeen, home != nil { hints }
+                ForEach(parts, id: \.self) { p in part(p) }
+                if home != nil {
+                    Button { arranging = true } label: { Label("Elegir qué sale aquí", systemImage: "slider.horizontal.3").font(.footnote).foregroundStyle(Color.quiet).frame(maxWidth: .infinity, minHeight: 44) }
                 }
             }
             .buttonStyle(.plain).padding(.vertical, 12).padding(.horizontal, 20)
         }
-        .overlay { if home == nil && problem.isEmpty { ProgressView() } }
         .background(Color.page)
         .navigationTitle("Leyendo")
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                NavigationLink { NotebookView() } label: { Image(systemName: "highlighter") }.accessibilityLabel("Tus subrayados")
+                NavigationLink(value: Room.notebook) { Image(systemName: "highlighter") }.accessibilityLabel("Tus subrayados")
                 Button { model.account = true } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Tu cuenta")
             }
         }
         .navigationDestination(isPresented: Binding(get: { chosen != nil }, set: { if !$0 { chosen = nil } })) { if let chosen { BookView(summary: chosen) } }
+        .sheet(isPresented: $arranging) { ArrangeHome(saved: $saved) }
         .refreshable { await load() }
-        .task(id: model.changes) { await load() }
+        .task(id: model.changes) { await loadIfNeeded() }
+        .onChange(of: goal) { _ in Task { await loadTime() } }
+    }
+
+    @ViewBuilder private func part(_ p: HomePart) -> some View {
+        switch p {
+        case .current:
+            if !others.isEmpty {
+                row("También en curso") {
+                    ForEach(others) { b in
+                        NavigationLink(value: b) { VStack(spacing: 8) { Cover(book: b); Meter(value: progress(b)).frame(width: 104) } }.bookMenu(b)
+                    }
+                }
+            }
+        case .goal: if home != nil { goalCard }
+        case .wished:
+            if !model.wished.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    NavigationLink(value: Room.wished) { heading("Quiero leer", more: true) }
+                    covers { ForEach(model.wished.prefix(15)) { b in NavigationLink(value: b) { Cover(book: b) }.bookMenu(b) } }
+                }
+            }
+        case .ideas: ideasRow
+        case .surprise:
+            if home != nil {
+                Button { surprise() } label: { Label(choosing ? "Buscando…" : "Sorpréndeme con un libro", systemImage: "shuffle").frame(maxWidth: .infinity) }
+                    .buttonStyle(Filled(secondary: true)).disabled(choosing)
+            }
+        case .new:
+            if let new = home?.recentlyAdded, !new.isEmpty {
+                row("Recién llegados") { ForEach(new) { b in NavigationLink(value: b) { Cover(book: b) }.bookMenu(b) } }
+            }
+        }
+    }
+
+    // MARK: Parts
+
+    private var placeholder: some View {
+        VStack(alignment: .leading, spacing: 26) { Ghost(height: 206); Ghost(height: 96); GhostRow() }
+            .accessibilityElement(children: .ignore).accessibilityLabel("Cargando")
+    }
+
+    private var empty: some View {
+        Blank(icon: "book", title: "Aún no has empezado ningún libro", text: "Elige uno en la Biblioteca.") {
+            Button("Ver la Biblioteca") { model.tab = .library }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
+        }
+    }
+
+    private var hints: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            hint("hand.tap", "Al leer, toca dos veces la página para ver los ajustes, el índice y la búsqueda.")
+            hint("highlighter", "Mantén el dedo sobre una palabra para subrayar o añadir una nota.")
+            hint("book.closed", "Mantén el dedo sobre una portada para descargarla o guardarla en Quiero leer.")
+            Button("Entendido") { withAnimation { hintsSeen = true } }.font(.subheadline.weight(.semibold)).frame(minHeight: 36)
+        }
+        .card()
+    }
+    private func hint(_ icon: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: icon).foregroundStyle(Color.leaf).frame(width: 24).accessibilityHidden(true)
+            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func hero(_ b: Book) -> some View {
-        HStack(alignment: .top, spacing: 18) {
-            NavigationLink(value: b) { Cover(book: b, width: 116) }
+        // With very large letters the words need the whole width.
+        let layout: AnyLayout = letters.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 18)) : AnyLayout(HStackLayout(alignment: .top, spacing: 18))
+        return layout {
+            NavigationLink(value: b) { Cover(book: b, width: wide == .regular ? 150 : 116) }.bookMenu(b)
             VStack(alignment: .leading, spacing: 6) {
-                Text(b.title).font(.title(.title3).weight(.medium)).lineLimit(3)
+                Text(b.title).font(.title(.title3)).lineLimit(3)
                 Text(b.authors.joined(separator: ", ")).font(.subheadline).foregroundStyle(Color.quiet).lineLimit(2)
                 Spacer(minLength: 6)
                 HStack(spacing: 10) { Meter(value: progress(b)); Text(Format.percent(progress(b))).font(.footnote).monospacedDigit().foregroundStyle(Color.quiet) }
-                Button { model.reading = b } label: { Label("Continuar", systemImage: "book.fill") }.buttonStyle(Filled()).padding(.top, 6)
+                Button { model.read(b) } label: { Label("Continuar", systemImage: "book.fill") }.buttonStyle(Filled()).padding(.top, 6)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
         .card()
+        .frame(maxWidth: 680, alignment: .leading)
     }
 
+    private var today: Int { week.last?.seconds ?? 0 }
+
     private var goalCard: some View {
-        let done = Double(today) / Double(max(1, goal) * 60)
+        let reached = today >= goal * 60
         return Menu {
             Picker("Meta diaria", selection: $goal) { ForEach([10, 15, 20, 30, 45, 60, 90, 120], id: \.self) { Text("\($0) minutos al día").tag($0) } }
         } label: {
-            HStack(spacing: 16) {
-                ZStack {
-                    Circle().stroke(Color.soft, lineWidth: 6)
-                    Circle().trim(from: 0, to: min(1, done)).stroke(Color.leaf, style: StrokeStyle(lineWidth: 6, lineCap: .round)).rotationEffect(.degrees(-90))
-                    if done >= 1 { Image(systemName: "checkmark").font(.subheadline.bold()).foregroundStyle(Color.leaf) }
-                }
-                .frame(width: 46, height: 46)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(done >= 1 ? "Meta de hoy cumplida" : "Hoy en este dispositivo").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink)
+            HStack(alignment: .center, spacing: 18) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        if reached { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.leaf) }
+                        Text(reached ? "Meta de hoy cumplida" : "Hoy en este dispositivo").foregroundStyle(Color.ink)
+                    }
+                    .font(.subheadline.weight(.medium))
                     Text("\(today / 60) de \(goal) minutos").font(.footnote).foregroundStyle(Color.quiet)
+                    if streak > 0 { Text(streakText).font(.footnote).foregroundStyle(Color.quiet) }
                 }
-                Spacer()
-            }.card()
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                WeekChart(days: week, goal: goal * 60).frame(width: 128, height: 58)
+            }
+            .card()
         }
-        .accessibilityLabel("Meta diaria: \(today / 60) de \(goal) minutos")
+        .frame(maxWidth: 680, alignment: .leading)
+        .accessibilityLabel(goalSpoken)
+        .accessibilityHint("Cambia la meta")
+    }
+    private var goalSpoken: String {
+        let now = "Meta diaria: \(today / 60) de \(goal) minutos"
+        return streak > 0 ? now + ". " + streakText : now
+    }
+    private var streakText: String { streak == 1 ? "1 día cumplido" : "\(streak) días seguidos" }
+
+    @ViewBuilder private var ideasRow: some View {
+        if !ideas.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    heading("Para ti", more: false)
+                    Spacer()
+                    Button { Task { await think(again: true) } } label: { Image(systemName: "arrow.clockwise").foregroundStyle(Color.quiet).frame(width: 44, height: 32).contentShape(Rectangle()) }
+                        .disabled(thinking).opacity(thinking ? 0.4 : 1).accessibilityLabel("Otras sugerencias")
+                }
+                covers {
+                    ForEach(ideas) { i in
+                        NavigationLink(value: i.book) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Cover(book: i.book, width: 120)
+                                Text(i.reason).font(.caption).foregroundStyle(Color.quiet).lineLimit(2).multilineTextAlignment(.leading).frame(width: 120, alignment: .leading)
+                            }
+                        }
+                        .bookMenu(i.book) { dismiss(i) }
+                    }
+                }
+            }
+        } else if thinking {
+            VStack(alignment: .leading, spacing: 12) { heading("Para ti", more: false); GhostRow(width: 120) }
+        }
     }
 
-    private func row(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.headline)
-            ScrollView(.horizontal, showsIndicators: false) { LazyHStack(alignment: .top, spacing: 16) { content() }.padding(.horizontal, 20).padding(.bottom, 14) }
-                .padding(.horizontal, -20)
+    private func heading(_ title: String, more: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text(title).font(.headline).foregroundStyle(Color.ink)
+            if more { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet).accessibilityHidden(true) }
         }
+        .accessibilityAddTraits(.isHeader)
+    }
+    private func covers(@ViewBuilder _ content: () -> some View) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) { LazyHStack(alignment: .top, spacing: 16) { content() }.padding(.horizontal, 20).padding(.bottom, 14) }
+            .padding(.horizontal, -20)
+    }
+    private func row(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 12) { heading(title, more: false); covers(content) }
+    }
+
+    // MARK: Loading
+
+    /// Coming back from a book's page is no reason to ask for everything again.
+    private func loadIfNeeded() async {
+        if let seen, seen.changes == model.changes, Date().timeIntervalSince(seen.at) < 300, home != nil, problem.isEmpty { await loadTime(); await think(again: false); return }
+        await load()
+    }
+
+    private func loadTime() async {
+        guard let store = model.store else { return }
+        let day = Day.today()
+        week = await store.dailySeconds(last: 7, until: day)
+        streak = await store.goalStreak(minutes: goal, today: day)
+        unsent = await store.unsentProgress()
     }
 
     private func load() async {
         guard let api = model.api else { return }
-        unsent = await model.store?.unsentProgress() ?? [:]
-        today = await model.store?.seconds(on: Day.today()) ?? 0
+        let changes = model.changes
+        await loadTime()
+        // What was there last time, while the news arrive.
+        if home == nil { home = try? JSONDecoder().decode(Home.self, from: Data(contentsOf: model.file("inicio"))) }
+        if ideas.isEmpty, let old = try? JSONDecoder().decode(Ideas.self, from: Data(contentsOf: model.file("ideas"))) { ideas = old.list; ideasFor = old.key }
         do {
             let h = try await api.home()
-            home = h; problem = ""
-            try? JSONEncoder().encode(h).write(to: saved, options: .atomic)
-            if let s = try? await api.suggestions(day: Day.today()), !Task.isCancelled { ideas = s }
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { home = h; problem = "" }
+            seen = (changes, Date())
+            try? JSONEncoder().encode(h).write(to: model.file("inicio"), options: .atomic)
+            await think(again: false)
         } catch is CancellationError {} catch let e as URLError where e.code == .cancelled {} catch {
-            if home == nil { home = try? JSONDecoder().decode(Home.self, from: Data(contentsOf: saved)) }
             problem = model.message(error)
         }
+    }
+
+    /// Suggestions cost the server a good few questions: they are asked for once a day, or when what is being read changes.
+    private func think(again: Bool) async {
+        guard parts.contains(.ideas), let api = model.api, let store = model.store, !thinking else { return }
+        if again { turn += 1 }
+        let day = turn == 0 ? Day.today() : "\(Day.today())-\(turn)"
+        let key = day + (home?.continueReading.map(\.id).sorted().joined(separator: ",") ?? "")
+        guard again || key != ideasFor else { return }
+        thinking = true
+        defer { thinking = false }
+        do {
+            let hidden = await store.hiddenSuggestions()
+            let list = try await api.suggestions(day: day, hidden: hidden)
+            guard !Task.isCancelled else { return } // half of the answers
+            withAnimation(.easeOut(duration: 0.2)) { ideas = list }
+            ideasFor = key
+            keepIdeas()
+            if again { Haptic.tap() }
+        } catch { if again, !Task.isCancelled { model.say(model.message(error)) } }
+    }
+    private func keepIdeas() { try? JSONEncoder().encode(Ideas(key: ideasFor, list: ideas)).write(to: model.file("ideas"), options: .atomic) }
+
+    private func dismiss(_ s: Suggestion) {
+        withAnimation(.easeOut(duration: 0.2)) { ideas.removeAll { $0.id == s.id } }
+        keepIdeas()
+        Haptic.tap()
+        model.say("No se volverá a sugerir")
+        Task { [store = model.store] in await store?.hideSuggestion(s.id) }
+    }
+
+    private func surprise() {
+        choosing = true
+        Task {
+            defer { choosing = false }
+            do {
+                chosen = try await model.api?.surprise()
+                if chosen == nil { model.say("Ya has empezado todos los libros") }
+            } catch { model.say(model.message(error)) }
+        }
+    }
+}
+
+/// The last seven days as bars, with a line where the goal is.
+private struct WeekChart: View {
+    let days: [DayAmount]
+    let goal: Int
+
+    private static let initials = ["L", "M", "X", "J", "V", "S", "D"]
+    private func initial(_ day: String) -> String {
+        let p = day.split(separator: "-").compactMap { Int($0) }
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "UTC") ?? .current
+        guard p.count == 3, let d = c.date(from: DateComponents(year: p[0], month: p[1], day: p[2])) else { return "" }
+        return Self.initials[(c.component(.weekday, from: d) + 5) % 7]
+    }
+
+    var body: some View {
+        let top = Double(max(goal * 5 / 4, days.map(\.seconds).max() ?? 0, 1))
+        VStack(spacing: 4) {
+            GeometryReader { g in
+                let line: CGFloat = g.size.height * CGFloat(1 - Double(goal) / top)
+                ZStack(alignment: .topLeading) {
+                    HStack(alignment: .bottom, spacing: 6) {
+                        ForEach(days, id: \.day) { d in
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(d.seconds >= goal ? Color.leaf : Color.leaf.opacity(0.35))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: max(3, g.size.height * CGFloat(Double(d.seconds) / top)))
+                        }
+                    }
+                    .frame(height: g.size.height, alignment: .bottom)
+                    Path { p in p.move(to: CGPoint(x: 0, y: line)); p.addLine(to: CGPoint(x: g.size.width, y: line)) }
+                        .stroke(Color.quiet.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                }
+            }
+            HStack(spacing: 6) { ForEach(days, id: \.day) { d in Text(initial(d.day)).font(.system(size: 10)).foregroundStyle(Color.quiet).frame(maxWidth: .infinity) } }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// What the first screen shows, and in what order.
+struct ArrangeHome: View {
+    @Binding var saved: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let now = Arrangement(saved, all: HomePart.ids)
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(now.parts) { p in
+                        let shown = Binding<Bool>(get: { p.shown }, set: { set(p.id, $0) })
+                        Toggle(HomePart(rawValue: p.id)?.name ?? p.id, isOn: shown).tint(Color.leaf)
+                    }
+                    .onMove { from, to in
+                        var a = now
+                        a.parts.move(fromOffsets: from, toOffset: to)
+                        saved = a.saved
+                    }
+                } footer: { Text("Arrastra las líneas de la derecha para cambiar el orden. El libro que estás leyendo va siempre arriba.") }
+            }
+            .environment(\.editMode, .constant(EditMode.active))
+            .navigationTitle("Pantalla de inicio").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Como al principio") { saved = "" }.disabled(saved.isEmpty) }
+                ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .tint(Color.ink)
+    }
+    private func set(_ id: String, _ on: Bool) {
+        var a = Arrangement(saved, all: HomePart.ids)
+        if let i = a.parts.firstIndex(where: { $0.id == id }) { a.parts[i].shown = on }
+        saved = a.saved
+    }
+}
+
+/// The whole wish list.
+struct WishedView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        List {
+            ForEach(model.wished) { b in
+                NavigationLink(value: b) { BookLine(book: b) }.bookMenu(b).listRowBackground(Color.surface)
+                    .swipeActions { Button("Quitar", role: .destructive) { model.wish(b, false) } }
+            }
+        }
+        .scrollContentBackground(.hidden).background(Color.page)
+        .overlay {
+            if model.wished.isEmpty { Blank(icon: "bookmark", title: "No hay nada en Quiero leer", text: "Guarda aquí los libros que te llamen la atención: desde su ficha, o manteniendo el dedo sobre la portada.") }
+        }
+        .navigationTitle("Quiero leer")
+    }
+}
+
+/// A book in a list, with its cover at the side.
+struct BookLine: View {
+    let book: Book
+    var detail = ""
+    var body: some View {
+        HStack(spacing: 14) {
+            Cover(book: book, width: 44)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(book.title).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(2).multilineTextAlignment(.leading)
+                Text(book.authors.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet).lineLimit(1)
+                if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(Color.quiet) }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 4)
     }
 }

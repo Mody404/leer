@@ -10,48 +10,214 @@ public struct Suggestion: Identifiable, Equatable, Codable, Sendable {
 public enum Suggestions {
     /// Libraries are often sorted into folders by year or by batch. Those say nothing about taste.
     static func isGenre(_ category: String) -> Bool {
-        !category.isEmpty && category.contains { $0.isLetter } && !["update", "nuevos", "otros", "varios", "sin categoría"].contains(category.lowercased())
+        let batch: Set<Substring> = ["update", "updates", "actualizacion", "actualizaciones", "nuevo", "nuevos", "nueva", "nuevas", "novedades", "otros", "varios", "sin", "categoria", "lote", "pack", "libros", "books",
+                                     "epub", "pdf", "descargas", "pendientes", "temp", "misc", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre", "de"]
+        return Titles.fold(category).split(separator: " ").contains { w in w.contains { $0.isLetter } && !batch.contains(w) }
     }
 
-    private static func favourites(_ names: [(String, Int)]) -> [String] {
-        var score: [String: Int] = [:], order: [String] = []
-        for (n, w) in names { if score[n] == nil { order.append(n) }; score[n, default: 0] += w }
-        return order.enumerated().sorted { (score[$1.element]!, $0.offset) < (score[$0.element]!, $1.offset) }.map(\.element)
+    /// The same all day for the same book, different tomorrow, and no matter what else is on the list.
+    private static func dice(_ day: String, _ id: String) -> UInt64 {
+        (day + "|" + id).utf8.reduce(0xcbf2_9ce4_8422_2325) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }
     }
 
-    /// `books` asks the library. A question that fails only leaves its answers out.
-    public static func make(finished: [Book], reading: [Book], day: String, limit: Int = 20,
-                            books: @Sendable (Query, Int) async throws -> BookPage) async -> [Suggestion] {
-        let known = finished.map { ($0, 3) } + reading.map { ($0, 2) }
-        var usedIds = Set(known.map(\.0.id)), usedTitles = Set(known.map { $0.0.title.lowercased() })
-        func fresh(_ b: Book) -> Bool { !usedIds.contains(b.id) && !usedTitles.contains(b.title.lowercased()) }
-        var out: [Suggestion] = []
-        func take(_ b: Book, _ reason: String) { usedIds.insert(b.id); usedTitles.insert(b.title.lowercased()); out.append(Suggestion(book: b, reason: reason)) }
-        // The same all day, different tomorrow.
-        let turn = day.unicodeScalars.reduce(0) { $0 &* 31 &+ Int($1.value) } & 0xFFFF
+    /// Several questions at once. One that fails only leaves its answer out.
+    private static func ask(_ questions: [(Query, Int)], _ books: @escaping @Sendable (Query, Int) async throws -> BookPage) async -> [BookPage?] {
+        await withTaskGroup(of: (Int, BookPage?).self) { group in
+            for (i, q) in questions.enumerated() { group.addTask { (i, try? await books(q.0, q.1)) } }
+            var out = [BookPage?](repeating: nil, count: questions.count)
+            for await (i, r) in group { out[i] = r }
+            return out
+        }
+    }
+    private static func unread(_ q: Query) -> Query { var q = q; q.status = .notStarted; return q }
 
-        for s in favourites(known.compactMap { b, w in b.series.map { ($0, w) } }).prefix(5) {
-            var q = Query(series: s); q.status = .notStarted
-            guard let r = try? await books(q, 0) else { continue }
-            if let next = r.items.filter(fresh).min(by: { $0.title.compare($1.title, options: [.numeric, .caseInsensitive]) == .orderedAscending }) { take(next, "Sigue la serie \(s)") }
+    private struct Tally {
+        var score: [String: Double] = [:], order: [String] = []
+        mutating func add(_ n: String, _ w: Double) { if score[n] == nil { order.append(n) }; score[n, default: 0] += w }
+        /// The liked ones, most liked first.
+        var liked: [String] { order.enumerated().filter { score[$0.element]! > 0 }.sorted { (score[$1.element]!, $0.offset) < (score[$0.element]!, $1.offset) }.map(\.element) }
+    }
+
+    /// `finished` and `reading` go the latest first. `genres` are the library's categories with their sizes, and `newest` its latest
+    /// arrivals, for someone who has read nothing yet. `books` asks the library, at most `questions` times (once more in a rare case).
+    public static func make(finished: [Book], reading: [Book], day: String, hidden: Set<String> = [], genres: [Category] = [], newest: [Book] = [],
+                            limit: Int = 20, questions: Int = 7, books: @escaping @Sendable (Query, Int) async throws -> BookPage) async -> [Suggestion] {
+        // What each book says about this person. A book left near the start, with others read since, says no.
+        var known: [(book: Book, weight: Double)] = finished.enumerated().map { ($1, 1.5 + 2.5 * pow(0.92, Double($0))) }
+        for (i, b) in reading.enumerated() {
+            let p = b.progress ?? 0.5
+            known.append((b, i >= 3 && p < 0.1 ? -2 : 1.5 + p))
         }
-        for a in favourites(known.flatMap { b, w in b.authors.map { ($0, w) } }).prefix(5) {
-            var q = Query(author: a); q.status = .notStarted
-            guard let r = try? await books(q, 0) else { continue }
-            // The series already have their next book in the list.
-            let series = Set(out.compactMap(\.book.series))
-            let some = r.items.filter { b in fresh(b) && !(b.series.map(series.contains) ?? false) }
-            for i in 0..<min(3, some.count) { let b = some[(turn + i) % some.count]; if fresh(b) { take(b, "Más de \(a)") } }
+        var used: [String: [Titles.Key]] = [:]
+        var usedIds = hidden
+        func note(_ b: Book) { let k = Titles.Key(b); usedIds.insert(b.id); used[k.main, default: []].append(k) }
+        func fresh(_ b: Book) -> Bool {
+            if usedIds.contains(b.id) { return false }
+            let k = Titles.Key(b)
+            return !(used[k.main] ?? []).contains { $0.same(as: k) }
         }
-        for c in favourites(known.map { ($0.0.category, $0.1) }.filter { isGenre($0.0) }).prefix(3) {
-            var q = Query(category: c); q.status = .notStarted
-            guard let first = try? await books(q, 0), !first.items.isEmpty else { continue }
-            let pages = (first.total + first.items.count - 1) / first.items.count
-            var items = first.items
-            if pages > 1, turn % pages > 0, let r = try? await books(q, turn % pages), !r.items.isEmpty { items = r.items }
-            let some = items.filter(fresh)
-            for i in 0..<min(4, some.count) { let b = some[(turn + i * 7) % some.count]; if fresh(b) { take(b, "Porque lees \(c)") } }
+        known.forEach { note($0.book) }
+
+        var tongues: [String: Int] = [:]
+        for k in known { if let l = Titles.language(k.book) { tongues[l, default: 0] += 1 } }
+        let mostly = tongues.values.max() ?? 0
+        let reads = mostly == 0 ? ["es"] : Set(tongues.filter { $0.value * 5 >= mostly }.keys)
+        func foreign(_ b: Book) -> Bool { Titles.language(b).map { !reads.contains($0) } ?? false }
+
+        var authors = Tally(), categories = Tally(), times: [String: Int] = [:]
+        var series: [String: (name: String, raw: String, authors: Set<String>, score: Double, volumes: Set<Double>)] = [:], seriesOrder: [String] = []
+        /// The series of a book among those started. One author's "Lottie Parker" and "Inspectora Lottie Parker" are the same.
+        func mine(_ b: Book) -> String? {
+            guard let raw = b.series else { return nil }
+            let k = Series(raw).key
+            if series[k] != nil { return k }
+            return seriesOrder.first { o in
+                let (long, short) = o.count > k.count ? (o, k) : (k, o)
+                return short.contains(" ") && long.hasSuffix(" " + short) && !series[o]!.authors.isDisjoint(with: b.authors)
+            }
         }
-        return Array(out.prefix(limit))
+        for (b, w) in known {
+            for a in b.authors { authors.add(a, w); times[a, default: 0] += 1 }
+            if isGenre(b.category) { categories.add(b.category, w) }
+            guard let raw = b.series else { continue }
+            let s = Series(raw), k = mine(b) ?? s.key
+            if series[k] == nil { series[k] = (s.name, raw, [], w, []); seriesOrder.append(k) }
+            series[k]!.score = max(series[k]!.score, w)
+            series[k]!.authors.formUnion(b.authors)
+            if let v = b.volume { series[k]!.volumes.insert(v) }
+        }
+
+        // First the authors: their books already bring the next ones of most series.
+        let favourites = Array(authors.liked.prefix(4))
+        var left = questions - favourites.count
+        let answers = await ask(favourites.map { (unread(Query(author: $0)), 0) }, books)
+        let shelves = zip(favourites, answers).map { (author: $0, items: $1?.items ?? [], whole: $1.map { $0.total <= $0.items.count } ?? true) }
+        // A copy in another file of something hidden is not wanted either.
+        for s in shelves { for b in s.items where hidden.contains(b.id) { note(b) } }
+
+        let started = seriesOrder.filter { series[$0]!.score > 0 }.enumerated().sorted { (series[$1.element]!.score, $0.offset) < (series[$0.element]!.score, $1.offset) }.map(\.element)
+        let elsewhere = started.prefix(6).first { k in !shelves.contains { $0.whole && series[k]!.authors.contains($0.author) } }
+
+        // An author's other books tell their genre when the ones read were in a folder by year.
+        var from: [String: String] = [:]
+        for s in shelves {
+            let kinds = s.items.map(\.category).filter(isGenre)
+            for (c, n) in Dictionary(kinds.map { ($0, 1) }, uniquingKeysWith: +).sorted(by: { $0.key < $1.key }) {
+                if categories.score[c] == nil { from[c] = s.author }
+                if from[c] != nil { categories.add(c, 0.5 * Double(n) / Double(kinds.count)) }
+            }
+        }
+        let sizes = Dictionary(genres.map { ($0.name, $0.count) }, uniquingKeysWith: +)
+        func page(_ c: String) -> Int {
+            guard let n = sizes[c] else { return 0 }
+            return Int(dice(day, c) % UInt64(max(1, (n - known.count + 59) / 60)))
+        }
+        let kinds = Array(categories.liked.prefix(max(0, min(3, left - (elsewhere == nil ? 0 : 1)))))
+        var asked = kinds.map { (unread(Query(category: $0)), page($0)) }
+        if let k = elsewhere { asked.append((unread(Query(wholeSeries: series[k]!.raw)), 0)) }
+        left -= asked.count
+        var second = await ask(asked, books)
+        let pool = shelves.flatMap(\.items) + (elsewhere == nil ? [] : second.removeLast()?.items ?? [])
+
+        // MARK: Choosing
+
+        /// Better ones first: in a language this person reads, in the right place of its series, and then by the dice.
+        func ranked(_ list: [Book]) -> [Book] {
+            func rank(_ b: Book) -> Int { (foreign(b) ? 4 : 0) + (b.series != nil && b.volume == nil ? 2 : 0) + (b.format == .pdf ? 1 : 0) }
+            return list.map { (rank($0), dice(day, $0.id), $0) }.sorted { ($0.0, $0.1) < ($1.0, $1.1) }.map(\.2)
+        }
+        /// A series nobody has started is started at the beginning, and one already started has its turn elsewhere.
+        func open(_ b: Book) -> Bool {
+            b.series == nil || (mine(b) == nil && (b.volume ?? 1) <= 1)
+        }
+
+        var next: [Suggestion] = []
+        for k in started.prefix(6) where next.count < 4 {
+            let s = series[k]!
+            var seen = Set<String>()
+            let others = pool.filter { b in mine(b) == k && seen.insert(b.id).inserted }
+            guard let least = s.volumes.min() else {
+                // No numbers to go by: the first by title, and without saying it is the next.
+                if let b = others.filter({ fresh($0) }).min(by: { $0.title.compare($1.title, options: [.numeric, .caseInsensitive]) == .orderedAscending }) { next.append(.init(book: b, reason: "De la serie \(s.name)")) }
+                continue
+            }
+            guard let v = others.compactMap(\.volume).filter({ $0 > least && !s.volumes.contains($0) }).min() else { continue }
+            let copies = others.filter { $0.volume == v }
+            if copies.contains(where: { hidden.contains($0.id) }) { continue }
+            guard let b = ranked(copies.filter { fresh($0) }).first else { continue }
+            let follows = v - (s.volumes.filter { $0 < v }.max() ?? v) <= 1
+            next.append(.init(book: b, reason: follows ? "Sigue la serie \(s.name)" : "De la serie \(s.name), número \(v.formatted(.number.locale(Locale(identifier: "es"))))"))
+        }
+        let byAuthor: [[Suggestion]] = shelves.map { s in
+            let often = (times[s.author] ?? 0) >= 3
+            return ranked(s.items.filter { open($0) }).map { .init(book: $0, reason: $0.series != nil && $0.volume == 1 ? "Empieza una serie de \(s.author)" : "Más de \(s.author)" + (often ? ", que lees a menudo" : "")) }
+        }
+        func byGenre(_ names: [String], _ pages: [BookPage?], _ reason: (String) -> String) -> [[Suggestion]] {
+            zip(names, pages).map { c, r in
+                var people = Set<String>()
+                // One of each author, none of them given up on.
+                return ranked((r?.items ?? []).filter { open($0) && !hidden.contains($0.id) && !$0.authors.contains { (authors.score[$0] ?? 0) < 0 } })
+                    .filter { b in b.authors.first.map { people.insert($0).inserted } ?? true }.map { .init(book: $0, reason: reason(c)) }
+            }
+        }
+
+        var out: [Suggestion] = [], share: [String: Int] = [:]
+        func take(_ s: Suggestion) -> Bool {
+            guard fresh(s.book), !s.book.authors.contains(where: { share[$0, default: 0] >= 3 }) else { return false }
+            note(s.book)
+            for a in s.book.authors { share[a, default: 0] += 1 }
+            out.append(s)
+            return true
+        }
+        /// Takes turns: one of a series, one of an author, one of a genre, and the next time another author and another genre.
+        func deal(_ kinds: [[[Suggestion]]], each: Int) {
+            var hands = kinds.map { $0.map { ArraySlice($0) } }, turn = kinds.map { _ in 0 }, taken = kinds.map { $0.map { _ in 0 } }
+            var idle = 0
+            while out.count < limit, idle < max(1, hands.count) {
+                idle = 0
+                for k in hands.indices {
+                    var done = false
+                    for _ in hands[k].indices where !done && out.count < limit {
+                        let i = turn[k] % hands[k].count
+                        turn[k] += 1
+                        while taken[k][i] < each, !done, let s = hands[k][i].popFirst() { if take(s) { done = true; taken[k][i] += 1 } }
+                    }
+                    if !done { idle += 1 }
+                }
+            }
+        }
+        deal([[next], byAuthor, byGenre(kinds, second) { c in from[c].map { "\(c), como otros de \($0)" } ?? "Porque lees \(c)" }], each: 6)
+
+        // Little or nothing to go by: a bit of what there is most of.
+        if out.count < 6, left > 0 {
+            let most = genres.filter { isGenre($0.name) && !kinds.contains($0.name) && (categories.score[$0.name] ?? 0) >= 0 }.sorted { ($1.count, $0.name) < ($0.count, $1.name) }.prefix(min(6, left)).map(\.name)
+            let more = await ask(most.map { (unread(Query(category: $0)), page($0)) }, books)
+            deal([byGenre(most, more) { known.isEmpty ? "Para empezar: \($0)" : "Para variar: \($0)" }], each: 3)
+        }
+        if out.isEmpty, known.isEmpty { deal([[newest.filter { open($0) && ($0.progress ?? 0) == 0 && $0.finished != true }.map { .init(book: $0, reason: "Recién llegado a la biblioteca") }]], each: 10) }
+        return out
+    }
+}
+
+extension API {
+    public func suggestions(day: String) async throws -> [Suggestion] { try await suggestions(day: day, hidden: []) }
+    /// What to read next. The same all day, as long as nothing else is read. About a dozen questions, most of them at once.
+    public func suggestions(day: String, hidden: Set<String>) async throws -> [Suggestion] {
+        var done = Query(), now = Query()
+        done.status = .finished; done.sort = .added; now.status = .inProgress; now.sort = .added
+        let ended = done, open = now
+        // The lists do not say when a book was read; the recap of the year does, and the start page for those in progress.
+        let january = day.dropFirst(5).hasPrefix("01"), lastYear = Day.shift(.year, day, -1)
+        async let all = books(ended, page: 0), current = books(open, page: 0)
+        async let start = try? home(), kinds = try? categories(), year = try? recap(.year, date: day)
+        async let before = january ? try? recap(.year, date: lastYear) : nil
+        let front: Home? = await start, recaps: [Recap?] = [await year, await before]
+        var finished: [Book] = [], reading: [Book] = front?.continueReading ?? []
+        for r in recaps { finished += (r?.booksFinished ?? []).reversed() as [Book] } // each tells them in the order they were finished
+        finished += try await all.items
+        reading += try await current.items
+        func once(_ list: [Book]) -> [Book] { var seen = Set<String>(); return list.filter { seen.insert($0.id).inserted } }
+        return await Suggestions.make(finished: once(finished), reading: once(reading), day: day, hidden: hidden, genres: await kinds ?? [], newest: front?.recentlyAdded ?? [],
+                                      questions: january ? 6 : 7) { try await books($0, page: $1) }
     }
 }

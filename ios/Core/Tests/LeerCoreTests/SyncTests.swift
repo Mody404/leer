@@ -9,14 +9,20 @@ final class FakeAPI: SyncAPI, @unchecked Sendable {
     var delay: Duration?
     var refuseBook: String?
     var during: (@Sendable () async -> Void)?
+    /// Runs once an answer with marks is on its way back.
+    var afterMarks: (@Sendable () async -> Void)?
+    var brokenBook: String?
+    var clockOffset: Int64?
+    var asked = 0
     private func gate() async throws {
         if let d = delay { try await Task.sleep(for: d) }
         if let f = failure { throw f }
     }
     private func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
-    func progress(_ bookId: String) async throws -> Position? { try await gate(); return locked { positions[bookId] } }
+    func progress(_ bookId: String) async throws -> Position? { locked { asked += 1 }; try await gate(); return locked { positions[bookId] } }
     func putProgress(_ bookId: String, _ p: Position) async throws -> PutProgressResult {
         try await gate()
+        if bookId == brokenBook { throw APIError(status: 500, message: "") }
         if bookId == refuseBook { throw APIError(status: 404, message: "") }
         await during?()
         return locked {
@@ -24,8 +30,13 @@ final class FakeAPI: SyncAPI, @unchecked Sendable {
             positions[bookId] = p; return .saved
         }
     }
-    func marks(_ bookId: String) async throws -> [Mark] { try await gate(); return locked { marks.values.filter { $0.bookId == bookId } } }
-    func putMark(_ m: Mark) async throws { try await gate(); await during?(); locked { marks[m.id] = m } }
+    func marks(_ bookId: String) async throws -> [Mark] {
+        try await gate()
+        let r = locked { marks.values.filter { $0.bookId == bookId } }
+        await afterMarks?()
+        return r
+    }
+    func putMark(_ m: Mark) async throws { try await gate(); if m.bookId == refuseBook { throw APIError(status: 404, message: "") }; await during?(); locked { marks[m.id] = m } }
     func deleteMark(_ id: String) async throws { try await gate(); locked { marks[id] = nil; deleted.append(id) } }
     func postSessions(_ s: [ReadingSession]) async throws { try await gate(); XCTAssertLessThanOrEqual(s.count, 200); locked { sessions += s } }
 }

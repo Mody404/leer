@@ -7,59 +7,138 @@ struct NotebookView: View {
     @State private var groups: [Entry] = []
     @State private var typed = ""
     @State private var ready = false
+    @State private var color: HighlightColor?
+    @State private var style: HighlightStyle?
+    @State private var file: URL?
+    @AppStorage("cuaderno-orden") private var order = Order.recent
     private struct Entry: Identifiable { var book: Book; var marks: [Mark]; var id: String { book.id } }
+    enum Order: String, CaseIterable { case recent, place, title
+        var name: String { ["recent": "Los últimos primero", "place": "En el orden en que se subrayaron", "title": "Por título del libro"][rawValue]! }
+    }
 
+    private var filtered: Bool { color != nil || style != nil || !typed.isEmpty }
     private var shown: [Entry] {
-        guard !typed.isEmpty else { return groups }
-        return groups.compactMap { g in
-            let m = g.marks.filter { "\($0.text ?? "") \($0.note ?? "")".localizedStandardContains(typed) }
-            return m.isEmpty ? nil : Entry(book: g.book, marks: m)
+        let some: [Entry] = groups.compactMap { g in
+            let m = g.marks.filter(fits)
+            return m.isEmpty ? nil : Entry(book: g.book, marks: order == .recent ? m.reversed() : m)
         }
+        return order == .title ? some.sorted { $0.book.title.localizedStandardCompare($1.book.title) == .orderedAscending } : some
+    }
+    private func fits(_ m: Mark) -> Bool {
+        if let color, m.color != color { return false }
+        if let style, m.style != style { return false }
+        return typed.isEmpty || "\(m.text ?? "") \(m.note ?? "")".localizedStandardContains(typed)
+    }
+    private var usedStyles: [HighlightStyle] {
+        let used = Set(groups.flatMap { $0.marks.map(\.style) })
+        return HighlightStyle.allCases.filter { used.contains($0) }
     }
 
     var body: some View {
         List {
-            ForEach(shown) { g in
-                Section {
-                    ForEach(g.marks) { m in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Highlighted(text: m.text ?? "", color: m.color ?? .amarillo, style: m.style).font(.system(.callout, design: .serif)).lineLimit(8)
-                            if let n = m.note, !n.isEmpty { Text(n).font(.footnote).foregroundStyle(Color.quiet) }
-                        }
-                        .padding(.vertical, 4)
-                        .contextMenu { Button { UIPasteboard.general.string = m.text } label: { Label("Copiar", systemImage: "doc.on.doc") } }
-                    }
-                } header: {
-                    HStack {
-                        NavigationLink(value: g.book) { Text(g.book.title).font(.headline).foregroundStyle(Color.ink) }
-                        Spacer()
-                        ShareLink(item: Format.notes(title: g.book.title, authors: g.book.authors, marks: g.marks)) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Compartir los de \(g.book.title)")
-                    }.textCase(nil)
-                }
-                .listRowBackground(Color.surface)
-            }
+            if !groups.isEmpty { filters.listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden) }
+            if !ready { ForEach(0..<6, id: \.self) { _ in Ghost(height: 56).padding(.vertical, 4) }.listRowBackground(Color.surface) }
+            ForEach(shown) { g in section(g) }
         }
         .scrollContentBackground(.hidden).background(Color.page)
         .overlay {
-            if !ready { ProgressView() }
-            else if groups.isEmpty { Blank(icon: "highlighter", title: "Aún no has subrayado nada", text: "Mantén el dedo sobre el texto de un libro y elige Subrayar.") }
-            else if shown.isEmpty { Blank(icon: "magnifyingglass", title: "Nada con «\(typed)»") }
+            if ready && groups.isEmpty { Blank(icon: "highlighter", title: "Aún no has subrayado nada", text: "Mantén el dedo sobre el texto de un libro y elige Subrayar.") }
+            else if ready && shown.isEmpty { Blank(icon: "magnifyingglass", title: typed.isEmpty ? "Nada con esos filtros" : "Nada con «\(typed)»").allowsHitTesting(false) }
         }
         .searchable(text: $typed, prompt: "Buscar en tus subrayados")
         .navigationTitle("Tus subrayados")
+        .toolbar {
+            if !groups.isEmpty {
+                Menu {
+                    Picker("Orden", selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.name).tag($0) } }
+                    if let file { ShareLink(item: file) { Label("Exportar todo", systemImage: "square.and.arrow.up") } }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .accessibilityLabel("Ordenar y exportar")
+            }
+        }
         .task(id: model.changes) { await load() }
+    }
+
+    private var filters: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(HighlightColor.allCases, id: \.self) { c in
+                    let on = color == c
+                    Button { color = on ? nil : c; Haptic.tap() } label: {
+                        Circle().fill(Color(rgb: c.rgb)).frame(width: 26, height: 26)
+                            .overlay { if on { Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(Color(rgb: Tone.over(c.rgb))) } }
+                            .padding(4).overlay(Circle().strokeBorder(on ? Color.ink : Color.clear, lineWidth: 2))
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Solo en \(c.rawValue)").accessibilityAddTraits(on ? .isSelected : [])
+                }
+                if usedStyles.count > 1 || style != nil {
+                    if let style { Chip(text: style.name, removes: true) { self.style = nil } }
+                    else {
+                        Menu { ForEach(usedStyles, id: \.self) { s in Button(s.name) { style = s } } } label: { ChipLabel(text: "Estilo", icon: "chevron.down") }.accessibilityLabel("Filtrar por estilo")
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func section(_ g: Entry) -> some View {
+        Section {
+            ForEach(g.marks) { m in
+                Button { model.read(g.book, at: m.location) } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Highlighted(text: m.text ?? "", color: m.color ?? .amarillo, style: m.style).font(.system(.callout, design: .serif)).foregroundStyle(Color.ink).lineLimit(8).multilineTextAlignment(.leading)
+                        if let n = m.note, !n.isEmpty { Text(n).font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.leading) }
+                    }
+                    .padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityHint("Abre el libro por aquí")
+                .contextMenu {
+                    Button { model.read(g.book, at: m.location) } label: { Label("Abrir el libro por aquí", systemImage: "book") }
+                    Button { UIPasteboard.general.string = m.text; Haptic.tap() } label: { Label("Copiar", systemImage: "doc.on.doc") }
+                }
+            }
+        } header: {
+            HStack {
+                NavigationLink(value: g.book) { Text(g.book.title).font(.headline).foregroundStyle(Color.ink) }
+                Spacer()
+                ShareLink(item: Format.notes(title: g.book.title, authors: g.book.authors, marks: g.marks)) { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 32) }.accessibilityLabel("Compartir los de \(g.book.title)")
+            }.textCase(nil)
+        }
+        .listRowBackground(Color.surface)
     }
 
     private func load() async {
         let all = await model.store?.highlights() ?? []
-        var order: [String] = []
-        for m in all where !order.contains(m.bookId) { order.append(m.bookId) }
-        var out: [Entry] = []
+        var order: [String] = [], byBook: [String: [Mark]] = [:]
+        for m in all { if byBook[m.bookId] == nil { order.append(m.bookId) }; byBook[m.bookId, default: []].append(m) }
+        // The marks at once; the names that are not on the device, as they arrive.
+        let before = groups
+        var out: [Entry] = [], unnamed: [String] = []
         for id in order {
-            var book = model.downloads.items.first { $0.id == id }?.book
-            if book == nil { book = try? await model.api?.book(id) }
-            out.append(Entry(book: book ?? Book(id: id, title: "Libro sin conexión"), marks: all.filter { $0.bookId == id }.reversed()))
+            let book = model.localBook(id) ?? before.first { $0.id == id }?.book
+            if book == nil { unnamed.append(id) }
+            out.append(Entry(book: book ?? Book(id: id, title: "Buscando el título…"), marks: (byBook[id] ?? []).reversed()))
         }
-        if !Task.isCancelled { groups = out; ready = true }
+        groups = out; ready = true
+        await withTaskGroup(of: Void.self) { group in
+            for id in unnamed { group.addTask { await name(id) } }
+        }
+        if Task.isCancelled { return }
+        file = export(groups)
+    }
+    private func name(_ id: String) async {
+        let book = await model.book(id)
+        if Task.isCancelled { return }
+        if let i = groups.firstIndex(where: { $0.id == id }) { groups[i].book = book ?? Book(id: id, title: "Libro sin conexión") }
+    }
+
+    private func export(_ all: [Entry]) -> URL? {
+        guard !all.isEmpty else { return nil }
+        let text = all.map { Format.markdown(title: $0.book.title, authors: $0.book.authors, marks: $0.marks) }.joined(separator: "\n\n")
+        let to = FileManager.default.temporaryDirectory.appendingPathComponent("Subrayados.md")
+        do { try Data(text.utf8).write(to: to, options: .atomic) } catch { return nil }
+        return to
     }
 }

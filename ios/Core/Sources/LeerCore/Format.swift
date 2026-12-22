@@ -41,6 +41,18 @@ public enum Format {
         }
         return out.joined(separator: "\n\n") + "\n"
     }
+    /// The highlights of a book in Markdown, for the apps where people keep their notes.
+    public static func markdown(title: String, authors: [String], marks: [Mark]) -> String {
+        func plain(_ s: String) -> String { s.reduce(into: "") { if "\\*_`[]<>#".contains($1) { $0.append("\\") }; $0.append($1) } }
+        var out = ["# " + plain(title)], chapter = ""
+        if !authors.isEmpty { out.append(plain(authors.joined(separator: ", "))) }
+        for m in marks where m.color != nil {
+            if !m.label.isEmpty, m.label != chapter { chapter = m.label; out.append("## " + plain(chapter)) }
+            out.append((m.text ?? "").split(whereSeparator: \.isNewline).map { "> " + plain(String($0)) }.joined(separator: "\n"))
+            if let n = m.note, !n.isEmpty { out.append(plain(n)) }
+        }
+        return out.joined(separator: "\n\n") + "\n"
+    }
 }
 
 /// Calendar days as "2026-12-22", the way the server writes them.
@@ -57,6 +69,11 @@ public enum Day {
     }
     public static func of(_ ms: Int64, _ tz: TimeZone = .current) -> String { text(Date(timeIntervalSince1970: Double(ms) / 1000), tz) }
     public static func today() -> String { of(nowMs()) }
+    /// Minutes from Greenwich on that day, which half the year are not today's.
+    static func offset(_ day: String, _ tz: TimeZone) -> Int { tz.secondsFromGMT(for: date(day)?.addingTimeInterval(12 * 3600) ?? Date()) / 60 }
+    static func add(_ n: Int, to day: String) -> String {
+        date(day).flatMap { calendar(utc).date(byAdding: .day, value: n, to: $0) }.map { text($0, utc) } ?? day
+    }
     /// A date inside the period n steps away.
     public static func shift(_ period: Period, _ day: String, _ n: Int) -> String {
         guard let d = date(day) else { return day }

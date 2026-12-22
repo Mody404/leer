@@ -17,6 +17,7 @@ struct LoginView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Leer").font(.title(size: 44))
                 Text("Tu biblioteca, para seguir donde lo dejaste.").foregroundStyle(Color.quiet).padding(.bottom, 12)
+                if model.expired { Text("Tu sesión ha caducado. Vuelve a entrar: lo que has leído y descargado sigue aquí.").font(.subheadline).card() }
                 field("Servidor") {
                     TextField("libros.ejemplo.com", text: $server).keyboardType(.URL).textContentType(.URL).focused($focus, equals: .server)
                         .submitLabel(.next).onSubmit { focus = .username }.accessibilityLabel("Servidor")
@@ -50,7 +51,7 @@ struct LoginView: View {
     private func field(_ label: String, @ViewBuilder _ input: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet).accessibilityHidden(true)
-            input().padding(.horizontal, 14).frame(height: 50).background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
+            input().padding(.horizontal, 14).frame(minHeight: 50).background(Color.surface, in: RoundedRectangle(cornerRadius: min(14, Appearance.shared.corners.block)))
         }
     }
 

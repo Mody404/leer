@@ -7,6 +7,22 @@ struct AccountView: View {
     @State private var current = ""
     @State private var next = ""
     @State private var answer = ""
+    @State private var changing = false
+    @State private var leaving = false
+    @State private var refused = false
+    @AppStorage(Reminder.onKey) private var reminder = false
+    @AppStorage(Reminder.minutesKey) private var minutes = Reminder.usual
+    @Environment(\.openURL) private var openURL
+
+    /// The hour of the reminder, as the picker wants it.
+    private var hour: Binding<Date> {
+        Binding<Date>(
+            get: { Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date() },
+            set: { d in
+                let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+                minutes = (c.hour ?? 21) * 60 + (c.minute ?? 30)
+            })
+    }
 
     var body: some View {
         NavigationStack {
@@ -17,24 +33,54 @@ struct AccountView: View {
                     if model.user?.role == .admin { NavigationLink("Administración") { AdminView() } }
                 }
                 Section { NavigationLink { AppearanceView() } label: { Label("Aspecto de la app", systemImage: "paintpalette") } }
+                Section {
+                    Toggle("Recordatorio diario", isOn: Binding<Bool>(get: { reminder }, set: { turn($0) })).tint(Color.leaf)
+                    if reminder { DatePicker("Hora", selection: hour, displayedComponents: .hourAndMinute) }
+                } footer: {
+                    if refused {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Leer no tiene permiso para enviar avisos.")
+                            Button("Abrir los Ajustes del dispositivo") { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.font(.footnote.weight(.semibold))
+                        }
+                    } else { Text("Un aviso al día para leer un rato. Lo pone el propio dispositivo.") }
+                }
                 Section("Cambiar la contraseña") {
                     SecureField("Contraseña actual", text: $current).textContentType(.password)
                     SecureField("Contraseña nueva (8 o más caracteres)", text: $next).textContentType(.newPassword)
-                    Button("Cambiar") { change() }.disabled(current.isEmpty || next.count < 8)
+                    Button("Cambiar") { change() }.disabled(changing || current.isEmpty || next.count < 8)
                     if !answer.isEmpty { Text(answer).font(.subheadline).foregroundStyle(Color.quiet) }
                 }
                 Section {
-                    Button("Cerrar sesión", role: .destructive) { Task { dismiss(); await model.signOut() } }
+                    Button(leaving ? "Cerrando la sesión…" : "Cerrar sesión", role: .destructive) { leaving = true; Task { await model.signOut() } }.disabled(leaving)
                 } footer: { Text("Tus descargas y tu progreso se quedan guardados en este dispositivo. Para usar otro servidor, cierra sesión y escribe su dirección al entrar.") }
             }
             .navigationTitle("Tu cuenta").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Listo") { dismiss() } }
+            // The wheel goes by many hours before it stops.
+            .task(id: minutes) {
+                guard reminder else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                if !Task.isCancelled { await schedule() }
+            }
         }
     }
 
+    private func turn(_ on: Bool) {
+        refused = false
+        reminder = on
+        if on { Task { await schedule() } } else { Reminder.stop() }
+    }
+    private func schedule() async {
+        let ok = await Reminder.start(minutes: minutes)
+        if !reminder { Reminder.stop() } // turned off while asking
+        else if !ok { reminder = false; refused = true }
+    }
+
     private func change() {
+        changing = true
         Task {
-            do { try await model.api?.changePassword(current: current, next: next); answer = "Contraseña cambiada"; current = ""; next = "" }
+            defer { changing = false }
+            do { try await model.api?.changePassword(current: current, next: next); answer = "Contraseña cambiada"; current = ""; next = ""; Haptic.done() }
             catch { answer = (error as? APIError)?.message ?? "Sin conexión. Inténtalo de nuevo." }
         }
     }
@@ -55,7 +101,7 @@ struct AdminView: View {
 
     var body: some View {
         List {
-            if !problem.isEmpty { Text(problem).foregroundStyle(.red) }
+            if !problem.isEmpty { Text(problem).foregroundStyle(.red); Button("Reintentar") { problem = ""; Task { await load() } } }
             Section("Usuarios") {
                 ForEach(users) { u in
                     Menu {
@@ -83,7 +129,7 @@ struct AdminView: View {
                     scanning = true
                     Task {
                         defer { scanning = false }
-                        do { if let r = try await model.api?.rescan() { scan = "\(r.added) nuevos, \(r.updated) cambiados, \(r.missing) que ya no están"; model.touched() } } catch { scan = model.message(error) }
+                        do { if let r = try await model.api?.rescan() { scan = "\(r.added) nuevos, \(r.updated) cambiados, \(r.missing) que ya no están"; model.reload() } } catch { scan = model.message(error) }
                     }
                 }.disabled(scanning)
             } footer: { Text(scan) }

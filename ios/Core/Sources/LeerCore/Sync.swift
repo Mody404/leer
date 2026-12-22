@@ -16,6 +16,8 @@ public actor Sync {
     private var timer: Task<Void, Never>?
     private var running: Task<Void, Never>?
     private var again = false
+    /// When the server's version of each book was last seen.
+    private var seen: [String: Date] = [:]
 
     public init(store: Store, api: any SyncAPI, openWait: Duration = .seconds(4)) {
         self.store = store; self.api = api; self.openWait = openWait
@@ -23,37 +25,53 @@ public actor Sync {
 
     /// Where to open a book: the newest of this device and the server. Never fails, and never takes long.
     public func open(_ bookId: String) async -> Opening {
-        let local = await store.position(bookId)
+        let api = self.api
+        let answer = await inTime { try await api.progress(bookId) }
+        if answer != nil { await learnClock(); seen[bookId] = Date() }
+        let entry = await store.entry(bookId), local = entry?.position
         let lost = await store.takeReplaced(bookId)
         let kept = Opening(position: local, previous: lost.flatMap { $0.location == local?.location ? nil : $0 })
-        guard let answer = await firstAnswer(bookId), let remote = answer else {
-            if local != nil { later() }
+        guard let answer else {
+            if entry?.dirty == true { later() }
             return kept
         }
-        guard let local else {
+        guard let remote = answer else {
+            // The server knew about it once and no longer does.
+            if entry != nil { await store.sendAgain(bookId); later() }
+            return kept
+        }
+        guard let entry, let local else {
             await store.adopt(bookId, remote)
             return Opening(position: remote, previous: nil)
         }
-        if remote.updatedAt > local.updatedAt {
+        // Sent with this device's clock running ahead; the server wrote down the right time.
+        let now = await store.serverNow()
+        let fromTheFuture = !entry.dirty && entry.refused != true && local.updatedAt > now + Store.slack
+        if remote.updatedAt > local.updatedAt || fromTheFuture {
             await store.adopt(bookId, remote)
             let from = lost ?? local
             return Opening(position: remote, previous: from.location == remote.location ? nil : from)
         }
-        if remote.updatedAt < local.updatedAt { later() }
+        if remote.updatedAt < local.updatedAt {
+            // Already sent, and yet the server has something older: it was put back from a copy.
+            if !entry.dirty, remote.location != local.location { await store.sendAgain(bookId) }
+            later()
+        }
         return kept
     }
 
-    /// nil when the server cannot be asked in time; .some(nil) when it knows nothing about the book.
-    private func firstAnswer(_ bookId: String) async -> Position?? {
-        let api = self.api, wait = openWait
-        return await withTaskGroup(of: Optional<Optional<Position>>.self) { group in
-            group.addTask { do { return .some(try await api.progress(bookId)) } catch { return nil } }
+    /// nil when the server cannot be asked, or not in time.
+    private func inTime<T: Sendable>(_ ask: @escaping @Sendable () async throws -> T) async -> T? {
+        let wait = openWait
+        return await withTaskGroup(of: Optional<T>.self) { group in
+            group.addTask { try? await ask() }
             group.addTask { try? await Task.sleep(for: wait); return nil }
             let first = await group.next() ?? nil
             group.cancelAll()
             return first
         }
     }
+    private func learnClock() async { if let o = api.clockOffset { await store.learnClock(o) } }
 
     /// One upload, 5 seconds after the last change.
     public func later() {
@@ -80,37 +98,61 @@ public actor Sync {
         running = nil
     }
 
-    /// Runs one upload. What the server refuses for good is given up, so the rest does not wait behind it.
-    private func attempt(_ work: () async throws -> Void) async throws {
-        do { try await work() } catch let e as APIError where e.isFinal {}
+    /// Runs one upload. What the server refuses for good is given up, and what it chokes on is left for another time, so the
+    /// rest does not wait behind either. With nobody at the other end, or signed out, there is no point in going on.
+    private func attempt(_ failures: inout Int, _ work: () async throws -> Void, refused: () async -> Void) async throws {
+        do { try await work() } catch let e as APIError where e.isFinal { await refused() } catch let e as APIError where [401, 408, 429].contains(e.status) { throw e } catch let e as URLError { throw e } catch let e as CancellationError { throw e } catch {
+            failures += 1
+            if failures >= 3 { throw error }
+        }
     }
 
     private func send() async throws {
-        for (bookId, p) in await store.dirty() {
-            try await attempt {
-                if case .serverIsNewer(let theirs) = try await api.putProgress(bookId, p) { await store.lost(bookId, sent: p, to: theirs) }
-            }
-            await store.markSynced(bookId, p.updatedAt)
+        let store = self.store, api = self.api
+        var failures = 0
+        await learnClock()
+        for (bookId, _) in await store.dirty() {
+            try await attempt(&failures) {
+                try await self.look(bookId)
+                guard let e = await store.entry(bookId), e.dirty else { return }
+                let p = e.position
+                switch try await api.putProgress(bookId, p) {
+                case .saved: await store.markSynced(bookId, p.updatedAt)
+                case .serverIsNewer(let theirs): await store.lost(bookId, sent: p, to: theirs)
+                }
+                self.seen[bookId] = Date()
+            } refused: { if let p = await store.position(bookId) { await store.refuse(bookId, p.updatedAt) } }
         }
         let sessions = await store.sessions()
         for start in stride(from: 0, to: sessions.count, by: Self.batch) {
-            let part = Array(sessions[start..<min(start + Self.batch, sessions.count)])
-            try await attempt { try await api.postSessions(part) }
-            await store.sent(Set(part.map(\.id)))
+            let part = Array(sessions[start..<min(start + Self.batch, sessions.count)]), ids = Set(part.map(\.id))
+            try await attempt(&failures) { try await api.postSessions(part); await store.sent(ids) } refused: { await store.sent(ids) }
         }
         for (mark, version) in await store.uploads() {
-            try await attempt { try await api.putMark(mark) }
-            await store.uploaded(mark.id, version)
+            try await attempt(&failures) { try await api.putMark(mark); await store.uploaded(mark.id, version) } refused: { await store.refuseMark(mark.id, version) }
         }
         for id in await store.deletions() {
-            try await attempt { try await api.deleteMark(id) }
-            await store.deleted(id)
+            try await attempt(&failures) { try await api.deleteMark(id); await store.deleted(id) } refused: { await store.deleted(id) }
         }
+    }
+
+    /// Before writing over a place not seen for a while: another device may have read on since.
+    private func look(_ bookId: String) async throws {
+        if let at = seen[bookId], (0..<600).contains(Date().timeIntervalSince(at)) { return }
+        let theirs = try await api.progress(bookId)
+        await learnClock()
+        seen[bookId] = Date()
+        guard let theirs, let e = await store.entry(bookId), let base = e.base, theirs.updatedAt > base, theirs.updatedAt < e.position.updatedAt else { return }
+        await store.overtaken(bookId, by: theirs)
     }
 
     /// This book's bookmarks and highlights, brought up to date with the server when it can be reached.
     public func marks(_ bookId: String) async -> [Mark] {
-        if let remote = try? await api.marks(bookId) { await store.merge(bookId, remote: remote) }
+        let api = self.api, asked = await store.moment()
+        let mine = await store.marks(bookId)
+        // With some to show, a slow server does not keep them waiting.
+        let remote = mine.isEmpty ? try? await api.marks(bookId) : await inTime { try await api.marks(bookId) }
+        if let remote { await store.merge(bookId, remote: remote, asked: asked) }
         return await store.marks(bookId)
     }
 }

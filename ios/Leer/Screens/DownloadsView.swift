@@ -3,31 +3,148 @@ import SwiftUI
 
 struct DownloadsView: View {
     @EnvironmentObject private var downloads: Downloads
+    @EnvironmentObject private var model: AppModel
+    @State private var selecting = false
+    @State private var chosen: Set<String> = []
+    @State private var finished: Set<String> = []
+    @State private var asking: Removal?
+    @AppStorage("descargas-orden") private var order = Order.recent
+    @AppStorage(Preferences.keepNextKey) private var keepNext = false
+    @AppStorage(Preferences.removeFinishedKey) private var removeFinished = false
+    @AppStorage(Preferences.onlyWifiKey) private var onlyWifi = true
+
+    enum Order: String, CaseIterable { case recent, title, author, size
+        var name: String { ["recent": "Últimos descargados", "title": "Título", "author": "Autor", "size": "Los que más ocupan"][rawValue]! }
+    }
+    /// What is about to be removed, once confirmed.
+    private struct Removal { var ids: Set<String>; var title: String }
+
+    private var shown: [Downloads.Item] {
+        func before(_ a: String, _ b: String) -> Bool { a.localizedStandardCompare(b) == .orderedAscending }
+        switch order {
+        case .recent: return downloads.items
+        case .title: return downloads.items.sorted { before($0.book.title, $1.book.title) }
+        case .author: return downloads.items.sorted { before($0.book.authors.first ?? "", $1.book.authors.first ?? "") }
+        case .size: return downloads.items.sorted { $0.bytes > $1.bytes }
+        }
+    }
+    private var done: Set<String> { Set(downloads.items.map(\.id).filter { finished.contains($0) }) }
 
     var body: some View {
         List {
-            Section {
-                ForEach(downloads.items) { item in
-                    NavigationLink(value: item.book) {
-                        HStack(spacing: 14) {
-                            Cover(book: item.book, width: 42)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(item.book.title).font(.callout.weight(.medium)).lineLimit(2)
-                                Text(item.book.authors.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet).lineLimit(1)
-                                Text(Format.size(item.bytes)).font(.caption).foregroundStyle(Color.quiet)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                }
-                .onDelete { for i in $0.map({ downloads.items[$0].id }) { downloads.remove(i) } }
-            } footer: {
-                if !downloads.items.isEmpty { Text("\(Format.size(downloads.items.reduce(0) { $0 + $1.bytes })) en total. Desliza un libro para quitarlo.") }
-            }
-            .listRowBackground(Color.surface)
+            if !downloads.coming.isEmpty { coming }
+            if downloads.items.isEmpty {
+                Section { Blank(icon: "arrow.down.circle", title: "Aún no has descargado ningún libro", text: "Descarga un libro desde su ficha para leerlo sin conexión.") }.listRowBackground(Color.clear)
+            } else { books }
+            if !selecting { automatic }
         }
         .scrollContentBackground(.hidden).background(Color.page)
-        .overlay { if downloads.items.isEmpty { Blank(icon: "arrow.down.circle", title: "Aún no has descargado ningún libro", text: "Descarga un libro desde su ficha para leerlo sin conexión.") } }
-        .navigationTitle("Descargas")
+        .navigationTitle(selecting ? (chosen.isEmpty ? "Elige libros" : chosen.count == 1 ? "1 elegido" : "\(chosen.count) elegidos") : "Descargas")
+        .toolbar { tools }
+        .safeAreaInset(edge: .bottom) { if selecting { removeBar } }
+        .confirmationDialog(asking?.title ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { r in
+            Button("Quitar del dispositivo", role: .destructive) { remove(r.ids) }
+        } message: { r in Text("Se liberan \(Format.size(bytes(r.ids))). Podrás volver a descargarlos, y tu progreso y tus subrayados no se borran.") }
+        .task(id: "\(model.changes)-\(downloads.items.count)") { await look() }
+        .onChange(of: downloads.items.isEmpty) { none in if none { selecting = false } }
+    }
+
+    private var coming: some View {
+        Section("Descargando") {
+            ForEach(downloads.coming) { b in
+                HStack(spacing: 14) {
+                    Cover(book: b, width: 42)
+                    VStack(alignment: .leading, spacing: 8) { Text(b.title).font(.callout.weight(.medium)).lineLimit(1); Meter(value: downloads.busy[b.id] ?? 0) }
+                    Button { downloads.cancel(b.id) } label: { Image(systemName: "xmark").foregroundStyle(Color.quiet).frame(width: 44, height: 44) }.buttonStyle(.plain).accessibilityLabel("Cancelar la descarga de \(b.title)")
+                }
+            }
+            if let batch = downloads.batch {
+                HStack {
+                    Text("\(batch.name): \(batch.done) de \(batch.total)").font(.footnote).foregroundStyle(Color.quiet)
+                    Spacer()
+                    Button("Cancelar la serie") { downloads.cancelBatch() }.font(.footnote.weight(.semibold)).buttonStyle(.borderless)
+                }
+            }
+        }
+        .listRowBackground(Color.surface)
+    }
+
+    private var books: some View {
+        Section {
+            ForEach(shown) { item in
+                if selecting {
+                    Button { toggle(item.id) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: chosen.contains(item.id) ? "checkmark.circle.fill" : "circle").imageScale(.large).foregroundStyle(chosen.contains(item.id) ? Color.leaf : Color.quiet)
+                            line(item)
+                        }
+                    }
+                    .buttonStyle(.plain).accessibilityAddTraits(chosen.contains(item.id) ? .isSelected : [])
+                } else {
+                    NavigationLink(value: item.book) { line(item) }.bookMenu(item.book)
+                        .swipeActions { Button("Quitar", role: .destructive) { downloads.remove(item.id) } }
+                }
+            }
+        } footer: {
+            Text((downloads.items.count == 1 ? "1 libro, " : "\(downloads.items.count) libros, ") + "\(Format.size(downloads.totalBytes)) en total.")
+        }
+        .listRowBackground(Color.surface)
+    }
+    private func line(_ item: Downloads.Item) -> some View {
+        BookLine(book: item.book, detail: Format.size(item.bytes) + (finished.contains(item.id) ? ", terminado" : ""))
+    }
+
+    private var automatic: some View {
+        Section {
+            Toggle("Descargar el siguiente de la serie", isOn: $keepNext)
+            Toggle("Quitar los libros al terminarlos", isOn: $removeFinished)
+            Toggle("Solo con Wi-Fi", isOn: $onlyWifi).disabled(!keepNext)
+        } header: { Text("Automático") } footer: { Text("El siguiente se descarga cuando te queda poco del que estás leyendo. Los libros que descargas tú usan cualquier conexión.") }
+        .tint(Color.leaf)
+        .listRowBackground(Color.surface)
+    }
+
+    @ToolbarContentBuilder private var tools: some ToolbarContent {
+        ToolbarItem(placement: .navigationBarTrailing) {
+            if selecting { Button("Listo") { selecting = false; chosen = [] } }
+            else if !downloads.items.isEmpty {
+                Menu {
+                    Picker("Orden", selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.name).tag($0) } }
+                    Button { chosen = []; selecting = true } label: { Label("Elegir varios", systemImage: "checkmark.circle") }
+                    if !done.isEmpty { Button(role: .destructive) { ask(done, all: true) } label: { Label("Quitar los terminados (\(done.count))", systemImage: "trash") } }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .accessibilityLabel("Ordenar y quitar")
+            }
+        }
+    }
+
+    private var removeBar: some View {
+        HStack {
+            Button(chosen.count == downloads.items.count ? "Ninguno" : "Todos") { chosen = chosen.count == downloads.items.count ? [] : Set(downloads.items.map(\.id)) }.frame(minHeight: 44)
+            Spacer()
+            Button(chosen.isEmpty ? "Quitar" : "Quitar (\(Format.size(bytes(chosen))))", role: .destructive) { ask(chosen, all: false) }.disabled(chosen.isEmpty).frame(minHeight: 44)
+        }
+        .font(.callout.weight(.semibold)).padding(.horizontal, 20).padding(.vertical, 4).background(.bar)
+    }
+
+    private func toggle(_ id: String) { if chosen.contains(id) { chosen.remove(id) } else { chosen.insert(id) } }
+    private func bytes(_ ids: Set<String>) -> Double { downloads.items.filter { ids.contains($0.id) }.reduce(0) { $0 + $1.bytes } }
+    private func ask(_ ids: Set<String>, all: Bool) {
+        let what = ids.count == 1 ? "1 libro" : "\(ids.count) libros"
+        asking = Removal(ids: ids, title: all ? "¿Quitar \(what) que ya has terminado?" : "¿Quitar \(what) del dispositivo?")
+    }
+    private func remove(_ ids: Set<String>) {
+        withAnimation { downloads.remove(ids) }
+        selecting = false; chosen = []
+        Haptic.done()
+    }
+    private func look() async {
+        guard let store = model.store else { return }
+        var out: Set<String> = []
+        for item in downloads.items {
+            let mine = await store.position(item.id)
+            if mine?.finished ?? item.book.finished ?? false { out.insert(item.id) }
+        }
+        if !Task.isCancelled { finished = out }
     }
 }

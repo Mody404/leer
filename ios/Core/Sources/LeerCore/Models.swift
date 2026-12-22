@@ -83,8 +83,20 @@ public struct Mark: Codable, Identifiable, Equatable, Sendable {
     public init(id: String = UUID().uuidString.lowercased(), bookId: String, location: String, label: String, createdAt: Int64 = nowMs(),
                 color: HighlightColor? = nil, text: String? = nil, note: String? = nil) {
         self.id = id; self.bookId = bookId; self.location = location; self.createdAt = createdAt; self.color = color
-        // The server turns away anything longer.
-        self.label = String(label.prefix(300)); self.text = text.map { String($0.prefix(4000)) }; self.note = note.map { String($0.prefix(4000)) }
+        self.label = label; self.text = text; self.note = note
+        self = fitted()
+    }
+    /// The server turns away anything longer, and it counts as JavaScript does: an accent of its own or an emoji is more than one.
+    func fitted() -> Mark {
+        func cut(_ s: String, _ n: Int) -> String {
+            if s.utf16.count <= n { return s }
+            var out = String(s.prefix(n))
+            while out.utf16.count > n { out.removeLast(max(1, (out.utf16.count - n) / 12)) }
+            return out
+        }
+        var m = self
+        m.label = cut(label, 300); m.text = text.map { cut($0, 4000) }; m.note = note.map { cut($0, 4000) }
+        return m
     }
 }
 

@@ -1,129 +1,335 @@
 import XCTest
 
-/// test1 runs with the server on; test2 afterwards, with it off.
+/// Each test prepares what it needs, so any of them can run alone and a failure does not hide the rest. They run in alphabetical
+/// order against a server with the books of ci/ios/library.mjs; test2Offline runs on its own afterwards, with the server off.
 final class ReadingTests: XCTestCase {
     private let app = XCUIApplication()
 
     override func setUp() { continueAfterFailure = false }
+
+    // MARK: Looking
 
     private func photo(_ name: String) {
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         a.name = name; a.lifetime = .keepAlways
         add(a)
     }
+    private func fail(_ what: String, line: UInt) { photo("fallo"); XCTFail("\(what)\n\(app.debugDescription.prefix(6000))", line: line) }
     @discardableResult
     private func see(_ e: XCUIElement, _ seconds: TimeInterval = 20, line: UInt = #line) -> XCUIElement {
-        if !e.waitForExistence(timeout: seconds) { photo("fallo"); XCTFail("no aparece \(e)\n\(app.debugDescription.prefix(6000))", line: line) }
+        if !e.waitForExistence(timeout: seconds) { fail("no aparece \(e)", line: line) }
         return e
     }
-    private func gone(_ e: XCUIElement, line: UInt = #line) {
-        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: e)
-        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 10), .completed, "sigue ahí \(e)", line: line)
+    /// Looks again and again until it is so.
+    private func until(_ seconds: TimeInterval = 10, _ so: @escaping () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        repeat {
+            if so() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        } while Date() < end
+        return so()
+    }
+    private func gone(_ e: XCUIElement, line: UInt = #line) { if !until(10, { !e.exists }) { fail("sigue ahí \(e)", line: line) } }
+    /// Waits for the screen to stop moving: two pictures in a row the same.
+    private func still(_ seconds: TimeInterval = 5) {
+        var before = XCUIScreen.main.screenshot().pngRepresentation
+        _ = until(seconds) {
+            let now = XCUIScreen.main.screenshot().pngRepresentation
+            defer { before = now }
+            return now == before
+        }
     }
     private func text(_ part: String) -> XCUIElement { app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
     private func button(_ part: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", part)).firstMatch }
+    private func button(oneOf names: [String]) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label IN %@", names as NSArray)).firstMatch }
+    /// Every page of a chapter is in the tree at once, one beside the other: this one is on the page in sight.
+    private func inSight(_ part: String) -> Bool {
+        let e = text(part)
+        guard e.exists else { return false }
+        let x = e.frame.minX
+        return x >= 0 && x < app.frame.width
+    }
+    /// The text of a page takes long to be told on a slow Mac: over 40 seconds has been seen on an iPad.
+    private func seePage(_ part: String, line: UInt = #line) { if !until(90, { self.inSight(part) }) { fail("no está a la vista: \(part)", line: line) } }
     private func point(_ x: Double, _ y: Double) -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
-    /// iPhone has the tabs at the bottom, iPad at the top; both are buttons with the tab's name.
-    private func tab(_ name: String) { see(app.buttons[name].firstMatch).tap() }
-    private func pause(_ s: TimeInterval) { Thread.sleep(forTimeInterval: s) }
 
-    func test1Reading() {
+    // MARK: Getting there
+
+    /// Starts the app, and signs in if it asks to.
+    private func enter(picture: Bool = false, line: UInt = #line) {
         app.launch()
-        let server = see(app.textFields["Servidor"], 60)
-        photo("01-entrar")
-        server.tap(); server.typeText("http://localhost:8099")
+        let server = app.textFields["Servidor"], library = app.buttons["Biblioteca"].firstMatch
+        if !until(60, { server.exists || library.exists }) { fail("la app no arranca", line: line) }
+        guard server.exists else { return }
+        if picture { photo("01-entrar") }
+        server.tap()
+        if let old = server.value as? String, old != server.placeholderValue, !old.isEmpty { server.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count)) }
+        server.typeText("http://localhost:8099")
         let user = app.textFields["Usuario"]; user.tap(); user.typeText("prueba")
         app.buttons["Ver la contraseña"].tap()
         let password = see(app.textFields["Contraseña"]); password.tap(); password.typeText("prueba-local-123\n")
-        let later = app.buttons.matching(NSPredicate(format: "label IN {'Not Now', 'Ahora no'}")).firstMatch
+        let later = button(oneOf: ["Not Now", "Ahora no"])
+        if !until(30, { later.exists || library.exists }) { fail("no entra", line: line) }
+        // The system offers to keep the password, now or in a moment, over everything else.
         if later.waitForExistence(timeout: 4) { later.tap() }
+        see(library, line: line)
+    }
+    /// iPhone has the tabs at the bottom, iPad at the top; both are buttons with the tab's name.
+    private func tab(_ name: String, line: UInt = #line) { see(app.buttons[name].firstMatch, line: line).tap() }
+    private func back() { app.navigationBars.buttons.firstMatch.tap() }
 
-        see(text("Recién llegados"), 30); pause(1); photo("02-leyendo")
+    /// The page of a book, from the library.
+    private func show(_ title: String, line: UInt = #line) {
         tab("Biblioteca")
-        see(button("El faro")); pause(1); photo("03-biblioteca")
+        see(button(title), line: line).tap()
+        see(button(oneOf: ["Leer", "Continuar"]), line: line)
+    }
+    private func read(_ title: String, line: UInt = #line) {
+        show(title, line: line)
+        button(oneOf: ["Leer", "Continuar"]).tap()
+    }
+    private func showBars(line: UInt = #line) {
+        if app.buttons["Índice"].exists { return }
+        point(0.5, 0.75).tap()
+        see(app.buttons["Índice"], line: line)
+    }
+    private func hideBars(line: UInt = #line) {
+        if app.buttons["Índice"].exists { point(0.5, 0.6).tap() }
+        gone(app.buttons["Índice"], line: line)
+    }
+    private func closeBook(line: UInt = #line) {
+        showBars(line: line)
+        app.buttons["Cerrar el libro"].tap()
+        see(button(oneOf: ["Leer", "Continuar"]), line: line)
+    }
+    /// Opens an epub at the beginning of a chapter, wherever it had been left, with nothing over the page.
+    private func open(_ title: String, chapter: String, line: UInt = #line) {
+        read(title, line: line)
+        see(app.webViews.firstMatch, 40, line: line)
+        see(text("del capítulo"), 90, line: line)
+        still()
+        showBars(line: line)
+        app.buttons["Índice"].tap()
+        see(button("Capítulo \(chapter)"), line: line).tap()
+        seePage("Párrafo 1 del capítulo \(chapter)", line: line)
+        if app.buttons["Quedarse aquí"].waitForExistence(timeout: 3) { app.buttons["Quedarse aquí"].tap(); gone(app.buttons["Quedarse aquí"], line: line) }
+        still()
+    }
+    /// What is written under the page: "12 de 40".
+    private var foot: XCUIElement { app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "\\d+ de \\d+.*")).firstMatch }
+    private func nextPage() {
+        let before = foot.exists ? foot.label : ""
+        point(0.93, 0.5).tap()
+        _ = until(4) { self.foot.exists && self.foot.label != before }
+        still(3)
+    }
+    private var underline: XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Subrayar'")).firstMatch }
+
+    // MARK: With the server
+
+    func test1Reading() {
+        enter(picture: true)
+        see(text("Recién llegados"), 30); still(); photo("02-leyendo")
+    }
+
+    func test3Download() {
+        enter()
+        tab("Biblioteca")
+        see(button("El faro")); still(); photo("03-biblioteca")
         button("El faro").tap()
-        see(app.buttons["Descargar"]).tap()
-        see(app.buttons["Quitar descarga"]); photo("04-libro")
-        app.buttons["Leer"].firstMatch.tap()
-        see(text("capítulo uno"), 40); pause(2); photo("05-pagina")
+        let done = button(oneOf: ["Descargado", "Quitar descarga"]), get = app.buttons["Descargar"]
+        XCTAssertTrue(until(20) { done.exists || get.exists })
+        if !done.exists { get.tap() }
+        see(done); photo("04-libro")
+    }
+
+    func test4BarsAndSettings() {
+        enter(); open("El faro", chapter: "uno")
+        see(text("capítulo uno")); photo("05-pagina")
 
         // The bars, with one tap in the middle; the settings.
         point(0.5, 0.75).tap()
         see(app.buttons["Cerrar el libro"]); photo("06-barras")
         app.buttons["Ajustes de lectura"].tap()
-        see(app.buttons["Tema sepia"]).tap(); pause(1); photo("07-ajustes")
+        see(app.buttons["Tema sepia"]).tap()
+        XCTAssertTrue(until { self.app.buttons["Tema sepia"].isSelected }); still(); photo("07-ajustes")
+        app.buttons["Tema automático"].tap()
         point(0.5, 0.2).tap(); gone(app.navigationBars["Ajustes de lectura"])
-        if app.buttons["Índice"].exists { point(0.5, 0.6).tap() }
-        gone(app.buttons["Índice"])
+        hideBars(); still()
 
         // Two taps at the edge bring the bars and leave the page where it was.
-        pause(1)
         point(0.93, 0.6).doubleTap()
-        see(app.buttons["Índice"]); pause(1)
+        see(app.buttons["Índice"]); still()
         XCTAssertTrue(text("Capítulo uno").exists)
         photo("08-doble-toque")
-        point(0.5, 0.6).tap(); gone(app.buttons["Índice"])
+        hideBars()
+    }
 
-        // Underline a word.
-        pause(1)
+    func test5Underline() {
+        enter(); open("El faro", chapter: "uno")
         point(0.35, 0.7).press(forDuration: 1.2)
-        let underline = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Subrayar'")).firstMatch
         see(underline, 8); photo("09-menu"); underline.tap()
-        pause(1.5); photo("10-subrayado")
+        gone(underline); still(); photo("10-subrayado")
         point(0.35, 0.7).tap()
-        see(app.buttons["Estilo Ondas"], 8).tap(); pause(1); photo("10b-estilos")
-        app.buttons["Color rosa"].tap(); pause(0.5)
-        app.swipeDown(velocity: .fast); pause(1.5); photo("10c-ondas")
+        see(app.buttons["Estilo Ondas"], 8)
+        for style in ["Relleno", "Rotulador", "Línea", "Doble línea", "Punteado", "Ondas", "Rayas", "Lunares", "Cuadros", "Recuadro", "Tachado"] {
+            XCTAssertTrue(app.buttons["Estilo \(style)"].exists, "falta el estilo \(style)")
+        }
+        app.buttons["Estilo Ondas"].tap()
+        XCTAssertTrue(until { self.app.buttons["Estilo Ondas"].isSelected }); photo("10b-estilos")
+        app.buttons["Color rosa"].tap()
+        XCTAssertTrue(until { self.app.buttons["Color rosa"].isSelected })
+        app.swipeDown(velocity: .fast); gone(app.buttons["Color rosa"]); still(); photo("10c-ondas")
         point(0.5, 0.88).tap()
         see(app.buttons["Índice"]).tap()
-        see(app.buttons["Subrayados"]).tap(); pause(1); photo("11-lista")
+        see(app.buttons["Subrayados"]).tap()
+        XCTAssertTrue(until { self.app.buttons["Subrayados"].isSelected }); still(); photo("11-lista")
         XCTAssertFalse(text("Mantén el dedo").exists, "el subrayado no está en la lista")
+    }
 
-        // Go to a chapter from the contents, and come back.
-        app.buttons["Capítulos"].tap()
+    /// Goes to a chapter from the contents, and comes back.
+    func test6Contents() {
+        enter(); open("El faro", chapter: "uno")
+        showBars(); app.buttons["Índice"].tap()
         see(button("Capítulo dos")).tap()
-        see(text("capítulo dos")); see(button("Volver al")); photo("12-capitulo-dos")
+        seePage("Párrafo 1 del capítulo dos"); see(button("Volver al")); photo("12-capitulo-dos")
         button("Volver al").tap()
-        see(text("capítulo uno"))
+        seePage("Párrafo 1 del capítulo uno")
+    }
 
-        // Out loud.
+    func test7OutLoud() {
+        enter(); open("El faro", chapter: "uno")
         point(0.5, 0.88).tap()
         see(app.buttons["Leer en voz alta"]).tap()
-        see(app.buttons["Pausar"], 20); pause(2); photo("13-voz")
+        see(app.buttons["Pausar"], 20); photo("13-voz")
         app.buttons["Dejar de escuchar"].tap(); gone(app.buttons["Dejar de escuchar"])
+    }
 
-        // Turn pages into the next chapter, and leave.
-        for _ in 0..<16 where !text("del capítulo dos").exists { point(0.93, 0.5).tap(); pause(0.8) }
-        see(text("del capítulo dos"), 3)
-        point(0.5, 0.5).tap()
+    func test8TurnPagesAndSearch() {
+        enter(); open("El faro", chapter: "uno")
+        for _ in 0..<16 where !inSight("Párrafo 1 del capítulo dos") { nextPage() }
+        XCTAssertTrue(inSight("Párrafo 1 del capítulo dos"), "pasando páginas no se llega al capítulo dos")
+        showBars()
         see(app.buttons["Buscar en el libro"]).tap()
         let box = see(app.searchFields.firstMatch); box.tap(); box.typeText("mapa\n")
         see(button("…")); photo("14-buscar")
         app.buttons["Listo"].tap()
         see(app.buttons["Cerrar el libro"]).tap()
         see(app.buttons["Continuar"]); photo("15-continuar")
+    }
 
-        // The PDF, without downloading it first.
-        app.navigationBars.buttons.firstMatch.tap()
-        see(button("Apuntes de marea")).tap()
-        see(app.buttons["Leer"].firstMatch).tap()
-        see(text("Página 1 de 12"), 30); pause(1); photo("16-pdf")
-        point(0.5, 0.5).tap()
-        see(app.buttons["Índice"]).tap()
+    /// The PDF, without downloading it first.
+    func test9Pdf() {
+        enter(); read("Apuntes de marea")
+        see(text("de 12"), 60)
+        if !text("Página 1 de 12").exists { // read before: back to the start
+            showBars(); app.buttons["Índice"].tap(); see(button("Primera parte")).tap()
+        }
+        see(text("Página 1 de 12"), 30); still(); photo("16-pdf")
+        showBars()
+        app.buttons["Índice"].tap()
         see(button("Segunda parte")).tap()
-        see(text("Página 7 de 12")); pause(1); photo("17-pdf-parte-dos")
-        point(0.5, 0.5).tap()
-        see(app.buttons["Cerrar el libro"]).tap()
-        tab("Recap"); pause(2); photo("18-recap")
-        tab("Leyendo"); see(text("También en curso")); pause(1); photo("19-inicio")
-        app.buttons["Tus subrayados"].tap(); see(button("Compartir los de")); photo("20-cuaderno")
-        app.navigationBars.buttons.firstMatch.tap()
+        see(text("Página 7 de 12")); still(); photo("17-pdf-parte-dos")
+        closeBook()
+    }
+
+    func testARecapHomeAndNotebook() {
+        enter()
+        if !text("También en curso").waitForExistence(timeout: 10) { // it takes two books begun
+            open("El faro", chapter: "dos"); closeBook()
+            app.terminate(); enter()
+            read("Apuntes de marea"); see(text("de 12"), 60); showBars(); app.buttons["Índice"].tap(); see(button("Segunda parte")).tap(); see(text("Página 7 de 12")); closeBook()
+        }
+        tab("Recap"); see(text("leído")); still(); photo("18-recap")
+        tab("Leyendo"); see(text("También en curso")); still(); photo("19-inicio")
+        app.buttons["Tus subrayados"].tap()
+        if !button("Compartir los de").waitForExistence(timeout: 8) { // nothing underlined yet
+            app.terminate(); enter(); open("El faro", chapter: "dos")
+            point(0.35, 0.7).press(forDuration: 1.2); see(underline, 8).tap(); gone(underline)
+            closeBook(); tab("Leyendo"); see(app.buttons["Tus subrayados"]).tap()
+        }
+        see(button("Compartir los de")); photo("20-cuaderno")
+    }
+
+    func testBTemplates() {
+        enter()
         see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Cerrar sesión"]); photo("20b-cuenta")
         app.buttons["Aspecto de la app"].tap()
-        see(app.buttons["Plantilla Rosa"]).tap(); pause(1); photo("20c-plantillas")
-        app.navigationBars.buttons.firstMatch.tap(); see(app.buttons["Listo"]).tap(); pause(1); photo("20d-inicio-rosa")
-        tab("Biblioteca"); pause(1.5); photo("20e-biblioteca-rosa")
+        see(app.buttons["Plantilla Rosa"]).tap()
+        XCTAssertTrue(until { self.app.buttons["Plantilla Rosa"].isSelected }, "la plantilla no cambia")
+        XCTAssertFalse(app.buttons["Plantilla Piedra"].isSelected)
+        still(); photo("20c-plantillas")
+        back(); see(app.buttons["Listo"]).tap(); see(text("Recién llegados")); still(); photo("20d-inicio-rosa")
+        tab("Biblioteca"); see(button("El faro")); still(); photo("20e-biblioteca-rosa")
+        // It is still there after starting again; and as it was, for the other tests.
+        app.terminate(); enter()
+        see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Aspecto de la app"]).tap()
+        XCTAssertTrue(see(app.buttons["Plantilla Rosa"]).isSelected, "la plantilla se olvida")
+        app.buttons["Plantilla Piedra"].tap()
+        XCTAssertTrue(until { self.app.buttons["Plantilla Piedra"].isSelected })
     }
+
+    /// With a book by Ana Ruiz begun, the app offers the first of her series, and says why.
+    func testCRecommendations() {
+        enter()
+        let idea = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Empieza una serie de Ana Ruiz'")).firstMatch
+        if !idea.waitForExistence(timeout: 10) {
+            open("El faro", chapter: "dos"); closeBook(); tab("Leyendo")
+        }
+        see(text("Para ti"), 30)
+        see(idea)
+        for _ in 0..<4 where !idea.isHittable { app.swipeUp() }
+        still(); photo("23-para-ti")
+    }
+
+    // MARK: How a page is laid out
+
+    private func ink(to end: CGFloat, from start: CGFloat = 0) -> PageInk { PageInk(XCUIScreen.main.screenshot(), from: start, to: end) }
+
+    /// A page in the middle of a chapter of plain text reaches its foot.
+    func testDPagesAreFull() {
+        enter(); open("El largo invierno", chapter: "dos")
+        see(foot)
+        nextPage()
+        for n in 1...3 {
+            nextPage()
+            let end = Double(foot.frame.minY), page = ink(to: foot.frame.minY - 1)
+            if n == 1 { photo("24-pagina-llena") }
+            XCTAssertGreaterThan(page.lines.count, 8, "no se distinguen las líneas")
+            let blank = end - (page.lines.last?.bottom ?? 0)
+            if blank > page.step * 1.5 + 8 { photo("fallo") } // less than a line that did not fit, and the margin of the foot
+            XCTAssertLessThanOrEqual(blank, page.step * 1.5 + 8, "queda en blanco al pie: \(blank) puntos, con líneas de \(page.step)")
+        }
+    }
+
+    /// With the bars up the same lines are in sight, first and last included.
+    func testEBarsCoverNoText() {
+        enter(); open("El largo invierno", chapter: "dos")
+        see(foot)
+        nextPage(); nextPage()
+        let before = ink(to: foot.frame.minY - 1).lines.count
+        XCTAssertGreaterThan(before, 8, "no se distinguen las líneas")
+        showBars(); still(); photo("25-barras-sin-tapar")
+        let top = app.buttons["Cerrar el libro"].frame.maxY, slider = app.sliders["Posición en el libro"].frame
+        // The bar at the foot begins with a line of its own, over the slider: the percentage is on it.
+        let percents = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "\\d+.%")).allElementsBoundByIndex.map { $0.frame }.filter { $0.minY > slider.minY - 60 && $0.minY < slider.maxY }
+        let bottom = min(slider.minY, percents.map(\.minY).min() ?? slider.minY) - 8
+        let after = ink(to: bottom, from: top + 1).lines.count
+        XCTAssertEqual(after, before, "las barras tapan alguna línea")
+    }
+
+    /// The last one: leaves on the device what test2Offline looks for.
+    func testZReadyForOffline() {
+        enter(); show("El faro")
+        let done = button(oneOf: ["Descargado", "Quitar descarga"])
+        if !done.exists { see(app.buttons["Descargar"]).tap(); see(done) }
+        back()
+        open("El faro", chapter: "dos")
+        nextPage()
+        closeBook()
+    }
+
+    // MARK: Without it
 
     func test2Offline() {
         app.launch()
@@ -131,6 +337,6 @@ final class ReadingTests: XCTestCase {
         see(button("El faro")); photo("21-sin-conexion")
         button("El faro").tap()
         see(app.buttons["Continuar"]).tap()
-        see(text("del capítulo dos"), 30); pause(1); photo("22-reabierto")
+        see(text("del capítulo dos"), 90); still(); photo("22-reabierto")
     }
 }
