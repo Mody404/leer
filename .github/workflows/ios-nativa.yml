@@ -10,18 +10,26 @@ on:
         description: Probar también en los simuladores de iPhone y iPad
         type: boolean
         default: true
+      mac:
+        description: Tipo de Mac (si uno tarda en estar libre, prueba otro)
+        type: choice
+        options: [macos-26, macos-26-intel, macos-15]
+        default: macos-26
 permissions:
   contents: read
-concurrency: { group: ios-nativa, cancel-in-progress: true }
+concurrency: { group: 'ios-nativa-${{ inputs.mac }}', cancel-in-progress: true }
 
 jobs:
   app:
     name: Leer.ipa
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen && cd ios && xcodegen
+      - name: Xcode
+        run: |
+          X="$(ls -d /Applications/Xcode_26*.app | grep -viE 'beta|rc' | sort -V | tail -1)"; sudo xcode-select -s "$X"; xcodebuild -version
       - name: Compilar
         working-directory: ios
         run: |
@@ -43,7 +51,7 @@ jobs:
   prueba:
     name: Prueba en ${{ matrix.device }}
     if: inputs.probar
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac }}
     timeout-minutes: 50
     strategy: { fail-fast: false, matrix: { device: [iPhone 17, iPad Air 11] } }
     steps:
@@ -60,12 +68,15 @@ jobs:
           node dist/cli.js scan
           nohup node dist/server.js > "$RUNNER_TEMP/server.log" 2>&1 & echo $! > "$RUNNER_TEMP/server.pid"
       - run: brew install xcodegen && cd ios && xcodegen
+      - name: Xcode
+        run: |
+          X="$(ls -d /Applications/Xcode_26*.app | grep -viE 'beta|rc' | sort -V | tail -1)"; sudo xcode-select -s "$X"; xcodebuild -version
       - name: Probar
         working-directory: ios
         run: |
           curl -fsS http://localhost:8099/leer/api/health; echo
           ID="$(xcrun simctl list devices available -j | jq -r --arg n "${{ matrix.device }}" '[.devices|to_entries[]|select(.key|contains("iOS"))|.value[]|select(.name|startswith($n))]|last|.udid')"
-          run() { xcodebuild -project Leer.xcodeproj -scheme Leer -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -skipPackagePluginValidation -parallel-testing-enabled NO ARCHS=arm64 "$@"; }
+          run() { xcodebuild -project Leer.xcodeproj -scheme Leer -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -skipPackagePluginValidation -parallel-testing-enabled NO ARCHS="$(uname -m)" "$@"; }
           run build-for-testing > "$RUNNER_TEMP/build.log" 2>&1 || { grep -E "error: " "$RUNNER_TEMP/build.log" | sort -u; tail -5 "$RUNNER_TEMP/build.log"; exit 1; }
           xcrun simctl bootstatus "$ID" -b > /dev/null
           bad=0
