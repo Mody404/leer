@@ -272,3 +272,4 @@ button { cursor: pointer; }
 .pdf[data-tint='sepia'] canvas { filter: sepia(.35) brightness(.97); }
 @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
 .pdf .pages { margin: 0 auto; }
+.reveal { align-self: flex-start; min-height: 44px; padding: 0 2px; border: 0; background: transparent; color: var(--muted); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }

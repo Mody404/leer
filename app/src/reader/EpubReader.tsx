@@ -82,6 +82,7 @@ function bookCss(s: ReaderSettings, theme: ReaderTheme): string {
     ${s.font === 'dislexia' ? face('Leer Dislexia', dyslexic, 'normal', '400') + face('Leer Dislexia', dyslexicItalic, 'italic', '400') + face('Leer Dislexia', dyslexicBold, 'normal', '700') : ''}
     html { font-size: ${s.fontSize}px !important;
       line-height: ${s.lineHeight} !important; -webkit-hyphens: auto; hyphens: auto; -webkit-text-size-adjust: none; text-size-adjust: none; }
+    html { touch-action: manipulation; }
     html, body { color: ${t.fg} !important; background: transparent !important; }
     body * { color: inherit !important; background-color: transparent !important; }
     a:any-link, a:any-link * { color: ${t.link} !important; }
@@ -196,6 +197,7 @@ export default function EpubReader({ book, file, settings, onSettings }: Props) 
 
     const turn = (dir: 'left' | 'right') => (dir === 'left' ? view.goLeft() : view.goRight())
     let lastCfi = ''
+    let lastTap: { at: number; x: number; y: number; cfi: string; moved: Promise<unknown> | null } | null = null
     const speaker = createAloud({
       contents: () => view.renderer?.getContents()[0] ?? null,
       next: () => {
@@ -307,6 +309,18 @@ export default function EpubReader({ book, file, settings, onSettings }: Props) 
       doc.addEventListener('click', (ev: MouseEvent) => {
         const target = ev.target as Element | null
         if (target?.closest?.('a[href]')) return
+        // Two taps in a row on the same spot always bring up the bars. The first one may have turned
+        // the page: turning never waits to see whether a second tap comes, it is undone instead.
+        const near = lastTap && ev.timeStamp - lastTap.at < 320 && Math.hypot(ev.screenX - lastTap.x, ev.screenY - lastTap.y) < 40
+        if (near && !busy.current) {
+          const { cfi, moved } = lastTap!
+          lastTap = null
+          doc.getSelection()?.removeAllRanges()
+          if (moved) void moved.then(() => { if (live && cfi) return view.goTo(cfi) }).catch(() => {})
+          setChrome(true)
+          return
+        }
+        const mine = lastTap = { at: ev.timeStamp, x: ev.screenX, y: ev.screenY, cfi: lastCfi, moved: null as Promise<unknown> | null }
         if (doc.getSelection()?.toString()) return
         if (busy.current) { setSelected(null); setTouched(null); return }
         if (chromeRef.current) { setChrome(false); return }
@@ -320,8 +334,8 @@ export default function EpubReader({ book, file, settings, onSettings }: Props) 
         const act = () => {
           if (onMark) { onMark = false; return }
           const from = speaker.state === 'playing' ? () => setTimeout(() => { if (live && speaker.state === 'playing') void speaker.start(view.lastLocation?.range) }, 450) : () => {}
-          if (paged && x > 20 && x < w * 0.3) { turn('left'); from() }
-          else if (paged && x > w * 0.7) { turn('right'); from() }
+          if (paged && x > 20 && x < w * 0.3) { mine.moved = Promise.resolve(turn('left')); from() }
+          else if (paged && x > w * 0.7) { mine.moved = Promise.resolve(turn('right')); from() }
           else { setChrome(true); setPicture(typeof src === 'string' ? src : '') }
         }
         // The highlight under the finger, if any, is found by the listener that runs right after this one.

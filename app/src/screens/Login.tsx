@@ -18,6 +18,7 @@ export default function Login() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [shown, setShown] = useState(false)
   const [busy, setBusy] = useState(false)
 
   if (user) {
@@ -57,8 +58,9 @@ export default function Login() {
           <input value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
         </label>
         <label className="field">Contraseña
-          <input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required />
+          <input type={shown ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
         </label>
+        <button type="button" className="reveal" onClick={() => setShown(v => !v)}>{shown ? 'Ocultar la contraseña' : 'Ver la contraseña'}</button>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="btn block" disabled={busy}>Entrar</button>
       </form>

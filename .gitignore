@@ -6,3 +6,4 @@ app/android
 *.log
 dist-android
 *.apk
+*.ipa
