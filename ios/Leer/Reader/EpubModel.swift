@@ -21,6 +21,7 @@ final class EpubModel: ReadingModel {
     private var turner: PageTurner?
 
     private var taps = TapRun()
+    private var clock = TapClock()
     /// Pages still to turn: to the right if positive. Taps that come while one is being turned wait here.
     private var pending = 0
     private var turning = false
@@ -111,6 +112,7 @@ final class EpubModel: ReadingModel {
         navigator.addObserver(.key { [weak self] event in self?.pressed(event.key) ?? false })
         navigator.observeDecorationInteractions(inGroup: "subrayados") { [weak self] e in self?.touch(e.decoration.id) }
         navigator.observeDecorationInteractions(inGroup: "notas") { [weak self] e in self?.touch(e.decoration.id) }
+        host.onLift = { [weak self] t, p in self?.clock.lifted(at: t, x: p.x, y: p.y) }
         host.onEdgeSwipe = { [weak self] left in self?.swiped(left: left) }
         scroller.onBottom = { [weak self] in await self?.scrollOn() ?? false }
         scroller.onWhile = { [weak self] part in self?.scrolledTo(part) }
@@ -238,7 +240,8 @@ final class EpubModel: ReadingModel {
     private func tapped(_ event: PointerEvent) {
         offered = nil; fresh = nil
         let rules = TapRun.Rules(side: settings.side, turnsPages: !scrolls, oneHand: settings.oneHand, rightToLeft: rightToLeft, doubleTap: settings.doubleTap)
-        let o = taps.tap(at: ProcessInfo.processInfo.systemUptime, x: event.location.x, y: event.location.y, width: navigator.view.bounds.width, barsShown: bars, rules: rules)
+        let lifted = clock.time(x: event.location.x, y: event.location.y, now: ProcessInfo.processInfo.systemUptime)
+        let o = taps.tap(at: lifted, x: event.location.x, y: event.location.y, width: navigator.view.bounds.width, barsShown: bars, rules: rules)
         if let b = o.bars {
             if b { scroller.stop() }
             bars = b
@@ -835,6 +838,7 @@ private final class TapObserver: InputObserving {
 final class EpubHost: UIViewController, UIGestureRecognizerDelegate {
     weak var model: EpubModel?
     var onEdgeSwipe: ((Bool) -> Void)?
+    var onLift: ((TimeInterval, CGPoint) -> Void)?
     private let navigator: EPUBNavigatorViewController
     private let haptics = UIImpactFeedbackGenerator(style: .soft)
     init(navigator: EPUBNavigatorViewController) { self.navigator = navigator; super.init(nibName: nil, bundle: nil) }
@@ -853,6 +857,10 @@ final class EpubHost: UIViewController, UIGestureRecognizerDelegate {
             g.cancelsTouchesInView = false
             view.addGestureRecognizer(g)
         }
+        let lifts = LiftWatch()
+        lifts.onLift = { [weak self] t, p in self?.onLift?(t, p) }
+        lifts.delegate = self
+        view.addGestureRecognizer(lifts)
         model?.ready()
     }
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {

@@ -60,6 +60,8 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
+                // On an iPad the tabs are at the top, and these beside them would push some out of sight.
+                if wide == .regular { HStack(spacing: 10) { ways.labelStyle(.titleAndIcon).font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(minHeight: 40).foregroundStyle(Color.ink).background(Color.surface, in: Capsule()) } }
                 if !problem.isEmpty { Trouble(text: problem) { await load() } }
                 if home == nil && pending == nil && problem.isEmpty { placeholder }
                 if let first = current.first { hero(first) }
@@ -75,11 +77,7 @@ struct HomeView: View {
         .background(Color.page)
         .navigationTitle(tr("Leyendo"))
         .toolbar {
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                NavigationLink(value: Room.notices) { Image(systemName: notifier.box.unread > 0 ? "bell.badge" : "bell") }.accessibilityLabel(notifier.box.unread > 0 ? tr("Avisos, \(notifier.box.unread) sin leer") : tr("Avisos"))
-                NavigationLink(value: Room.notebook) { Image(systemName: "highlighter") }.accessibilityLabel(tr("Tus subrayados"))
-                Button { model.account = true } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel(tr("Tu cuenta"))
-            }
+            ToolbarItemGroup(placement: .navigationBarTrailing) { if wide != .regular { ways } }
         }
         .sheet(isPresented: $arranging) { ArrangeHome(saved: $saved) }
         .refreshable { await load() }
@@ -136,6 +134,12 @@ struct HomeView: View {
     }
 
     // MARK: Parts
+
+    @ViewBuilder private var ways: some View {
+        NavigationLink(value: Room.notices) { Label(tr("Avisos"), systemImage: notifier.box.unread > 0 ? "bell.badge" : "bell") }.accessibilityLabel(notifier.box.unread > 0 ? tr("Avisos, \(notifier.box.unread) sin leer") : tr("Avisos"))
+        NavigationLink(value: Room.notebook) { Label(tr("Tus subrayados"), systemImage: "highlighter") }
+        Button { model.account = true } label: { Label(tr("Tu cuenta"), systemImage: "person.crop.circle") }
+    }
 
     private var placeholder: some View {
         VStack(alignment: .leading, spacing: 26) { Ghost(height: 206); Ghost(height: 96); GhostRow() }

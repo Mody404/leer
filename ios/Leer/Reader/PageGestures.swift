@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// Two gestures that can be turned on: a finger along the left edge for the brightness, and a swipe down for a bookmark.
 /// Both stay out of the way of choosing text, which begins with the finger still, and of turning pages, which goes sideways.
@@ -77,4 +78,18 @@ extension AppDelegate {
     @objc func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         ScreenLock.mask ?? (UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown)
     }
+}
+
+/// Notes when each finger is lifted, and takes nothing from anyone.
+final class LiftWatch: UIGestureRecognizer {
+    var onLift: ((TimeInterval, CGPoint) -> Void)?
+    init() {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false; delaysTouchesBegan = false; delaysTouchesEnded = false
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        for t in touches { onLift?(t.timestamp, t.location(in: view)) }
+        state = .failed
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
 }

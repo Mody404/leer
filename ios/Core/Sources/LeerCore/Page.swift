@@ -242,3 +242,21 @@ public enum FollowUp {
         return nil
     }
 }
+
+/// When the finger was really lifted. A page busy turning tells of a tap late, and two in a row would seem far apart.
+public struct TapClock {
+    private var lifts: [(at: Double, x: Double, y: Double)] = []
+    public init() {}
+    public mutating func lifted(at t: Double, x: Double, y: Double) {
+        lifts.append((t, x, y))
+        if lifts.count > 8 { lifts.removeFirst() }
+    }
+    /// The time of the tap told of now: the first lift there that has not been told of yet.
+    public mutating func time(x: Double, y: Double, now: Double) -> Double {
+        lifts.removeAll { now - $0.at > 2 }
+        guard let i = lifts.firstIndex(where: { abs($0.x - x) < 24 && abs($0.y - y) < 24 }) else { return now }
+        let t = lifts[i].at
+        lifts.removeSubrange(...i)
+        return min(t, now)
+    }
+}

@@ -101,6 +101,12 @@ struct DuelView: View {
             // With enough of the saved ones it can be played all the same.
             catch { if all.count < 2 { if !Task.isCancelled { problem = model.message(error) }; return } }
         }
+        // In a small library, or one much read, there may be few suggestions: any other not begun will do.
+        if all.count < 8 {
+            var q = LeerCore.Query(); q.status = .notStarted
+            let more = (try? await api.books(q, page: 0))?.items ?? []
+            all += more.filter { b in !all.contains { $0.id == b.id } }.shuffled().prefix(8 - all.count)
+        }
         guard !Task.isCancelled else { return }
         withAnimation(.easeOut(duration: 0.2)) { duel = Duel(all) }
         few = duel == nil

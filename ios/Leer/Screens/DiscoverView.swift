@@ -15,6 +15,7 @@ struct DiscoverView: View {
         }
     }
     @EnvironmentObject private var model: AppModel
+    @Environment(\.horizontalSizeClass) private var wide
     @Environment(\.accessibilityReduceMotion) private var still
     @AppStorage(FactsBook.key) private var online = true
     @State private var rest: [Suggestion] = []
@@ -33,7 +34,7 @@ struct DiscoverView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            moods
+            HStack(spacing: 0) { moods; if wide == .regular { HStack(spacing: 10) { ways.frame(width: 44, height: 40).foregroundStyle(Color.ink).background(Color.surface, in: Capsule()) }.padding(.horizontal, 20) } }
             GeometryReader { g in
                 ZStack {
                     if let c = cards.first {
@@ -62,14 +63,19 @@ struct DiscoverView: View {
         .background(Color.page)
         .navigationTitle(tr("Descubrir")).navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            NavigationLink(value: Room.duel) { Image(systemName: "rectangle.on.rectangle.angled") }.accessibilityLabel(tr("Duelo de libros"))
-            Button { model.askingTastes = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel(tr("Cambiar tus gustos"))
+            ToolbarItemGroup(placement: .navigationBarTrailing) { if wide != .regular { ways } }
         }
         .task(id: "\(model.day)-\(model.tastesChanged)") { await start() }
         .whenBack(!problem.isEmpty) { await start() }
     }
 
     // MARK: What is seen
+
+    /// Beside the tabs of an iPad there is no room for them: there they go on the page.
+    @ViewBuilder private var ways: some View {
+        NavigationLink(value: Room.duel) { Image(systemName: "rectangle.on.rectangle.angled") }.accessibilityLabel(tr("Duelo de libros"))
+        Button { model.askingTastes = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel(tr("Cambiar tus gustos"))
+    }
 
     private var moods: some View {
         ScrollView(.horizontal, showsIndicators: false) {

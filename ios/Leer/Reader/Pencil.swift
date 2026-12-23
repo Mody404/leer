@@ -177,14 +177,17 @@ struct WritingBar: View {
         HStack(spacing: 0) {
             Button(tr("Listo")) { model.stopWriting() }.font(.subheadline.weight(.semibold)).padding(.horizontal, 12).frame(minHeight: 48)
             Spacer(minLength: 0)
-            icon("arrow.uturn.backward", tr("Deshacer")) { model.undoWriting() }
-            icon("arrow.uturn.forward", tr("Rehacer")) { model.redoWriting() }
+            // On an iPad the tools have their own.
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                icon("arrow.uturn.backward", tr("Deshacer")) { model.undoWriting() }
+                icon("arrow.uturn.forward", tr("Rehacer")) { model.redoWriting() }
+            }
             icon("chevron.left", tr("Página anterior")) { model.write(ahead: false) }.disabled(model.page <= 1)
             icon("chevron.right", tr("Página siguiente")) { model.write(ahead: true) }.disabled(model.page >= model.pageCount)
         }
-        .padding(.horizontal, 4).background(.bar)
+        .buttonStyle(.plain).foregroundStyle(Color.ink).padding(.horizontal, 4).background(.bar)
     }
     private func icon(_ name: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: name).font(.system(size: 18)).frame(width: 46, height: 48) }.accessibilityLabel(label)
+        Button(action: action) { Image(systemName: name).font(.system(size: 18)).frame(width: 46, height: 48).contentShape(Rectangle()) }.accessibilityLabel(label)
     }
 }

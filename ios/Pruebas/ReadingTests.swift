@@ -519,25 +519,26 @@ final class ReadingTests: XCTestCase {
         read("Apuntes de marea"); see(text("de 12"), 60)
         if !text("Página 1 de 12").exists { showBars(); app.buttons["Índice"].tap(); see(button("Primera parte")).tap() }
         see(text("Página 1 de 12"), 30); hideBars(); still()
+        // The page has a picture in its middle, and the tools take the foot: between them it is white.
         // The first stroke opens the canvas and is already on it.
-        draw(0.3, 0.55, 0.7, 0.58)
+        draw(0.3, 0.61, 0.7, 0.63)
         see(app.buttons["Listo"], 8); still(); photo("60-lapiz-escribir")
-        XCTAssertTrue(inked(from: 0.5, to: 0.62), "el primer trazo se ha perdido")
+        XCTAssertTrue(inked(from: 0.6, to: 0.645), "el primer trazo se ha perdido")
         // One more on the canvas, and taken back.
-        draw(0.3, 0.4, 0.7, 0.43); still()
-        XCTAssertTrue(inked(from: 0.37, to: 0.47), "no se puede escribir en el lienzo")
-        app.buttons["Deshacer"].tap(); still()
-        XCTAssertFalse(inked(from: 0.37, to: 0.47), "deshacer no quita el trazo")
+        draw(0.3, 0.68, 0.7, 0.7); still()
+        XCTAssertTrue(inked(from: 0.67, to: 0.715), "no se puede escribir en el lienzo")
+        see(app.buttons.matching(NSPredicate(format: "label IN %@", ["Deshacer", "Undo"] as NSArray)).firstMatch).tap(); still()
+        XCTAssertFalse(inked(from: 0.67, to: 0.715), "deshacer no quita el trazo")
         app.buttons["Página siguiente"].tap(); still()
-        XCTAssertFalse(inked(from: 0.5, to: 0.62), "el trazo ha pasado a la otra página")
+        XCTAssertFalse(inked(from: 0.6, to: 0.645), "el trazo ha pasado a la otra página")
         app.buttons["Página anterior"].tap(); still()
-        XCTAssertTrue(inked(from: 0.5, to: 0.62), "el trazo no vuelve con su página")
+        XCTAssertTrue(inked(from: 0.6, to: 0.645), "el trazo no vuelve con su página")
         app.buttons["Listo"].tap(); gone(app.buttons["Listo"]); still(); photo("61-lapiz-escrito")
-        XCTAssertTrue(inked(from: 0.5, to: 0.62), "lo escrito no se ve al leer")
+        XCTAssertTrue(inked(from: 0.6, to: 0.645), "lo escrito no se ve al leer")
         // And it is there another day.
         app.terminate(); launch()
         read("Apuntes de marea"); see(text("Página 1 de 12"), 60); hideBars(); still(); photo("62-lapiz-guardado")
-        XCTAssertTrue(inked(from: 0.5, to: 0.62), "lo escrito no se ha guardado")
+        XCTAssertTrue(inked(from: 0.6, to: 0.645), "lo escrito no se ha guardado")
     }
 
     func testIPencilHighlights() {
