@@ -553,7 +553,8 @@ final class ReadingTests: XCTestCase {
         // The first stroke opens the canvas and is already on it.
         draw(0.3, 0.64, 0.7, 0.66)
         see(app.buttons["Listo"], 8); still(); photo("60-lapiz-escribir")
-        XCTAssertTrue(written(), "el primer trazo se ha perdido")
+        // The canvas of a simulated iPhone takes a while to draw for the first time: late is not lost.
+        XCTAssertTrue(until(12) { self.written() }, "el primer trazo se ha perdido")
         // One more on the canvas, and taken back.
         draw(0.3, 0.705, 0.7, 0.72); still()
         XCTAssertTrue(inked(from: 0.697, to: 0.735), "no se puede escribir en el lienzo")
