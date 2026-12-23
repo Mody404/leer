@@ -522,6 +522,7 @@ final class PdfModel: ReadingModel {
 
     private func load(_ n: Int) {
         sheetOf = n
+        writer.used = false
         onSheet = drawer.load(n) ?? PKDrawing()
         writer.canvas.undoManager?.removeAllActions()
         writer.canvas.isHidden = true

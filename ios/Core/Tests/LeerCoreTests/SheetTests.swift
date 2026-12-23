@@ -29,4 +29,16 @@ final class SheetTests: XCTestCase {
     func testAPageWithoutSizeDoesNotDivideByZero() {
         XCTAssertEqual(Sheet(full: .zero, shown: .zero, turned: 0).onto(width: 100), Sheet.Fit(scale: 1, x: 0, y: 0))
     }
+    /// A quick stroke is told of in two or three places, too few for a curve to go through.
+    func testAQuickStrokeIsFilledInFromEndToEnd() {
+        let out = Trace.filled([.init(x: 0, y: 0, time: 0), .init(x: 100, y: 0, time: 0.1)], gap: 10)
+        XCTAssertGreaterThanOrEqual(out.count, 11)
+        // The curve only reaches a point that is there three times.
+        XCTAssertEqual(out.prefix(3).map(\.x), [0, 0, 0]); XCTAssertEqual(out.suffix(3).map(\.x), [100, 100, 100])
+        XCTAssertEqual(out.first { $0.x == 50 }?.time ?? 0, 0.05, accuracy: 0.0001)
+        for (a, b) in zip(out, out.dropFirst()) { XCTAssertLessThanOrEqual(b.x - a.x, 10.001); XCTAssertLessThanOrEqual(a.time, b.time) }
+    }
+    func testNothingComesOfNothing() {
+        XCTAssertTrue(Trace.filled([], gap: 10).isEmpty); XCTAssertTrue(Trace.filled([.init(x: 1, y: 1, time: 0)], gap: 10).isEmpty)
+    }
 }

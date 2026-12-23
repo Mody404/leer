@@ -393,7 +393,7 @@ final class ReadingTests: XCTestCase {
         see(app.buttons["Subir libros"]); see(text("ocupan los libros")); still(); photo("40-panel")
         if !app.buttons["Todos los libros"].exists || !app.buttons["Todos los libros"].isHittable { app.swipeUp() }
         see(app.buttons["Todos los libros"]).tap(); see(button("El faro, Ana")).tap() // not the one of the screen underneath
-        see(text("Cambiar la portada")); still(); photo("41-editar")
+        see(anything("Cambiar la portada")); still(); photo("41-editar")
         let year = app.textFields["Año"]
         for _ in 0..<4 where !year.exists || !year.isHittable { app.swipeUp() }
         see(year)

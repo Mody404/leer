@@ -8,7 +8,7 @@ import WebKit
 /// Follows the Apple Pencil over the page, apart from the fingers, which keep doing what they did.
 @MainActor
 final class PencilWatch: NSObject, UIGestureRecognizerDelegate {
-    struct Sample { var at: CGPoint; var time: TimeInterval; var force: CGFloat }
+    struct Sample { var at: CGPoint; var time: TimeInterval }
     /// All of the drag, in points of the view, when it ends.
     var onEnd: (([Sample]) -> Void)?
     var allowed: () -> Bool = { false }
@@ -37,8 +37,8 @@ final class PencilWatch: NSObject, UIGestureRecognizerDelegate {
         case .began:
             // It is only noticed once it has moved a little: that beginning counts too.
             let gone: CGPoint = g.translation(in: page)
-            samples = [Sample(at: CGPoint(x: p.x - gone.x, y: p.y - gone.y), time: now - 0.05, force: 1), Sample(at: p, time: now, force: 1)]
-        case .changed: samples.append(Sample(at: p, time: now, force: 1))
+            samples = [Sample(at: CGPoint(x: p.x - gone.x, y: p.y - gone.y), time: now - 0.05), Sample(at: p, time: now)]
+        case .changed: samples.append(Sample(at: p, time: now))
         case .ended: let all = samples; samples = []; onEnd?(all)
         default: samples = []
         }
@@ -142,6 +142,8 @@ final class InkGlass: NSObject, PKCanvasViewDelegate {
     private let tools = PKToolPicker()
     var onChange: (() -> Void)?
     private var loading = false
+    /// Nothing the canvas says before it is written on is news: it may be about what was there before.
+    var used = false
 
     override init() {
         super.init()
@@ -160,12 +162,17 @@ final class InkGlass: NSObject, PKCanvasViewDelegate {
         if on { canvas.becomeFirstResponder() } else { canvas.resignFirstResponder() }
     }
     func put(_ d: PKDrawing) { loading = true; canvas.drawing = d; loading = false }
-    func canvasViewDrawingDidChange(_ v: PKCanvasView) { if !loading { onChange?() } }
+    func canvasViewDidBeginUsingTool(_ v: PKCanvasView) { used = true }
+    func canvasViewDrawingDidChange(_ v: PKCanvasView) { if !loading, used { onChange?() } }
 
     /// The stroke that began to write, made before the canvas was there.
     static func stroke(_ samples: [PencilWatch.Sample]) -> PKStroke? {
-        guard let first = samples.first, samples.count > 1 else { return nil }
-        let points: [PKStrokePoint] = samples.map { PKStrokePoint(location: $0.at, timeOffset: $0.time - first.time, size: CGSize(width: 2.6, height: 2.6), opacity: 1, force: $0.force, azimuth: 0, altitude: .pi / 2) }
+        guard let start = samples.first?.time else { return nil }
+        let way: [Trace.Point] = Trace.filled(samples.map { Trace.Point(x: Double($0.at.x), y: Double($0.at.y), time: $0.time - start) }, gap: 4)
+        guard !way.isEmpty else { return nil }
+        let points: [PKStrokePoint] = way.map { p in
+            PKStrokePoint(location: CGPoint(x: p.x, y: p.y), timeOffset: p.time, size: CGSize(width: 2.6, height: 2.6), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+        }
         return PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: Date()))
     }
 }

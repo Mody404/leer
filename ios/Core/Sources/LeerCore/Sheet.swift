@@ -30,3 +30,25 @@ public struct Sheet: Equatable, Sendable {
         return Fit(scale: k, x: -Double(shown.minX - full.minX) * k, y: -Double(full.maxY - shown.maxY) * k)
     }
 }
+
+/// The way of a stroke.
+public enum Trace {
+    public struct Point: Equatable, Sendable {
+        public var x: Double, y: Double, time: Double
+        public init(x: Double, y: Double, time: Double) { self.x = x; self.y = y; self.time = time }
+    }
+    /// With points in between where they are far apart, and with its ends repeated, so that the curve drawn along them starts and ends there.
+    public static func filled(_ points: [Point], gap: Double) -> [Point] {
+        guard let first = points.first, let last = points.last, points.count > 1, gap > 0 else { return [] }
+        var out = [first, first, first]
+        for (a, b) in zip(points, points.dropFirst()) {
+            let dx = b.x - a.x, dy = b.y - a.y
+            let steps = max(1, Int(((dx * dx + dy * dy).squareRoot() / gap).rounded(.up)))
+            for n in 1...steps {
+                let t = Double(n) / Double(steps)
+                out.append(Point(x: a.x + dx * t, y: a.y + dy * t, time: a.time + (b.time - a.time) * t))
+            }
+        }
+        return out + [last, last]
+    }
+}
