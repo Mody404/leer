@@ -34,6 +34,13 @@ final class ReadingTests: XCTestCase {
         return so()
     }
     private func gone(_ e: XCUIElement, line: UInt = #line) { if !until(10, { !e.exists }) { fail("sigue ahí \(e)", line: line) } }
+    /// Goes down a list until it is there to be touched.
+    @discardableResult
+    private func reach(_ e: XCUIElement, line: UInt = #line) -> XCUIElement {
+        _ = e.waitForExistence(timeout: 4)
+        for _ in 0..<6 where !e.exists || !e.isHittable { app.swipeUp(velocity: .slow); _ = e.waitForExistence(timeout: 1) }
+        return see(e, 5, line: line)
+    }
     /// Waits for the screen to stop moving: two pictures in a row the same.
     private func still(_ seconds: TimeInterval = 5) {
         var before = XCUIScreen.main.screenshot().pngRepresentation
@@ -390,29 +397,24 @@ final class ReadingTests: XCTestCase {
     /// The questions, and choosing books by sliding them.
     func testJAdmin() {
         enter(); see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Administración"]).tap()
-        see(app.buttons["Subir libros"]); see(text("ocupan los libros")); still(); photo("40-panel")
-        if !app.buttons["Todos los libros"].exists || !app.buttons["Todos los libros"].isHittable { app.swipeUp() }
-        see(app.buttons["Todos los libros"]).tap(); see(button("El faro, Ana")).tap() // not the one of the screen underneath
+        see(text("ocupan los libros")); still(); photo("40-panel")
+        reach(app.buttons["Subir libros"]); reach(app.buttons["Todos los libros"]).tap(); see(button("El faro, Ana")).tap() // not the one of the screen underneath
         see(anything("Cambiar la portada")); still(); photo("41-editar")
         let year = app.textFields["Año"]
         for _ in 0..<4 where !year.exists || !year.isHittable { app.swipeUp() }
         see(year)
         year.tap(); year.typeText("1987"); app.buttons["Guardar"].tap()
         see(text("Guardado")); photo("42-guardado")
-        back(); see(button("El faro, Ana")); back(); see(app.buttons["Subir libros"])
-        if !button("Usuarios e invitaciones").exists { app.swipeUp() }
-        see(button("Usuarios e invitaciones")).tap(); see(app.buttons["Invitar con un código"]).tap()
+        back(); see(button("El faro, Ana")); back(); reach(button("Usuarios e invitaciones")).tap(); see(app.buttons["Invitar con un código"]).tap()
         see(text("Vale 7 días")); still(); photo("43-invitar")
     }
 
     /// Several books changed at once, and put back as they were.
     func testJBatch() {
         enter(); see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Administración"]).tap()
-        see(app.buttons["Subir libros"])
-        if !button("Salud de la biblioteca").exists { app.swipeUp() }
-        see(button("Salud de la biblioteca")).tap(); still(); photo("48-salud"); back()
-        for _ in 0..<3 where !app.buttons["Todos los libros"].exists || !app.buttons["Todos los libros"].isHittable { app.swipeUp() }
-        see(app.buttons["Todos los libros"]).tap(); see(button("El faro, Ana"))
+        reach(button("Salud de la biblioteca")).tap(); still(); photo("48-salud"); back()
+        if !app.buttons["Todos los libros"].waitForExistence(timeout: 4) { app.swipeDown() }
+        reach(app.buttons["Todos los libros"]).tap(); see(button("El faro, Ana"))
         see(app.buttons["Filtrar"].firstMatch).tap(); see(app.buttons["Elegir varios"]).tap()
         see(button("El faro, Ana")).tap(); see(button("Mar de fondo, Ana")).tap()
         see(app.buttons["Cambiar"].firstMatch).tap(); still(); photo("49-varios")
@@ -424,8 +426,7 @@ final class ReadingTests: XCTestCase {
     func testJDevicesAndDiagnosis() {
         enter(); see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Dispositivos con tu cuenta"]).tap()
         see(text("Este dispositivo")); still(); photo("50-dispositivos"); back()
-        see(app.buttons["Diagnóstico"])
-        app.buttons["Diagnóstico"].tap(); see(app.buttons["Copiar el diagnóstico"]); still(); photo("51-diagnostico")
+        reach(app.buttons["Diagnóstico"]).tap(); see(text("Conexión")); still(); photo("51-diagnostico"); reach(app.buttons["Copiar el diagnóstico"])
     }
 
     func testJLinkAndNotices() {
@@ -585,9 +586,11 @@ final class ReadingTests: XCTestCase {
         app.navigationBars.buttons["Listo"].tap(); gone(app.navigationBars["¿Por dónde ibas?"])
         closeBook()
         read("Apuntes de marea"); see(text("de 12"), 60); showBars()
-        see(app.buttons["Opciones del libro"]).tap(); see(button("Ir a")).tap()
+        see(app.buttons["Opciones del libro"]).tap(); see(app.buttons["Ir a…"]).tap()
         let box = see(app.alerts.textFields.firstMatch); box.tap(); box.typeText("7"); app.alerts.buttons["Ir"].tap()
         see(text("Página 7 de 12"), 20); still(); photo("82-ir-a")
+        // The same with a keyboard.
+        app.typeKey("g", modifierFlags: .command); see(app.alerts.textFields.firstMatch); app.alerts.buttons["Cancelar"].tap()
     }
 
     // MARK: Lists that make themselves, and filters

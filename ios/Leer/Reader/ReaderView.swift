@@ -29,6 +29,7 @@ struct ReaderView: View {
         .tint(Color.primary)
         .overlay(alignment: .topLeading) { if model == nil { Button { dismiss() } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel(tr("Cerrar el libro")).padding(.leading, 8) } }
         .task(id: book.id) { await open() }
+        .onDisappear { app.reader = nil }
     }
 
     private var waiting: some View {
@@ -48,8 +49,9 @@ struct ReaderView: View {
         .padding(32)
     }
 
-    private func close() { model?.close(); dismiss() }
+    private func close() { app.reader = nil; model?.close(); dismiss() }
     private func open(next: Book) {
+        app.reader = nil
         model?.close()
         model = nil
         problem = ""; locked = false; damaged = false; password = ""; place = nil
@@ -94,6 +96,7 @@ struct ReaderView: View {
             if place != nil { m.offerWayBack(toReading: opening.position) } else if Comeback.isDue(opening.position) { m.offerRecap() }
             locked = false
             model = m
+            app.reader = m
         } catch is CancellationError {
         } catch OpenError.locked { locked = true
         } catch OpenError.wrongPassword { locked = true; problem = tr("Esa no es la contraseña. Prueba otra vez.")
@@ -132,7 +135,6 @@ private struct Reading: View {
             .preferredColorScheme(model.settings.theme == .auto ? nil : model.paper.isDark ? .dark : .light)
             .sheet(item: $model.panel) { p in content(of: p).tint(Color.primary).toggleStyle(.soft) }
             .modifier(PlaceAlert(model: model))
-            .background { if model.panel == nil, !model.asksPlace, !model.ending, !writing { Keys(model: model) } }
             .onAppear { model.deviceIsDark = scheme == .dark; awake(); ScreenLock.hold(model.settings.way) }
             .onChange(of: scheme) { s in if model.settings.theme == .auto { model.deviceIsDark = s == .dark } }
             .onChange(of: model.settings.awake) { _ in awake() }

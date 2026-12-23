@@ -1347,5 +1347,7 @@
 "Última vez: {}": "Dernière visite : {}",
 "Aún no ha entrado": "Ne s’est pas encore connecté",
 "Esa sesión ya no está abierta": "Cette session n’est plus ouverte",
-"Ese cambio ya no se puede deshacer": "Cette modification ne peut plus être annulée"
+"Ese cambio ya no se puede deshacer": "Cette modification ne peut plus être annulée",
+"{} GB": "{} Go",
+"{}{}{} GB": "{}{}{} Go"
 }

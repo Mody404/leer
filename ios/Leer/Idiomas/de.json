@@ -1347,5 +1347,7 @@
 "Última vez: {}": "Zuletzt da: {}",
 "Aún no ha entrado": "War noch nie angemeldet",
 "Esa sesión ya no está abierta": "Diese Sitzung ist nicht mehr aktiv",
-"Ese cambio ya no se puede deshacer": "Diese Änderung lässt sich nicht mehr rückgängig machen"
+"Ese cambio ya no se puede deshacer": "Diese Änderung lässt sich nicht mehr rückgängig machen",
+"{} GB": "{} GB",
+"{}{}{} GB": "{}{}{} GB"
 }

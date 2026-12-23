@@ -1347,5 +1347,7 @@
 "Última vez: {}": "Última vez: {}",
 "Aún no ha entrado": "Ainda não entrou",
 "Esa sesión ya no está abierta": "Essa sessão não está mais aberta",
-"Ese cambio ya no se puede deshacer": "Essa alteração não pode mais ser desfeita"
+"Ese cambio ya no se puede deshacer": "Essa alteração não pode mais ser desfeita",
+"{} GB": "{} GB",
+"{}{}{} GB": "{}{}{} GB"
 }

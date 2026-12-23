@@ -42,6 +42,7 @@ private struct GoTo: View {
     @ObservedObject var model: AppModel
     var body: some View {
         // The open book has shortcuts of its own.
+        if let m = model.reader { Keys(model: m) }
         if model.user != nil, model.reading == nil {
             Button(tr("Leyendo")) { model.tab = .reading }.keyboardShortcut("1", modifiers: .command)
             Button(tr("Descubrir")) { model.tab = .discover }.keyboardShortcut("2", modifiers: .command)

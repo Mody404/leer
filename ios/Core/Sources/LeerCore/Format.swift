@@ -11,6 +11,10 @@ public enum Format {
     public static func size(_ bytes: Double) -> String {
         if bytes < 1_048_576 { return tr("\(max(1, Int((bytes / 1024).rounded()))) KB") }
         let mb = bytes / 1_048_576
+        if mb >= 1023.5 {
+            let tenths = Int((mb / 102.4).rounded())
+            return tenths % 10 == 0 ? tr("\(tenths / 10) GB") : tr("\(tenths / 10)\(Language.code == "en" ? "." : ",")\(tenths % 10) GB")
+        }
         if mb >= 10 { return tr("\(Int(mb.rounded())) MB") }
         let tenths = Int((mb * 10).rounded())
         return tenths % 10 == 0 ? tr("\(tenths / 10) MB") : tr("\(tenths / 10)\(Language.code == "en" ? "." : ",")\(tenths % 10) MB")

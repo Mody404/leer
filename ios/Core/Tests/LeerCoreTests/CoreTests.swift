@@ -18,6 +18,7 @@ final class CoreTests: XCTestCase {
     func testFormats() {
         XCTAssertEqual([0, 0.001, 0.5, 0.999, 1].map(Format.percent), ["0 %", "1 %", "50 %", "99 %", "100 %"])
         XCTAssertEqual([500, 1_572_864, 2_097_152, 24_000_000].map(Format.size), ["1 KB", "1,5 MB", "2 MB", "23 MB"])
+        XCTAssertEqual([1_073_000_000, 1_073_741_824, 42_220_912_640].map(Format.size), ["1023 MB", "1 GB", "39,3 GB"])
         XCTAssertEqual([30, 3600, 5400].map(Format.duration), ["menos de 1 min", "1 h", "1 h 30 min"])
         XCTAssertEqual(Format.period(.week, from: "2026-12-28", to: "2027-01-03"), "28 dic – 3 ene 2027")
         XCTAssertEqual(Format.period(.month, from: "2026-12-01", to: "2026-12-31"), "diciembre 2026")

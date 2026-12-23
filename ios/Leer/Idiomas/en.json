@@ -1347,5 +1347,7 @@
 "Última vez: {}": "Last seen: {}",
 "Aún no ha entrado": "Has not signed in yet",
 "Esa sesión ya no está abierta": "That session is no longer open",
-"Ese cambio ya no se puede deshacer": "That change can no longer be undone"
+"Ese cambio ya no se puede deshacer": "That change can no longer be undone",
+"{} GB": "{} GB",
+"{}{}{} GB": "{}{}{} GB"
 }

@@ -104,9 +104,12 @@ struct UndoPill: View {
     }
 }
 
-/// For a keyboard joined to the iPad. Holding the command key lists them. The pages of an epub already turn with the arrows by themselves.
+/// For a keyboard joined to the iPad. In the menu of the app and not on the page, where hidden buttons would repeat the names of the real ones.
+/// The pages of an epub already turn with the arrows by themselves.
 struct Keys: View {
-    let model: ReadingModel
+    @ObservedObject var model: ReadingModel
+    /// Someone may be writing: then arrows and spaces are theirs.
+    private var free: Bool { model.panel == nil && !model.asksPlace && !model.ending && !((model as? PdfModel)?.writing ?? false) }
     var body: some View {
         Group {
             Button(tr("Buscar en el libro")) { model.panel = .search }.keyboardShortcut("f", modifiers: .command)
@@ -114,12 +117,12 @@ struct Keys: View {
             Button(tr("Marcador")) { model.toggleBookmark() }.keyboardShortcut("d", modifiers: .command)
             Button(tr("Ir a…")) { model.asksPlace = true }.keyboardShortcut("g", modifiers: .command)
             Button(tr("Ajustes de lectura")) { model.panel = .settings }.keyboardShortcut(",", modifiers: .command)
-            if model is PdfModel, model.settings.wholePages {
+            if model is PdfModel, model.settings.wholePages, free {
                 Button(model.readsLeftward ? tr("Página anterior") : tr("Página siguiente")) { model.turn(onward: !model.readsLeftward) }.keyboardShortcut(.rightArrow, modifiers: [])
                 Button(model.readsLeftward ? tr("Página siguiente") : tr("Página anterior")) { model.turn(onward: model.readsLeftward) }.keyboardShortcut(.leftArrow, modifiers: [])
                 Button(tr("Página siguiente")) { model.turn(onward: true) }.keyboardShortcut(.space, modifiers: [])
             }
         }
-        .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+        .disabled(!free)
     }
 }

@@ -202,7 +202,7 @@ struct ManagedBookView: View {
             if let round, let n = round.place(here), round.total > 1 {
                 Button { go(-1) } label: { Image(systemName: "chevron.left").frame(minWidth: 44, minHeight: 44) }.disabled(n == 1 || moving).accessibilityLabel(tr("Libro anterior"))
                 Spacer()
-                Text(tr("\(n.formatted()) de \(round.total.formatted())")).font(.footnote).monospacedDigit().foregroundStyle(Color.quiet).contentTransition(.numericText())
+                Text(tr("\(n.formatted()) de \(round.total.formatted())")).font(.footnote).lineLimit(1).fixedSize().monospacedDigit().foregroundStyle(Color.quiet).contentTransition(.numericText())
                 Spacer()
                 Button { go(1) } label: { Text(changed ? tr("Guardar y seguir") : tr("Siguiente")).fontWeight(.semibold) }.disabled(moving || (n == round.ids.count && !round.isShort))
             }

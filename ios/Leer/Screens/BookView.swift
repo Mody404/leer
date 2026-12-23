@@ -390,7 +390,7 @@ extension Forecast {
     }
 }
 
-/// The colours of the cover behind the top of its page, gone before the words begin: those are always on plain paper.
+/// The colours of the cover behind the top of its page. Gone before the words begin, or only a hint of them when the words go beside the cover.
 private struct Backdrop: View {
     let book: Book, picture: UIImage?
     /// How wide the cover is, which tells where it ends.
@@ -423,7 +423,7 @@ private struct Backdrop: View {
     private func across(_ width: CGFloat) -> LinearGradient {
         guard let page, width > 0 else { return LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 1)], startPoint: .leading, endPoint: .trailing) }
         let start: CGFloat = max(20, (width - page) / 2)
-        let half: CGFloat = min(1, (start + cover * 0.5) / width), end: CGFloat = min(1, (start + cover + 28) / width)
-        return LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: half), .init(color: .clear, location: end)], startPoint: .leading, endPoint: .trailing)
+        let half: CGFloat = min(1, (start + cover * 0.5) / width), end: CGFloat = min(1, (start + cover * 1.6) / width)
+        return LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: half), .init(color: .black.opacity(0.35), location: end)], startPoint: .leading, endPoint: .trailing)
     }
 }
