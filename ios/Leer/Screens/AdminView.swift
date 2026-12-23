@@ -152,7 +152,7 @@ private struct ManagedRow: View {
     }
     var body: some View {
         HStack(spacing: 14) {
-            Cover(book: book.book, width: 44)
+            Cover(book: book.book, width: 44).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(book.title).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(2)
                 Text(book.authors.isEmpty ? tr("Sin autor") : book.authors.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet).lineLimit(1)

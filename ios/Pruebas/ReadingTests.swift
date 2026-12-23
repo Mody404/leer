@@ -391,12 +391,12 @@ final class ReadingTests: XCTestCase {
     func testJAdmin() {
         enter(); see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Administración"]).tap()
         see(app.buttons["Subir libros"]); see(text("ocupan los libros")); still(); photo("40-panel")
-        app.buttons["Todos los libros"].tap(); see(button("El faro")).tap()
+        app.buttons["Todos los libros"].tap(); see(button("El faro, Ana")).tap() // not the one of the screen underneath
         let year = see(app.textFields["Año"]); still(); photo("41-editar")
         if !year.isHittable { app.swipeUp() }
         year.tap(); year.typeText("1987"); app.buttons["Guardar"].tap()
         see(text("Guardado")); photo("42-guardado")
-        back(); see(button("El faro")); back(); see(app.buttons["Subir libros"])
+        back(); see(button("El faro, Ana")); back(); see(app.buttons["Subir libros"])
         if !button("Usuarios e invitaciones").exists { app.swipeUp() }
         see(button("Usuarios e invitaciones")).tap(); see(app.buttons["Invitar con un código"]).tap()
         see(text("Vale 7 días")); still(); photo("43-invitar")
@@ -514,6 +514,8 @@ final class ReadingTests: XCTestCase {
     private func draw(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) { point(x1, y1).press(forDuration: 0.05, thenDragTo: point(x2, y2)) }
     private func inked(from: Double, to: Double) -> Bool { !ink(to: app.frame.height * to, from: app.frame.height * from).lines.isEmpty }
 
+    /// The page has a picture in its middle, and the stroke is right under it. Page and stroke shrink together while writing: it is not looked for at one height.
+    private func written() -> Bool { ink(to: app.frame.height * 0.66, from: app.frame.height * 0.45).lines.count > 1 }
     func testIPencilWrites() {
         enter(); app.terminate(); launch(pencil: true)
         read("Apuntes de marea"); see(text("de 12"), 60)
@@ -523,22 +525,22 @@ final class ReadingTests: XCTestCase {
         // The first stroke opens the canvas and is already on it.
         draw(0.3, 0.61, 0.7, 0.63)
         see(app.buttons["Listo"], 8); still(); photo("60-lapiz-escribir")
-        XCTAssertTrue(inked(from: 0.6, to: 0.645), "el primer trazo se ha perdido")
+        XCTAssertTrue(written(), "el primer trazo se ha perdido")
         // One more on the canvas, and taken back.
         draw(0.3, 0.68, 0.7, 0.7); still()
         XCTAssertTrue(inked(from: 0.67, to: 0.715), "no se puede escribir en el lienzo")
         see(app.buttons.matching(NSPredicate(format: "label IN %@", ["Deshacer", "Undo"] as NSArray)).firstMatch).tap(); still()
         XCTAssertFalse(inked(from: 0.67, to: 0.715), "deshacer no quita el trazo")
         app.buttons["Página siguiente"].tap(); still()
-        XCTAssertFalse(inked(from: 0.6, to: 0.645), "el trazo ha pasado a la otra página")
+        XCTAssertFalse(written(), "el trazo ha pasado a la otra página")
         app.buttons["Página anterior"].tap(); still()
-        XCTAssertTrue(inked(from: 0.6, to: 0.645), "el trazo no vuelve con su página")
+        XCTAssertTrue(written(), "el trazo no vuelve con su página")
         app.buttons["Listo"].tap(); gone(app.buttons["Listo"]); still(); photo("61-lapiz-escrito")
-        XCTAssertTrue(inked(from: 0.6, to: 0.645), "lo escrito no se ve al leer")
+        XCTAssertTrue(written(), "lo escrito no se ve al leer")
         // And it is there another day.
         app.terminate(); launch()
         read("Apuntes de marea"); see(text("Página 1 de 12"), 60); hideBars(); still(); photo("62-lapiz-guardado")
-        XCTAssertTrue(inked(from: 0.6, to: 0.645), "lo escrito no se ha guardado")
+        XCTAssertTrue(written(), "lo escrito no se ha guardado")
     }
 
     func testIPencilHighlights() {
