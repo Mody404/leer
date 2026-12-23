@@ -78,7 +78,7 @@ final class ReadingTests: XCTestCase {
         if later.waitForExistence(timeout: 4) { later.tap() }
         see(library, line: line)
     }
-    /// iPhone has the tabs at the bottom, iPad at the top; both are buttons with the tab's name.
+    /// The tabs are at the bottom, buttons with the tab's name.
     private func tab(_ name: String, line: UInt = #line) { see(app.buttons[name].firstMatch, line: line).tap() }
     private func back() { app.navigationBars.buttons.firstMatch.tap() }
 
@@ -391,7 +391,8 @@ final class ReadingTests: XCTestCase {
     func testJAdmin() {
         enter(); see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Administración"]).tap()
         see(app.buttons["Subir libros"]); see(text("ocupan los libros")); still(); photo("40-panel")
-        app.buttons["Todos los libros"].tap(); see(button("El faro, Ana")).tap() // not the one of the screen underneath
+        if !app.buttons["Todos los libros"].exists || !app.buttons["Todos los libros"].isHittable { app.swipeUp() }
+        see(app.buttons["Todos los libros"]).tap(); see(button("El faro, Ana")).tap() // not the one of the screen underneath
         let year = see(app.textFields["Año"]); still(); photo("41-editar")
         if !year.isHittable { app.swipeUp() }
         year.tap(); year.typeText("1987"); app.buttons["Guardar"].tap()
@@ -499,7 +500,7 @@ final class ReadingTests: XCTestCase {
         enter(); tab("Descubrir"); see(app.buttons["Duelo de libros"]).tap()
         see(text("¿Cuál leerías antes?"), 60); still(); photo("70-duelo")
         let end = text("Tu próxima lectura")
-        for _ in 0..<8 where !end.exists { point(0.27, 0.5).tap(); still(3) }
+        for _ in 0..<8 where !end.exists { point(0.3, 0.33).tap(); still(3) }
         see(end, 5); photo("71-duelo-fin")
         XCTAssertTrue(app.buttons["Otro duelo"].exists || until(2) { self.app.swipeUp(); return self.app.buttons["Otro duelo"].exists })
     }
@@ -515,7 +516,7 @@ final class ReadingTests: XCTestCase {
     private func inked(from: Double, to: Double) -> Bool { !ink(to: app.frame.height * to, from: app.frame.height * from).lines.isEmpty }
 
     /// The page has a picture in its middle, and the stroke is right under it. Page and stroke shrink together while writing: it is not looked for at one height.
-    private func written() -> Bool { ink(to: app.frame.height * 0.66, from: app.frame.height * 0.45).lines.count > 1 }
+    private func written() -> Bool { ink(to: app.frame.height * 0.695, from: app.frame.height * 0.45).lines.count > 1 }
     func testIPencilWrites() {
         enter(); app.terminate(); launch(pencil: true)
         read("Apuntes de marea"); see(text("de 12"), 60)
@@ -523,14 +524,14 @@ final class ReadingTests: XCTestCase {
         see(text("Página 1 de 12"), 30); hideBars(); still()
         // The page has a picture in its middle, and the tools take the foot: between them it is white.
         // The first stroke opens the canvas and is already on it.
-        draw(0.3, 0.61, 0.7, 0.63)
+        draw(0.3, 0.64, 0.7, 0.66)
         see(app.buttons["Listo"], 8); still(); photo("60-lapiz-escribir")
         XCTAssertTrue(written(), "el primer trazo se ha perdido")
         // One more on the canvas, and taken back.
-        draw(0.3, 0.68, 0.7, 0.7); still()
-        XCTAssertTrue(inked(from: 0.67, to: 0.715), "no se puede escribir en el lienzo")
+        draw(0.3, 0.705, 0.7, 0.72); still()
+        XCTAssertTrue(inked(from: 0.697, to: 0.735), "no se puede escribir en el lienzo")
         see(app.buttons.matching(NSPredicate(format: "label IN %@", ["Deshacer", "Undo"] as NSArray)).firstMatch).tap(); still()
-        XCTAssertFalse(inked(from: 0.67, to: 0.715), "deshacer no quita el trazo")
+        XCTAssertFalse(inked(from: 0.697, to: 0.735), "deshacer no quita el trazo")
         app.buttons["Página siguiente"].tap(); still()
         XCTAssertFalse(written(), "el trazo ha pasado a la otra página")
         app.buttons["Página anterior"].tap(); still()

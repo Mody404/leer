@@ -149,22 +149,27 @@ extension AppModel {
 
 private struct Tabs: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.horizontalSizeClass) private var wide
     var body: some View {
         TabView(selection: $model.tab) {
-            Tab(route: route(.reading)) { HomeView() }.tabItem { Label(tr("Leyendo"), systemImage: "book") }.tag(AppTab.reading)
-            Tab(route: route(.discover)) { DiscoverView() }.tabItem { Label(tr("Descubrir"), systemImage: "rectangle.stack") }.tag(AppTab.discover)
-            Tab(route: route(.library)) { LibraryView(query: .init(), title: tr("Biblioteca"), isRoot: true) }.tabItem { Label(tr("Biblioteca"), systemImage: "books.vertical") }.tag(AppTab.library)
-            Tab(route: route(.downloads)) { DownloadsView() }.tabItem { Label(tr("Descargas"), systemImage: "arrow.down.circle") }.tag(AppTab.downloads)
-            Tab(route: route(.recap)) { RecapView() }.tabItem { Label(tr("Recap"), systemImage: "chart.bar") }.tag(AppTab.recap)
+            Tab(route: route(.reading), wide: wide) { HomeView() }.tabItem { Label(tr("Leyendo"), systemImage: "book") }.tag(AppTab.reading)
+            Tab(route: route(.discover), wide: wide) { DiscoverView() }.tabItem { Label(tr("Descubrir"), systemImage: "rectangle.stack") }.tag(AppTab.discover)
+            Tab(route: route(.library), wide: wide) { LibraryView(query: .init(), title: tr("Biblioteca"), isRoot: true) }.tabItem { Label(tr("Biblioteca"), systemImage: "books.vertical") }.tag(AppTab.library)
+            Tab(route: route(.downloads), wide: wide) { DownloadsView() }.tabItem { Label(tr("Descargas"), systemImage: "arrow.down.circle") }.tag(AppTab.downloads)
+            Tab(route: route(.recap), wide: wide) { RecapView() }.tabItem { Label(tr("Recap"), systemImage: "chart.bar") }.tag(AppTab.recap)
         }
+        // At the top of an iPad held upright only four fit, and the last one is out of sight. At the foot there is room for all.
+        .environment(\.horizontalSizeClass, .compact)
     }
 
     private func route(_ t: AppTab) -> Route { model.routes[t] ?? Route() }
 
     private struct Tab<Content: View>: View {
         @ObservedObject var route: Route
+        /// The real one, for what is inside.
+        let wide: UserInterfaceSizeClass?
         @ViewBuilder var content: () -> Content
-        var body: some View { NavigationStack(path: $route.path) { content().destinations() } }
+        var body: some View { NavigationStack(path: $route.path) { content().destinations() }.environment(\.horizontalSizeClass, wide) }
     }
 }
 
