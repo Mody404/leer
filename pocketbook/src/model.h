@@ -1,0 +1,47 @@
+#pragma once
+#include "ui.h"
+struct Reply { int status = 0; string body; int64_t date = 0; bool ok() const { return status >= 200 && status < 300; } json j() const { return parse(body); } string message() const; };
+/// What this device knows and keeps, and how it gets in step with the server.
+struct Model {
+    json conf, own, base, places, marks, up, sessions, days, kept, notices; int64_t shift = 0; int changes = 0;
+    void load(); void save(const char* what);
+    // The server
+    bool signedIn() { return !str(conf, "token").empty(); }
+    json user() { return conf.value("user", json::object()); } bool admin() { return str(user(), "role") == "admin"; }
+    string server() { return str(conf, "server"); }
+    Reply call(const string& method, const string& path, const json& body = json(), const string& toFile = "", function<bool(double)> step = nullptr);
+    void ask(const string& method, const string& path, const json& body, function<void(Reply)> then);
+    void get(const string& path, function<void(Reply)> then) { ask("GET", path, json(), then); }
+    static Reply plainGet(const string& url);
+    void signIn(const string& server, const string& name, const string& pass, const string& code, function<void(string)> then);
+    void signOut();
+    // Reading
+    double progress(const json& book); bool finished(const json& book);
+    json place(const string& id) { return places.value(id, json::object()); }
+    void setPlace(const string& id, const string& location, double p, bool done);
+    void openPlace(const string& id, function<void(json now, json before)> then);
+    void mark(const json& m); void unmark(const string& book, const string& id); void fetchMarks(const string& book, function<void()> then);
+    void read(const json& book, int64_t from, int64_t to, double p0, double p1);
+    int secondsOn(const string& day) { return int(num(days, day.c_str())); }
+    int streak();
+    void sync(); void syncOwn(function<void()> then = nullptr);
+    // What the person says of the books
+    bool wished(const string& id); void wish(const json& book, bool on);
+    json opinion(const string& id) { return own["opinions"].value(id, json::object()); } void say(const json& book, json o);
+    void hide(const string& id); bool hidden(const string& id);
+    void changedOwn();
+    // The files
+    bool has(const string& id) { return kept.contains(id) && exists(file(kept[id])); }
+    string file(const json& book); void keep(const json& book, function<void(bool)> then = nullptr); void drop(const string& id);
+    std::map<string, double> coming; std::set<string> stopped;
+    /// Asks for it when it is not here; draws again when it comes.
+    const Pic* cover(const json& book, int w, int h);
+    void news();
+    string dir, userDir;
+};
+extern Model me;
+json slim(const json& book);
+string authorsOf(const json& b);
+struct Series { string name; double number = -1; Series(const string& s); };
+bool sameBook(const string& title, const vector<string>& authors, const json& b);
+json merge(const json& mine, const json& theirs, const json& was);

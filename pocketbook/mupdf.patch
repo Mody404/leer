@@ -1,0 +1,38 @@
+--- a/source/html/html-parse.c
++++ b/source/html/html-parse.c
+@@ -431,6 +431,21 @@
+ 	return flow;
+ }
+ 
++/* Leer: where a word may be broken, told from outside. */
++int (*leer_hyphens)(const char *a, const char *b, int *at, int most) = NULL;
++static void add_flow_hyphenated(fz_context *ctx, fz_pool *pool, fz_html_box *flow, fz_html_box *box, const char *a, const char *b, int lang)
++{
++	int at[24], i, n = leer_hyphens ? leer_hyphens(a, b, at, 24) : 0;
++	const char *mark = a;
++	for (i = 0; i < n; ++i)
++	{
++		add_flow_word(ctx, pool, flow, box, mark, a + at[i], lang);
++		add_flow_shyphen(ctx, pool, flow, box);
++		mark = a + at[i];
++	}
++	add_flow_word(ctx, pool, flow, box, mark, b, lang);
++}
++
+ static void generate_text(fz_context *ctx, fz_html_box *box, const char *text, int lang, struct genstate *g)
+ {
+ 	fz_html_box *flow;
+@@ -526,7 +541,12 @@
+ 				}
+ 			}
+ 			if (mark != text)
+-				add_flow_word(ctx, pool, flow, box, mark, text, lang);
++			{
++				if (bsp)
++					add_flow_hyphenated(ctx, pool, flow, box, mark, text, lang);
++				else
++					add_flow_word(ctx, pool, flow, box, mark, text, lang);
++			}
+ 
+ 			g->at_bol = 0;
+ 		}
