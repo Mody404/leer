@@ -6,6 +6,44 @@ import UniformTypeIdentifiers
 /// The page of a book as whoever runs the library sees it.
 struct Managing: Hashable { let id: String }
 
+/// What hangs from the account. Always by value: beside links that hold their screen, one by value goes back and opens the wrong one.
+enum Office: Hashable {
+    case link, password, admin, appearance, tongue, notices, backup, gestures, news
+    case upload, books(BookFilter), users, invite, log, reports, requests, reviews
+    @MainActor @ViewBuilder var view: some View {
+        switch self {
+        case .link: LinkDeviceView()
+        case .password: PasswordView()
+        case .admin: AdminView()
+        case .appearance: AppearanceView()
+        case .tongue: TongueView()
+        case .notices: NoticesView()
+        default: more
+        }
+    }
+    @MainActor @ViewBuilder private var more: some View {
+        switch self {
+        case .backup: BackupView()
+        case .gestures: GesturesView()
+        case .news: NewsView()
+        case .upload: UploadView()
+        case .books(let f): ManagedBooksView(filter: f)
+        case .users: UsersView()
+        case .invite: InviteView()
+        default: rest
+        }
+    }
+    @MainActor @ViewBuilder private var rest: some View {
+        switch self {
+        case .log: LogView()
+        case .reports: ReportsView()
+        case .requests: AllRequestsView()
+        case .reviews: AllReviewsView()
+        default: EmptyView()
+        }
+    }
+}
+
 extension BookFilter {
     var name: String {
         switch self {
@@ -40,19 +78,19 @@ struct AdminView: View {
                     }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }
                 Section(tr("Por atender")) {
-                    row(tr("Avisos de libros"), "exclamationmark.bubble", o.reports) { ReportsView() }
-                    row(tr("Peticiones de libros"), "text.badge.plus", o.requests) { AllRequestsView() }
-                    row(tr("Libros por publicar o retirados"), "eye.slash", o.hidden) { ManagedBooksView(filter: .hidden) }
-                    row(tr("Libros dañados"), "exclamationmark.triangle", o.faults) { ManagedBooksView(filter: .faults) }
+                    row(tr("Avisos de libros"), "exclamationmark.bubble", o.reports, to: .reports)
+                    row(tr("Peticiones de libros"), "text.badge.plus", o.requests, to: .requests)
+                    row(tr("Libros por publicar o retirados"), "eye.slash", o.hidden, to: .books(.hidden))
+                    row(tr("Libros dañados"), "exclamationmark.triangle", o.faults, to: .books(.faults))
                 }
             }
             Section(tr("Biblioteca")) {
-                NavigationLink { UploadView() } label: { Label(tr("Subir libros"), systemImage: "square.and.arrow.up") }.disabled(old)
-                NavigationLink { ManagedBooksView(filter: .all) } label: { Label(tr("Todos los libros"), systemImage: "books.vertical") }.disabled(old)
+                NavigationLink(value: Office.upload) { Label(tr("Subir libros"), systemImage: "square.and.arrow.up") }.disabled(old)
+                NavigationLink(value: Office.books(.all)) { Label(tr("Todos los libros"), systemImage: "books.vertical") }.disabled(old)
                 if let o = now {
-                    row(tr("Sin portada"), "photo", o.noCover, quiet: true) { ManagedBooksView(filter: .nocover) }
-                    row(tr("Editados"), "pencil", o.edited, quiet: true) { ManagedBooksView(filter: .edited) }
-                    NavigationLink { ManagedBooksView(filter: .repeated) } label: { Label(tr("Repetidos"), systemImage: "square.on.square") }
+                    row(tr("Sin portada"), "photo", o.noCover, quiet: true, to: .books(.nocover))
+                    row(tr("Editados"), "pencil", o.edited, quiet: true, to: .books(.edited))
+                    NavigationLink(value: Office.books(.repeated)) { Label(tr("Repetidos"), systemImage: "square.on.square") }
                 }
                 Button { rescan() } label: { HStack { Label(tr("Buscar libros nuevos en la carpeta"), systemImage: "arrow.clockwise"); if scanning { Spacer(); ProgressView() } } }.disabled(scanning)
                 if let c = now?.check {
@@ -62,15 +100,15 @@ struct AdminView: View {
                 }
             }
             Section(tr("Personas")) {
-                NavigationLink { UsersView() } label: { Label(tr("Usuarios e invitaciones"), systemImage: "person.2") }
-                if let o = now { row(tr("Reseñas publicadas"), "text.bubble", o.reviews, quiet: true) { AllReviewsView() } }
+                NavigationLink(value: Office.users) { Label(tr("Usuarios e invitaciones"), systemImage: "person.2") }
+                if let o = now { row(tr("Reseñas publicadas"), "text.bubble", o.reviews, quiet: true, to: .reviews) }
             }
             if let o = now {
                 if !o.popular.isEmpty { Section(tr("Lo más leído este mes")) { ForEach(o.popular, id: \.book.id) { p in NavigationLink(value: p.book) { BookLine(book: p.book, detail: p.readers == 1 ? tr("1 lector") : tr("\(p.readers) lectores")) } } } }
                 Section(tr("Servidor")) {
                     Button { backing = true; act(tr("Copia guardada")) { try await $0.backupServer() } } label: { HStack { Label(tr("Hacer una copia de seguridad"), systemImage: "externaldrive"); if backing { Spacer(); ProgressView() } } }.disabled(backing)
                     if let d = o.lastBackup { LabeledContent(tr("Última copia"), value: d) }
-                    NavigationLink { LogView() } label: { Label(tr("Registro de cambios"), systemImage: "list.bullet.rectangle") }
+                    NavigationLink(value: Office.log) { Label(tr("Registro de cambios"), systemImage: "list.bullet.rectangle") }
                 }
             }
         }
@@ -84,8 +122,8 @@ struct AdminView: View {
         VStack(alignment: .leading, spacing: 2) { Text(n).font(.title(.title2)).foregroundStyle(Color.ink); Text(what).font(.subheadline).foregroundStyle(Color.ink); Text(more).font(.caption).foregroundStyle(Color.quiet) }
             .frame(maxWidth: .infinity, alignment: .leading).padding(14).background(Color.surface, in: RoundedRectangle(cornerRadius: Appearance.shared.corners.block)).accessibilityElement(children: .combine)
     }
-    private func row<V: View>(_ name: String, _ icon: String, _ n: Int, quiet: Bool = false, @ViewBuilder to: @escaping () -> V) -> some View {
-        NavigationLink { to() } label: {
+    private func row(_ name: String, _ icon: String, _ n: Int, quiet: Bool = false, to: Office) -> some View {
+        NavigationLink(value: to) {
             HStack { Label(name, systemImage: icon); Spacer(); Text(n.formatted()).font(.callout.weight(n > 0 && !quiet ? .semibold : .regular)).monospacedDigit().foregroundStyle(n > 0 && !quiet ? Color.leaf : Color.quiet) }
         }
     }
@@ -200,7 +238,7 @@ struct ManagedBookView: View {
                     }.padding(.vertical, 4)
                 }
                 if b.state == .hidden { Section { Button { change(BookEdit(hidden: false), tr("Publicado")) } label: { Label(tr("Publicar en la biblioteca"), systemImage: "eye") } } footer: { Text(tr("Ahora solo lo ven quienes administran.")) } }
-                if b.reports > 0 { Section { NavigationLink { ReportsView() } label: { Label(b.reports == 1 ? tr("Tiene 1 aviso") : tr("Tiene \(b.reports) avisos"), systemImage: "exclamationmark.bubble").foregroundStyle(.red) } } }
+                if b.reports > 0 { Section { NavigationLink(value: Office.reports) { Label(b.reports == 1 ? tr("Tiene 1 aviso") : tr("Tiene \(b.reports) avisos"), systemImage: "exclamationmark.bubble").foregroundStyle(.red) } } }
                 Section(tr("Título")) { TextField(tr("Título"), text: $title, axis: .vertical) }
                 Section { TextField(tr("Autores"), text: $authors, axis: .vertical).lineLimit(1...6) } header: { Text(tr("Autores")) } footer: { Text(tr("Uno en cada línea.")) }
                 Section { TextField(tr("Serie"), text: $series) } header: { Text(tr("Serie")) } footer: { Text(tr("Con el número al final: «Bahía 2».")) }
@@ -433,7 +471,7 @@ struct AllReviewsView: View {
     private func load() async { do { all = try await model.api?.allReviews() ?? []; ready = true; problem = "" } catch { if !Task.isCancelled { problem = model.message(error) } } }
 }
 
-private struct LogView: View {
+struct LogView: View {
     @EnvironmentObject private var model: AppModel
     @State private var lines: [LogLine] = []
     @State private var ready = false

@@ -29,17 +29,17 @@ struct AccountView: View {
                 Section {
                     LabeledContent(tr("Usuario"), value: model.user?.username ?? "")
                     LabeledContent(tr("Servidor"), value: model.lastServer)
-                    NavigationLink { LinkDeviceView() } label: { Label(tr("Vincular otro dispositivo"), systemImage: "qrcode") }
-                    NavigationLink { PasswordView() } label: { Label(tr("Cambiar la contraseña"), systemImage: "key") }
-                    if model.user?.role == .admin { NavigationLink { AdminView() } label: { Label(tr("Administración"), systemImage: "slider.horizontal.3") } }
+                    NavigationLink(value: Office.link) { Label(tr("Vincular otro dispositivo"), systemImage: "qrcode") }
+                    NavigationLink(value: Office.password) { Label(tr("Cambiar la contraseña"), systemImage: "key") }
+                    if model.user?.role == .admin { NavigationLink(value: Office.admin) { Label(tr("Administración"), systemImage: "slider.horizontal.3") } }
                 }
                 Section {
-                    NavigationLink { AppearanceView() } label: { Label(tr("Aspecto de la app"), systemImage: "paintpalette") }
-                    NavigationLink { TongueView() } label: { Label(tr("Idioma de la app"), systemImage: "globe") }
-                    NavigationLink { NoticesView() } label: { Label(tr("Avisos"), systemImage: "bell") }
-                    NavigationLink { BackupView() } label: { Label(tr("Copia de seguridad"), systemImage: "arrow.down.doc") }
-                    NavigationLink { GesturesView() } label: { Label(tr("Cómo se usa"), systemImage: "hand.tap") }
-                    NavigationLink { NewsView() } label: { Label(tr("Novedades"), systemImage: "sparkles") }
+                    NavigationLink(value: Office.appearance) { Label(tr("Aspecto de la app"), systemImage: "paintpalette") }
+                    NavigationLink(value: Office.tongue) { Label(tr("Idioma de la app"), systemImage: "globe") }
+                    NavigationLink(value: Office.notices) { Label(tr("Avisos"), systemImage: "bell") }
+                    NavigationLink(value: Office.backup) { Label(tr("Copia de seguridad"), systemImage: "arrow.down.doc") }
+                    NavigationLink(value: Office.gestures) { Label(tr("Cómo se usa"), systemImage: "hand.tap") }
+                    NavigationLink(value: Office.news) { Label(tr("Novedades"), systemImage: "sparkles") }
                 }
                 Section {
                     Toggle(tr("Datos de los libros en internet"), isOn: $online).tint(Color.leaf)
@@ -84,7 +84,7 @@ struct AccountView: View {
 
 }
 
-private struct PasswordView: View {
+struct PasswordView: View {
     @EnvironmentObject private var model: AppModel
     @State private var current = ""
     @State private var next = ""

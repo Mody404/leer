@@ -22,6 +22,8 @@ final class EpubModel: ReadingModel {
 
     private var taps = TapRun()
     private var clock = TapClock()
+    /// The last tap that turned the page.
+    private var turned: (at: TimeInterval, place: CGPoint)?
     /// Pages still to turn: to the right if positive. Taps that come while one is being turned wait here.
     private var pending = 0
     private var turning = false
@@ -112,7 +114,7 @@ final class EpubModel: ReadingModel {
         navigator.addObserver(.key { [weak self] event in self?.pressed(event.key) ?? false })
         navigator.observeDecorationInteractions(inGroup: "subrayados") { [weak self] e in self?.touch(e.decoration.id) }
         navigator.observeDecorationInteractions(inGroup: "notas") { [weak self] e in self?.touch(e.decoration.id) }
-        host.onLift = { [weak self] t, p in self?.clock.lifted(at: t, x: p.x, y: p.y) }
+        host.onLift = { [weak self] t, p in self?.lifted(t, p) }
         host.onEdgeSwipe = { [weak self] left in self?.swiped(left: left) }
         scroller.onBottom = { [weak self] in await self?.scrollOn() ?? false }
         scroller.onWhile = { [weak self] part in self?.scrolledTo(part) }
@@ -238,15 +240,27 @@ final class EpubModel: ReadingModel {
     // MARK: Turning pages
 
     private func tapped(_ event: PointerEvent) {
+        guard let t = clock.time(x: event.location.x, y: event.location.y, now: ProcessInfo.processInfo.systemUptime) else { return }
+        tapped(at: event.location, t, image: (event.targetElement?.content as? ImageContentElement)?.embeddedLink)
+    }
+    /// The page, busy turning, sometimes says nothing of the second of two quick taps.
+    private func lifted(_ t: TimeInterval, _ p: CGPoint) {
+        clock.lifted(at: t, x: p.x, y: p.y)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self, let was = self.turned, hypot(was.place.x - p.x, was.place.y - p.y) < 40, self.clock.claim(at: t, after: was.at) else { return }
+            self.tapped(at: p, t, image: nil)
+        }
+    }
+    private func tapped(at p: CGPoint, _ t: TimeInterval, image: Link?) {
         offered = nil; fresh = nil
         let rules = TapRun.Rules(side: settings.side, turnsPages: !scrolls, oneHand: settings.oneHand, rightToLeft: rightToLeft, doubleTap: settings.doubleTap)
-        let lifted = clock.time(x: event.location.x, y: event.location.y, now: ProcessInfo.processInfo.systemUptime)
-        let o = taps.tap(at: lifted, x: event.location.x, y: event.location.y, width: navigator.view.bounds.width, barsShown: bars, rules: rules)
+        let o = taps.tap(at: t, x: p.x, y: p.y, width: navigator.view.bounds.width, barsShown: bars, rules: rules)
         if let b = o.bars {
             if b { scroller.stop() }
             bars = b
         }
-        if o.turn != 0, o.bars == true { undo(-o.turn) } else if o.turn != 0 { turn(o.turn) } else if o.bars == true, let image = event.targetElement?.content as? ImageContentElement { offer(image.embeddedLink) }
+        if o.turn != 0, o.bars == true { undo(-o.turn) } else if o.turn != 0 { turn(o.turn) } else if o.bars == true, let image { offer(image) }
+        turned = o.turn != 0 && o.bars != true ? (t, p) : nil
     }
     /// Takes back pages just turned, if they were turned at all: at the very first there was nowhere to go.
     private func undo(_ pages: Int) {

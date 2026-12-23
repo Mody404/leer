@@ -338,6 +338,7 @@ extension View {
             .navigationDestination(for: GenreRoom.self) { GenreView(genre: $0.genre) }
             .navigationDestination(for: Room.self) { $0.view }
             .navigationDestination(for: Managing.self) { ManagedBookView(id: $0.id) }
+            .navigationDestination(for: Office.self) { $0.view }
             .navigationDestination(for: SeriesRoom.self) { SeriesView(name: $0.name) }
     }
     /// What can be done with a book by holding its cover.

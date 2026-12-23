@@ -243,20 +243,32 @@ public enum FollowUp {
     }
 }
 
-/// When the finger was really lifted. A page busy turning tells of a tap late, and two in a row would seem far apart.
+/// When the finger was really lifted. A page busy turning tells of a tap late, and two in a row would seem far apart. Or it never tells.
 public struct TapClock {
-    private var lifts: [(at: Double, x: Double, y: Double)] = []
+    private typealias Lift = (at: Double, x: Double, y: Double)
+    private var lifts: [Lift] = []
+    /// Counted without waiting for the page, which may still tell of them.
+    private var claimed: [Lift] = []
     public init() {}
     public mutating func lifted(at t: Double, x: Double, y: Double) {
         lifts.append((t, x, y))
         if lifts.count > 8 { lifts.removeFirst() }
     }
-    /// The time of the tap told of now: the first lift there that has not been told of yet.
-    public mutating func time(x: Double, y: Double, now: Double) -> Double {
-        lifts.removeAll { now - $0.at > 2 }
-        guard let i = lifts.firstIndex(where: { abs($0.x - x) < 24 && abs($0.y - y) < 24 }) else { return now }
+    private static func first(_ list: [Lift], _ x: Double, _ y: Double) -> Int? { list.firstIndex { abs($0.x - x) < 24 && abs($0.y - y) < 24 } }
+    /// The time of the tap told of now: the first lift there that has not been told of yet. None if it was counted already.
+    public mutating func time(x: Double, y: Double, now: Double) -> Double? {
+        lifts.removeAll { now - $0.at > 2 }; claimed.removeAll { now - $0.at > 1.2 }
+        if let c = Self.first(claimed, x, y) { claimed.removeSubrange(...c); return nil }
+        guard let i = Self.first(lifts, x, y) else { return now }
         let t = lifts[i].at
         lifts.removeSubrange(...i)
         return min(t, now)
+    }
+    /// Counts a lift the page has said nothing of, if it came right behind a tap that turned the page.
+    public mutating func claim(at t: Double, after turned: Double?) -> Bool {
+        guard let turned, t > turned, t - turned < TapRun.pair, let i = lifts.firstIndex(where: { $0.at == t }) else { return false }
+        claimed.append(lifts[i])
+        lifts.removeSubrange(...i)
+        return true
     }
 }

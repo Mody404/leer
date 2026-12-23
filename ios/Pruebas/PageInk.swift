@@ -10,7 +10,7 @@ struct PageInk {
     let step: Double
 
     /// Lines between `from` and `to`, whatever the colours of the paper and the letters.
-    init(_ shot: XCUIScreenshot, from: CGFloat, to: CGFloat) {
+    init(_ shot: XCUIScreenshot, from: CGFloat, to: CGFloat, paper given: Int? = nil) {
         let image: UIImage = shot.image
         guard let picture: CGImage = image.cgImage else { lines = []; step = 0; return }
         let width: Int = picture.width, height: Int = picture.height
@@ -26,7 +26,7 @@ struct PageInk {
 
         var tally = [Int](repeating: 0, count: 256)
         for y in stride(from: first, to: last, by: 3) { for x in stride(from: 0, to: width, by: 3) { tally[Int(grey[y * width + x])] += 1 } }
-        let paper: Int = tally.firstIndex(of: tally.max() ?? 0) ?? 255
+        let paper: Int = given ?? tally.firstIndex(of: tally.max() ?? 0) ?? 255
 
         var found: [Line] = []
         for y in first..<last {

@@ -393,8 +393,10 @@ final class ReadingTests: XCTestCase {
         see(app.buttons["Subir libros"]); see(text("ocupan los libros")); still(); photo("40-panel")
         if !app.buttons["Todos los libros"].exists || !app.buttons["Todos los libros"].isHittable { app.swipeUp() }
         see(app.buttons["Todos los libros"]).tap(); see(button("El faro, Ana")).tap() // not the one of the screen underneath
-        let year = see(app.textFields["Año"]); still(); photo("41-editar")
-        if !year.isHittable { app.swipeUp() }
+        see(text("Cambiar la portada")); still(); photo("41-editar")
+        let year = app.textFields["Año"]
+        for _ in 0..<4 where !year.exists || !year.isHittable { app.swipeUp() }
+        see(year)
         year.tap(); year.typeText("1987"); app.buttons["Guardar"].tap()
         see(text("Guardado")); photo("42-guardado")
         back(); see(button("El faro, Ana")); back(); see(app.buttons["Subir libros"])
@@ -516,7 +518,7 @@ final class ReadingTests: XCTestCase {
     private func inked(from: Double, to: Double) -> Bool { !ink(to: app.frame.height * to, from: app.frame.height * from).lines.isEmpty }
 
     /// The page has a picture in its middle, and the stroke is right under it. Page and stroke shrink together while writing: it is not looked for at one height.
-    private func written() -> Bool { ink(to: app.frame.height * 0.695, from: app.frame.height * 0.45).lines.count > 1 }
+    private func written() -> Bool { PageInk(XCUIScreen.main.screenshot(), from: app.frame.height * 0.45, to: app.frame.height * 0.695, paper: 255).lines.count > 1 }
     func testIPencilWrites() {
         enter(); app.terminate(); launch(pencil: true)
         read("Apuntes de marea"); see(text("de 12"), 60)

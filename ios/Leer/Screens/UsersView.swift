@@ -16,7 +16,7 @@ struct UsersView: View {
     var body: some View {
         List {
             if !problem.isEmpty { Text(problem).foregroundStyle(.red); Button(tr("Reintentar")) { problem = ""; Task { await load() } } }
-            Section { NavigationLink { InviteView() } label: { Label(tr("Invitar con un código"), systemImage: "qrcode") } } footer: { Text(tr("Quien lo escanee elige su nombre y su contraseña.")) }
+            Section { NavigationLink(value: Office.invite) { Label(tr("Invitar con un código"), systemImage: "qrcode") } } footer: { Text(tr("Quien lo escanee elige su nombre y su contraseña.")) }
             Section(tr("Usuarios")) {
                 ForEach(users) { u in
                     Menu {
