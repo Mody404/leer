@@ -9,7 +9,7 @@ struct Model {
     bool signedIn() { return !str(conf, "token").empty(); }
     json user() { return conf.value("user", json::object()); } bool admin() { return str(user(), "role") == "admin"; }
     string server() { return str(conf, "server"); }
-    Reply call(const string& method, const string& path, const json& body = json(), const string& toFile = "", function<bool(double)> step = nullptr);
+    Reply call(const string& method, const string& path, const json& body = json(), const string& toFile = "", function<bool(double)> step = nullptr, const string& fromFile = "");
     void ask(const string& method, const string& path, const json& body, function<void(Reply)> then);
     void get(const string& path, function<void(Reply)> then) { ask("GET", path, json(), then); }
     static Reply plainGet(const string& url);
@@ -34,14 +34,30 @@ struct Model {
     bool has(const string& id) { return kept.contains(id) && exists(file(kept[id])); }
     string file(const json& book); void keep(const json& book, function<void(bool)> then = nullptr); void drop(const string& id);
     std::map<string, double> coming; std::set<string> stopped;
+    /// Those that wait for their turn, kept in conf["cola"]: they come one by one, so that there is always room to ask for something else.
+    json& queue() { json& q = conf["cola"]; if (!q.is_array()) q = json::array(); return q; } bool waiting(const string& id);
+    void keepAll(const vector<json>& books, bool told = true); void unqueue(const string& id); void unqueueAll(); void pump(bool again = false); bool stuck = false;
+    /// The next of a series before it is needed, what is put in "Quiero leer", and away with what is read.
+    void byItself(); void ended(const json& book); double room();
+    /// How far each book has been read, wherever one goes afterwards.
+    double farthest(const string& id) { return num(conf.value("lejos", json::object()), id.c_str()); }
+    json plan(const string& id); void setPlan(const string& id, const string& until);
+    // Several people on one device
+    struct Person { string server, name, token; json user; }; vector<Person> people(); void change(int person); void forget(int person); void remember();
     /// Asks for it when it is not here; draws again when it comes.
     const Pic* cover(const json& book, int w, int h);
     void news();
     string dir, userDir;
+private:
+    void bring(const json& book, function<void(bool)> then);
 };
 extern Model me;
 json slim(const json& book);
 string authorsOf(const json& b);
 struct Series { string name; double number = -1; Series(const string& s); };
 bool sameBook(const string& title, const vector<string>& authors, const json& b);
+/// The one that follows in its series, of all these.
+json nextOf(const json& book, const vector<json>& all);
+vector<json> list(const json& j);
+vector<json> keptBooks();
 json merge(const json& mine, const json& theirs, const json& was);

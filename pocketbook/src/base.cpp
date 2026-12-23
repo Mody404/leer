@@ -1,3 +1,4 @@
+#include <cstring>
 #include "base.h"
 #include <condition_variable>
 #include <deque>
@@ -115,6 +116,9 @@ string today() { return dayOf(nowMs()); }
 string addDays(const string& d, int n) { tm t{}; if (sscanf(d.c_str(), "%d-%d-%d", &t.tm_year, &t.tm_mon, &t.tm_mday) != 3) return d; t.tm_year -= 1900; t.tm_mon--; t.tm_mday += n; t.tm_hour = 12; time_t x = timegm(&t); tm o; gmtime_r(&x, &o); return dayText(o); }
 int tzMinutes() { time_t t = time(nullptr); tm l; localtime_r(&t, &l); return int(l.tm_gmtoff / 60); }
 string monthName(int m, bool whole) { auto v = split(tr(whole ? "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre" : "ene feb mar abr may jun jul ago sep oct nov dic"), ' '); return m >= 1 && m <= int(v.size()) ? v[m - 1] : ""; }
+string niceDay(const string& d) { int n = d.size() >= 10 ? atoi(d.c_str() + 8) : 0, m = d.size() >= 10 ? atoi(d.c_str() + 5) : 0; string k = monthName(m, true), t = std::to_string(n); const string& l = language(); return l == "en" ? k + " " + t : l == "de" ? t + ". " + k : l == "fr" || l == "it" ? t + " " + k : l == "ca" && !k.empty() && strchr("ao", k[0]) ? t + " d'" + k : t + " de " + k; }
+int daysBetween(const string& a, const string& b) { auto day = [](const string& d) { tm t{}; if (sscanf(d.c_str(), "%d-%d-%d", &t.tm_year, &t.tm_mon, &t.tm_mday) != 3) return int64_t(0); t.tm_year -= 1900; t.tm_mon--; t.tm_hour = 12; return int64_t(timegm(&t) / 86400); }; return int(day(b) - day(a)); }
+bool isGenre(const string& c) { static const std::set<string> batch = {"update", "updates", "actualizacion", "actualizaciones", "nuevo", "nuevos", "nueva", "nuevas", "novedades", "otros", "varios", "sin", "categoria", "lote", "pack", "libros", "books", "epub", "pdf", "descargas", "pendientes", "temp", "misc", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre", "de"}; for (auto& w : split(fold(c), ' ')) { bool l = false; for (unsigned char k : w) if (isalpha(k) || k > 127) l = true; if (l && !batch.count(w)) return true; } return false; }
 string lately(double ms) { string d = dayOf(int64_t(ms)), t = today(); if (d == t) return tr("hoy"); if (d == addDays(t, -1)) return tr("ayer"); return std::to_string(atoi(d.c_str() + 8)) + " " + monthName(atoi(d.c_str() + 5), false) + " " + d.substr(0, 4); }
 
 // ---- Threads

@@ -191,6 +191,7 @@ private struct Reading: View {
         case .search: SearchSheet(model: model)
         case .settings: SettingsSheet(settings: $model.settings, isPDF: model is PdfModel, own: Binding<Bool>(get: { model.ownSettings }, set: { model.keepSettings(here: $0) }))
         case .who: WhoSheet(model: model)
+        case .names: NamesSheet(model: model)
         case .recap(let t): RecapSheet(text: t)
         case .mark(let m): MarkSheet(model: model, mark: m)
         case .note(let m): NoteSheet(model: model, mark: m)

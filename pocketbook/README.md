@@ -13,12 +13,13 @@ Los libros y ajustes quedan en `applications/leer-datos`. Si algo falla, lo que 
 
 ## Lo que no hace
 
-Leer en voz alta, Apple Pencil, animaciones, avisos con la app cerrada, subrayados nuevos en un PDF, y editar o subir libros (eso se hace en el panel web o en el iPhone).
+Leer en voz alta, Apple Pencil, animaciones, colores y temas, desplazamiento continuo, avisos con la app cerrada y subrayados nuevos en un PDF. Completar datos con internet y juntar libros repetidos se hace en el panel web.
 
 ## Compilar
 
 `LEER_PB` (por defecto `~/.leer-pb`) guarda las herramientas: zig 0.14.1 en `zig/` con sus envoltorios en `bin/`, MuPDF 1.26.10 con `mupdf.patch` aplicado, curl con mbedTLS en `out-arm/` y `out-host/`, las letras en `fonts/`, los iconos en `icons/` y los patrones de guiones en `guiones/`.
 
+    ./motor.sh                    # MuPDF, después de aplicar o cambiar mupdf.patch
     ./construye.py arm            # Leer.app
     ./construye.py sim --vigila   # la app para este ordenador, vigilando la memoria
     ./textos.py                   # que no falte ningún texto en ningún idioma

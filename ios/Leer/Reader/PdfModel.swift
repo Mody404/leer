@@ -265,6 +265,14 @@ final class PdfModel: ReadingModel {
         let t = Passage.ofPDF(before: before, page: await desk.text(here - 1))
         return Passage.lastRead(before: t.before, page: t.page)
     }
+    override func soFar() async -> [String] {
+        var out: [String] = []
+        for i in 0..<inSight.upperBound {
+            if Task.isCancelled { return [] }
+            out.append(Passage.joined(await desk.text(i)))
+        }
+        return out
+    }
     override var step: Double { 0.5 / Double(pageCount) }
     override var currentPlace: (location: String, label: String)? { (String(page), tr("Página \(page)")) }
     override func go(to location: String, text: String?) { if case .page(let n) = Place(location) { wanted = nil; before = nil; jumpedUntil = Date().addingTimeInterval(0.5); if steady != nil { steady = n; owed = .jumped }; show(n) } }

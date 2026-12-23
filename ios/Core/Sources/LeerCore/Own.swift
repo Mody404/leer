@@ -92,9 +92,10 @@ struct Backup: Codable {
     var version = Backup.current
     var lists: [BookList], opinions: [String: Opinion], words: [Word], wished: [Book], hidden: [String], days: [String: Int], finished: [Finished], pace: Store.Pace?
     var likings: Likings?
+    var plans: [String: Plan]?
 
-    init(lists: [BookList], opinions: [String: Opinion], words: [Word], wished: [Book], hidden: [String], days: [String: Int], finished: [Finished], pace: Store.Pace?, likings: Likings? = nil) {
-        self.lists = lists; self.opinions = opinions; self.words = words; self.wished = wished; self.hidden = hidden; self.days = days; self.finished = finished; self.pace = pace; self.likings = likings
+    init(lists: [BookList], opinions: [String: Opinion], words: [Word], wished: [Book], hidden: [String], days: [String: Int], finished: [Finished], pace: Store.Pace?, likings: Likings? = nil, plans: [String: Plan]? = nil) {
+        self.lists = lists; self.opinions = opinions; self.words = words; self.wished = wished; self.hidden = hidden; self.days = days; self.finished = finished; self.pace = pace; self.likings = likings; self.plans = plans
     }
     func data() throws -> Data {
         let e = JSONEncoder()
@@ -124,6 +125,8 @@ struct OwnTrace: Codable, Equatable {
     var wished: [String] = [], hidden: [String] = []
     /// These are never taken away: only whether they are the same.
     var finished = "", likings = ""
+    /// nil without any, as in what earlier versions wrote.
+    var plans: String?
 
     init() {}
     init(_ b: Backup) {
@@ -133,6 +136,7 @@ struct OwnTrace: Codable, Equatable {
         wished = b.wished.map(\.id); hidden = b.hidden
         finished = Self.hash(b.finished.map { $0.day + $0.book.id }.joined(separator: "|").utf8)
         likings = Self.mark(b.likings)
+        if let p = b.plans, !p.isEmpty { plans = Self.hash(p.sorted { $0.key < $1.key }.map { "\($0.key)\($0.value.until)\($0.value.set)" }.joined(separator: "|").utf8) }
     }
     static func mark(_ l: Likings?) -> String {
         let e = JSONEncoder(); e.outputFormatting = .sortedKeys
@@ -159,7 +163,12 @@ extension Backup {
     func merged(with theirs: Backup, since: OwnTrace?) -> Backup {
         let was = since ?? OwnTrace()
         // Nothing has changed here: it is as they say, down to the order. Were it put in another one, it would be sent back for ever.
-        if since != nil, OwnTrace(self) == was { return theirs }
+        if since != nil, OwnTrace(self) == was {
+            // An app from before the plans sends everything back without them.
+            var out = theirs
+            out.plans = Plan.both(plans, theirs.plans)
+            return out
+        }
         var out = self
         out.lists = lists(with: theirs, was)
         out.opinions = opinions(with: theirs, was)
@@ -169,6 +178,7 @@ extension Backup {
         var ended = Set(finished.map { $0.day + $0.book.id })
         out.finished += theirs.finished.filter { ended.insert($0.day + $0.book.id).inserted }
         if likings == nil || (since != nil && OwnTrace.mark(likings) == was.likings) { out.likings = theirs.likings ?? likings }
+        out.plans = Plan.both(plans, theirs.plans)
         return out
     }
 

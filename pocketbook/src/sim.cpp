@@ -8,7 +8,7 @@ struct Sim : Plat {
     void show(const uint8_t* g, int, int, int, int, Ink) override { for (size_t i = 0; i < last.size(); i++) { int v = (g[i] + 8) / 17; last[i] = uint8_t(v * 17); } }
     bool connect(bool) override { return !getenv("LEER_SIN_RED"); }
     int light() override { return bright; } void setLight(int v) override { bright = v; } int warmth() override { return 30; }
-    void quit() override { exit(0); } string home() override { return dir; } string language() override { return getenv("LEER_IDIOMA") ? getenv("LEER_IDIOMA") : "es"; } int battery() override { return 82; }
+    void quit() override { exit(0); } string home() override { return dir; } string language() override { return getenv("LEER_IDIOMA") ? getenv("LEER_IDIOMA") : "es"; } int battery() override { return 82; } void turnScreen(int n) override { w = n ? 1680 : 1264; h = n ? 1264 : 1680; }
     void save(const string& p) {
         string raw; for (int y = 0; y < h; y++) { raw += '\0'; raw.append((const char*)&last[size_t(y) * w], w); } uLongf n = compressBound(raw.size()); string z(n, 0); compress2((Bytef*)&z[0], &n, (const Bytef*)raw.data(), raw.size(), 6); z.resize(n);
         string o("\x89PNG\r\n\x1a\n", 8); auto be = [](uint32_t v) { return string{char(v >> 24), char(v >> 16), char(v >> 8), char(v)}; }; auto part = [&](const string& t, const string& d) { o += be(uint32_t(d.size())); string b = t + d; o += b + be(uint32_t(crc32(0, (const Bytef*)b.data(), uInt(b.size())))); };

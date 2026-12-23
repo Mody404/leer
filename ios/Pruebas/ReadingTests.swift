@@ -641,6 +641,19 @@ final class ReadingTests: XCTestCase {
         see(text("Página 7 de 12"), 20); still(); photo("82-ir-a")
     }
 
+    /// Who has come up so far, and a day to finish by.
+    func testNNamesAndPlan() {
+        enter(); open("El faro", chapter: "dos"); nextPage()
+        showBars(); see(app.buttons["Opciones del libro"]).tap(); see(app.buttons["Personajes y lugares"]).tap()
+        see(app.navigationBars["Personajes y lugares"]); see(button("Clara"), 20); still(); photo("83-personajes")
+        button("Clara").tap(); see(app.navigationBars["Clara"], 15); still(); photo("84-quien-es"); app.navigationBars.buttons["Listo"].firstMatch.tap(); gone(app.navigationBars["Clara"])
+        closeBook()
+        tab("Biblioteca"); see(button("El faro")).tap()
+        see(app.buttons["Más opciones"]).tap(); see(app.buttons["Terminar para un día"]).tap(); see(app.buttons["Guardar"]); still(); photo("85-plan"); app.buttons["Guardar"].tap()
+        see(text("Hoy, hasta el"), 15); still(); photo("86-plan-ficha")
+        button("Hoy, hasta el").tap(); see(app.buttons["Quitar el plan"]).tap(); gone(text("Hoy, hasta el"))
+    }
+
     /// Only the plain keys: those together with command did nothing in the simulator, and why is not known. Try them on a device.
     func testNKeyboard() {
         enter(); read("Apuntes de marea"); see(text("de 12"), 60); still()

@@ -63,6 +63,7 @@ struct Screen {
     virtual void end() {}
     virtual void swipe(int, int) {}
     virtual void drop(int, int) {}
+    virtual void tick() {}                         // many times a second, while it is in front
 };
 typedef std::shared_ptr<Screen> Page;
 

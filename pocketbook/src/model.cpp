@@ -3,8 +3,11 @@
 #include <curl/curl.h>
 #include <algorithm>
 #include <regex>
+#include <sys/statvfs.h>
 #include <unistd.h>
 Model me;
+static bool reading() { auto p = app::current(); return p && p->whole(); }
+static const json* byId(const json& l, const string& id);
 static const char* AGENT = "Leer/1 (PocketBook)";
 static json at(const string& p, json def) { json j = parse(readFile(p)); return j.is_discarded() || j.type() != def.type() ? def : j; }
 static json noOwn() { return {{"app", "leer-copia"}, {"version", 1}, {"lists", json::array()}, {"opinions", json::object()}, {"words", json::array()}, {"wished", json::array()}, {"hidden", json::array()}, {"days", json::object()}, {"finished", json::array()}}; }
@@ -13,7 +16,10 @@ string Reply::message() const { if (!status) return tr("Sin conexión con el ser
 static void tellWho(const json& conf);
 void Model::load() {
     dir = plat->home(); makeDirs(dir); conf = at(dir + "/ajustes.json", json::object()); if (!conf.contains("device")) { conf["device"] = uuid(); } tellWho(conf);
-    userDir = dir + "/usuario-" + std::to_string(int(num(user(), "id"))); makeDirs(userDir); makeDirs(dir + "/portadas"); makeDirs(dir + "/libros");
+    userDir = dir + "/usuario-" + std::to_string(int(num(user(), "id")));
+    // The same number may be someone else in another server.
+    if (signedIn()) { string of = userDir + "/servidor.txt", s = trim(readFile(of)); if (!s.empty() && s != server()) { userDir += "-" + std::to_string(std::hash<string>()(server()) % 100000); makeDirs(userDir); } else if (s.empty()) { makeDirs(userDir); writeFile(of, server()); } }
+     makeDirs(userDir); makeDirs(dir + "/portadas"); makeDirs(dir + "/libros");
     auto f = [&](const char* n, json d) { return at(userDir + "/" + n + ".json", d); };
     own = f("suyo", noOwn()); base = f("suyo-visto", json::object()); places = f("sitios", json::object()); marks = f("marcas", json::object()); up = f("por-enviar", {{"marks", json::object()}, {"gone", json::array()}}); sessions = f("sesiones", json::array()); days = f("dias", json::object()); notices = f("avisos", {{"list", json::array()}, {"seen", json::object()}});
     kept = at(dir + "/descargas.json", json::object());
@@ -28,8 +34,8 @@ void Model::save(const char* w) {
 struct Into { string* s; FILE* f; int64_t got = 0; };
 static size_t took(char* d, size_t a, size_t b, void* u) { auto* i = (Into*)u; size_t n = a * b; i->got += int64_t(n); if (i->f) return fwrite(d, 1, n, i->f); if (i->s->size() + n > (32u << 20)) return 0; i->s->append(d, n); return n; }
 static size_t header(char* d, size_t a, size_t b, void* u) { string h(d, a * b); if (h.size() > 6 && fold(h.substr(0, 5)) == "date:") *(int64_t*)u = int64_t(curl_getdate(trim(h.substr(5)).c_str(), nullptr)) * 1000; return a * b; }
-static int stepped(void* u, curl_off_t all, curl_off_t now, curl_off_t, curl_off_t) { auto* f = (function<bool(double)>*)u; return (*f)(all > 0 ? double(now) / double(all) : 0) ? 0 : 1; }
-static Reply http(const string& method, const string& url, const vector<string>& heads, const string& body, const string& toFile, function<bool(double)> step) {
+static int stepped(void* u, curl_off_t all, curl_off_t now, curl_off_t up, curl_off_t sent) { if (up > 0 && sent < up) { all = up; now = sent; } auto* f = (function<bool(double)>*)u; return (*f)(all > 0 ? double(now) / double(all) : 0) ? 0 : 1; }
+static Reply http(const string& method, const string& url, const vector<string>& heads, const string& body, const string& toFile, function<bool(double)> step, const string& fromFile = "") {
     static bool once = (curl_global_init(CURL_GLOBAL_DEFAULT), true); (void)once; static thread_local CURL* c = nullptr; if (!c) c = curl_easy_init(); else curl_easy_reset(c);
     Reply r; Into in{&r.body, nullptr}; string part = toFile + ".parte"; if (!toFile.empty()) { in.f = fopen(part.c_str(), "wb"); if (!in.f) return r; }
     curl_slist* l = nullptr; for (auto& h : heads) l = curl_slist_append(l, h.c_str());
@@ -37,9 +43,10 @@ static Reply http(const string& method, const string& url, const vector<string>&
     curl_easy_setopt(c, CURLOPT_URL, url.c_str()); curl_easy_setopt(c, CURLOPT_USERAGENT, AGENT); curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L); curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 12L); curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "http,https");
     if (toFile.empty()) curl_easy_setopt(c, CURLOPT_TIMEOUT, 30L); else { curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 200L); curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 40L); }
     if (method != "GET") { curl_easy_setopt(c, CURLOPT_CUSTOMREQUEST, method.c_str()); if (!body.empty()) { curl_easy_setopt(c, CURLOPT_POSTFIELDS, body.c_str()); curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE, long(body.size())); } }
+    FILE* from = nullptr; if (!fromFile.empty()) { from = fopen(fromFile.c_str(), "rb"); if (!from) { curl_slist_free_all(l); return r; } curl_easy_setopt(c, CURLOPT_UPLOAD, 1L); curl_easy_setopt(c, CURLOPT_READDATA, from); curl_easy_setopt(c, CURLOPT_INFILESIZE_LARGE, curl_off_t(fileSize(fromFile))); curl_easy_setopt(c, CURLOPT_CUSTOMREQUEST, method.c_str()); curl_easy_setopt(c, CURLOPT_TIMEOUT, 1800L); }
     if (l) curl_easy_setopt(c, CURLOPT_HTTPHEADER, l); curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, took); curl_easy_setopt(c, CURLOPT_WRITEDATA, &in); curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, header); curl_easy_setopt(c, CURLOPT_HEADERDATA, &r.date);
     if (step) { curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L); curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, stepped); curl_easy_setopt(c, CURLOPT_XFERINFODATA, &step); }
-    CURLcode e = curl_easy_perform(c); long st = 0; curl_off_t size = -1; curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &st); curl_easy_getinfo(c, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &size); curl_slist_free_all(l);
+    CURLcode e = curl_easy_perform(c); long st = 0; curl_off_t size = -1; curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &st); curl_easy_getinfo(c, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &size); curl_slist_free_all(l); if (from) fclose(from);
     if (e == CURLE_OK) r.status = int(st); else fprintf(stderr, "red: %s\n", curl_easy_strerror(e));
     if (in.f) { bool ok = fclose(in.f) == 0 && r.ok() && (size < 0 || in.got == size); if (!ok || rename(part.c_str(), toFile.c_str())) { unlink(part.c_str()); if (r.ok()) r.status = 0; } }
     return r;
@@ -47,9 +54,9 @@ static Reply http(const string& method, const string& url, const vector<string>&
 // What the other threads need to ask, apart: the rest of the settings change while they work.
 static std::mutex whoMx; static string whoServer, whoToken;
 static void tellWho(const json& conf) { std::lock_guard<std::mutex> l(whoMx); whoServer = str(conf, "server"); whoToken = str(conf, "token"); }
-Reply Model::call(const string& m, const string& p, const json& b, const string& f, function<bool(double)> step) {
+Reply Model::call(const string& m, const string& p, const json& b, const string& f, function<bool(double)> step, const string& from) {
     vector<string> h = {"X-Leer-Device: " + urlEncode("PocketBook")}; string t, at; { std::lock_guard<std::mutex> l(whoMx); t = whoToken; at = whoServer; } if (!t.empty()) h.push_back("Authorization: Bearer " + t); string d; if (!b.is_null()) { d = b.dump(-1, ' ', false, json::error_handler_t::replace); h.push_back("Content-Type: application/json"); }
-    Reply r = http(m, at + "/leer/api" + p, h, d, f, step);
+    if (!from.empty()) h.push_back("Content-Type: application/octet-stream"); Reply r = http(m, at + "/leer/api" + p, h, d, f, step, from);
     // Something else may answer "all good" with a page of its own.
     if (r.ok() && f.empty() && p.find("/cover") == string::npos && r.j().is_discarded()) r.status = 0;
     return r;
@@ -65,9 +72,14 @@ void Model::signIn(const string& s, const string& name, const string& pass, cons
     conf["server"] = at; conf.erase("token"); tellWho(conf); json b; string p = "/auth/login"; if (!code.empty()) { p = "/auth/code"; b = {{"code", code}}; if (!name.empty()) { b["username"] = name; b["password"] = pass; } } else b = {{"username", name}, {"password", pass}};
     later<Reply>([=] { Reply h = call("GET", "/health"); if (!yes(h.j(), "ok")) { h.status = h.status ? 599 : 0; return h; } return call("POST", p, b); }, [=](Reply r) {
         json j = r.j(); if (r.status == 599) { then(tr("Ahí no contesta un servidor de Leer")); return; } if (!r.ok()) { then(r.message()); return; } if (yes(j, "invited")) { then("invited"); return; }
-        conf["token"] = str(j, "token"); conf["user"] = j["user"]; save("conf"); load(); then(""); });
+        conf["token"] = str(j, "token"); conf["user"] = j["user"]; remember(); save("conf"); load(); then(""); });
 }
-void Model::signOut() { conf.erase("token"); conf.erase("user"); save("conf"); load(); extern void showLogin(); showLogin(); }
+void Model::signOut() { json& l = conf["personas"]; if (l.is_array()) for (auto& p : l) if (str(p, "server") == server() && num(p.value("user", json::object()), "id") == num(user(), "id")) p.erase("token"); conf["cola"] = json::array(); conf.erase("token"); conf.erase("user"); save("conf"); load(); extern void showLogin(); showLogin(); }
+// ---- Several people
+void Model::remember() { if (!signedIn()) return; json o = json::array({{{"server", server()}, {"token", str(conf, "token")}, {"user", user()}}}); for (auto& p : conf.value("personas", json::array())) if (str(p, "server") != server() || num(p.value("user", json::object()), "id") != num(user(), "id")) o.push_back(p); conf["personas"] = o; }
+vector<Model::Person> Model::people() { vector<Person> o; for (auto& p : conf.value("personas", json::array())) { json u = p.value("user", json::object()); o.push_back({str(p, "server"), str(u, "username"), str(p, "token"), u}); } return o; }
+void Model::change(int i) { auto l = people(); if (i < 0 || i >= int(l.size())) return; conf["cola"] = json::array(); for (auto& e : coming) stopped.insert(e.first); conf["server"] = l[size_t(i)].server; conf["name"] = l[size_t(i)].name; if (l[size_t(i)].token.empty()) { conf.erase("token"); conf.erase("user"); save("conf"); load(); extern void showLogin(); showLogin(); return; } conf["token"] = l[size_t(i)].token; conf["user"] = l[size_t(i)].user; remember(); save("conf"); load(); changes++; extern void showApp(); showApp(); sync(); syncOwn(); news(); }
+void Model::forget(int i) { json& l = conf["personas"]; if (l.is_array() && i >= 0 && i < int(l.size())) l.erase(size_t(i)); save("conf"); }
 
 // ---- Reading
 double Model::progress(const json& b) { string id = str(b, "id"); return places.contains(id) ? num(places[id], "progress") : num(b, "progress"); }
@@ -115,7 +127,9 @@ static json obj(const json& j, const char* k) { return j.is_object() && j.contai
 static const json* byId(const json& l, const string& id) { for (auto& x : l) if (str(x, "id") == id) return &x; return nullptr; }
 /// What only one side changed stays as that side left it. Where both did, what is here counts, and a change wins over something taken away.
 json merge(const json& mine, const json& theirs, const json& was) {
-    if (!was.empty() && mine == was) return theirs; auto id = [](const json& b) { return str(b, "id"); }; auto self = [](const json& s) { return s.is_string() ? s.get<string>() : string(); };
+    // Whatever else, plans are never lost: an app from before them sends everything back without any.
+    json plans = obj(theirs, "plans"), pm = obj(mine, "plans"); for (auto& e : pm.items()) if (!plans.contains(e.key()) || num(e.value(), "set") > num(plans[e.key()], "set")) plans[e.key()] = e.value();
+    if (!was.empty() && mine == was) { json o = theirs; if (!plans.empty()) o["plans"] = plans; return o; } auto id = [](const json& b) { return str(b, "id"); }; auto self = [](const json& s) { return s.is_string() ? s.get<string>() : string(); };
     // What is not known here is kept as they have it.
     json out = theirs; out["wished"] = both(arr(mine, "wished"), arr(theirs, "wished"), arr(was, "wished"), id); out["hidden"] = both(arr(mine, "hidden"), arr(theirs, "hidden"), arr(was, "hidden"), self);
     json ml = arr(mine, "lists"), tl = arr(theirs, "lists"), wl = arr(was, "lists"), lists = json::array();
@@ -125,6 +139,7 @@ json merge(const json& mine, const json& theirs, const json& was) {
     for (auto& k : all) { json w = wo.value(k, json::object()); bool m = mo.contains(k), t = to.contains(k); if (m && t) { json o = mo[k]; for (auto f : {"stars", "text", "liked", "shared", "book"}) { bool same = (o.contains(f) ? o[f] : json()) == (w.contains(f) ? w[f] : json()); if (same) { if (to[k].contains(f)) o[f] = to[k][f]; else o.erase(f); } } ops[k] = o; } else { json o = m ? mo[k] : to[k]; if (o != w) ops[k] = o; } } out["opinions"] = ops;
     json mw = arr(mine, "words"), tw = arr(theirs, "words"), ww = arr(was, "words"), words = json::array(); for (auto& w : mw) { auto *t = byId(tw, str(w, "id")), *b = byId(ww, str(w, "id")); json o = w; if (t) { if (b && yes(*b, "known") == yes(w, "known")) o["known"] = yes(*t, "known"); } else if (b && *b == w) continue; words.push_back(o); } for (auto& t : tw) if (!byId(mw, str(t, "id"))) { auto* b = byId(ww, str(t, "id")); if (!b || *b != t) words.push_back(t); } out["words"] = words;
     std::set<string> ended; json fin = arr(theirs, "finished"); for (auto& f : fin) ended.insert(str(f, "day") + str(f.value("book", json()), "id")); for (auto& f : arr(mine, "finished")) if (ended.insert(str(f, "day") + str(f.value("book", json()), "id")).second) fin.push_back(f); out["finished"] = fin;
+    if (!plans.empty()) out["plans"] = plans;
     if (mine.contains("likings") && (!was.contains("likings") || mine["likings"] != was["likings"])) out["likings"] = mine["likings"]; return out;
 }
 void Model::syncOwn(function<void()> then) {
@@ -141,17 +156,49 @@ json slim(const json& b) { json o; for (auto k : {"id", "title", "authors", "cat
 bool Model::wished(const string& id) { return byId(own["wished"], id); }
 void Model::wish(const json& b, bool on) { json l = json::array(); if (on) l.push_back(slim(b)); for (auto& x : own["wished"]) if (str(x, "id") != str(b, "id")) l.push_back(x); own["wished"] = l; changedOwn(); }
 void Model::say(const json& b, json o) { string id = str(b, "id"); if (o.contains("liked") && o["liked"].is_null()) o.erase("liked"); if (o.contains("liked")) o["book"] = slim(b); else o.erase("book"); if (!num(o, "stars") && str(o, "text").empty() && !o.contains("liked")) own["opinions"].erase(id); else { if (!o.contains("stars")) o["stars"] = 0; if (!o.contains("text")) o["text"] = ""; own["opinions"][id] = o; } changedOwn(); }
+// ---- To finish by a day
+json Model::plan(const string& id) { json p = own.is_object() ? own.value("plans", json::object()).value(id, json::object()) : json::object(); return str(p, "until").empty() ? json::object() : p; }
+void Model::setPlan(const string& id, const string& until) { own["plans"][id] = {{"until", until}, {"since", today()}, {"from", num(place(id), "progress")}, {"set", nowMs() + shift}}; changedOwn(); }
 bool Model::hidden(const string& id) { for (auto& h : own["hidden"]) if (h == id) return true; return false; }
 void Model::hide(const string& id) { if (!hidden(id)) { own["hidden"].push_back(id); changedOwn(); } }
 
 // ---- Files and covers
 string Model::file(const json& b) { return dir + "/libros/" + str(b, "id") + "." + (str(b, "format") == "pdf" ? "pdf" : "epub"); }
 void Model::keep(const json& b, function<void(bool)> then) {
-    string id = str(b, "id"); if (coming.count(id)) return; if (!plat->connect(true)) { app::say(tr("No hay conexión a internet")); if (then) then(false); return; } coming[id] = 0; stopped.erase(id); string f = file(b); app::redraw(Ink::quick);
-    later<Reply>([=] { int64_t last = 0; double told = -1; return call("GET", "/books/" + urlEncode(id) + "/file", json(), f, [=](double p) mutable { if (nowMs() - last > 700 && p - told > .04) { last = nowMs(); told = p; onMain([=] { if (coming.count(id)) coming[id] = p; app::redraw(Ink::quick); }); } return !stopped.count(id); }); },
-    [=](Reply r) { bool cancelled = stopped.erase(id); coming.erase(id); if (r.ok()) { json k = b; k["keptAt"] = nowMs(); k["owner"] = num(user(), "id"); kept[id] = k; save("kept"); } else if (!cancelled) app::say(r.status == 404 ? tr("El archivo ya no está en el servidor") : r.message()); changes++; app::redraw(); if (then) then(r.ok()); });
+    // Someone waits in front of it only when it is to be read now.
+    if (!then) { keepAll({b}, false); return; } if (!plat->connect(true)) { app::say(tr("No hay conexión a internet")); then(false); return; } unqueue(str(b, "id")); bring(b, then);
 }
-void Model::drop(const string& id) { if (kept.contains(id)) { unlink(file(kept[id]).c_str()); kept.erase(id); save("kept"); changes++; app::redraw(); } }
+bool Model::waiting(const string& id) { return byId(queue(), id); }
+void Model::keepAll(const vector<json>& books, bool told) {
+    int n = 0; for (auto& b : books) { string id = str(b, "id"); if (id.empty() || has(id) || coming.count(id) || waiting(id)) continue; json k = b; k.erase("description"); queue().push_back(k); n++; } if (told) app::say(!n ? tr("Ya los tienes todos") : n == 1 ? tr("Descargando 1 libro") : tr("Descargando {} libros", {std::to_string(n)})); if (!n) return; save("conf"); changes++; app::redraw(Ink::quick); if (!plat->connect(true)) { stuck = true; app::say(tr("No hay conexión a internet")); return; } pump(true);
+}
+void Model::unqueue(const string& id) { json o = json::array(); for (auto& b : queue()) if (str(b, "id") != id) o.push_back(b); if (o.size() != queue().size()) { conf["cola"] = o; save("conf"); app::redraw(Ink::quick); } }
+void Model::unqueueAll() { conf["cola"] = json::array(); save("conf"); for (auto& e : coming) stopped.insert(e.first); app::redraw(); }
+double Model::room() { struct statvfs v; return statvfs(dir.c_str(), &v) ? -1 : double(v.f_bavail) * double(v.f_frsize); }
+void Model::pump(bool again) {
+    if (again) stuck = false; if (stuck || !signedIn() || !coming.empty() || queue().empty() || !plat->connect(false)) return; json b = queue()[0]; string id = str(b, "id"); if (has(id)) { unqueue(id); pump(); return; }
+    if (double r = room(); r >= 0 && num(b, "sizeBytes") + 30e6 > r) { stuck = true; app::say(tr("No queda sitio para «{}»", {str(b, "title")})); return; }
+    bring(b, nullptr);
+}
+void Model::bring(const json& b, function<void(bool)> then) {
+    string id = str(b, "id"); if (coming.count(id)) return; coming[id] = 0; stopped.erase(id); string f = file(b); plat->awake(true); app::redraw(Ink::quick);
+    later<Reply>([=] { int64_t last = 0; double told = -1; return call("GET", "/books/" + urlEncode(id) + "/file", json(), f, [=](double p) mutable { if (nowMs() - last > 700 && p - told > .04) { last = nowMs(); told = p; onMain([=] { if (coming.count(id)) coming[id] = p; if (!reading()) app::redraw(Ink::quick); }); } return !stopped.count(id); }); },
+    [=](Reply r) { bool cancelled = stopped.erase(id); coming.erase(id); if (coming.empty()) plat->awake(false); bool final = r.ok() || cancelled || (r.status >= 400 && r.status < 500 && r.status != 401 && r.status != 408 && r.status != 429);
+        if (r.ok()) { json k = b; k["keptAt"] = nowMs(); k["owner"] = num(user(), "id"); kept[id] = k; save("kept"); } else if (!cancelled) app::say(r.status == 404 ? tr("El archivo ya no está en el servidor") : r.message());
+        // What the network cut waits for it to come back.
+        if (final) unqueue(id); else if (waiting(id)) stuck = true; changes++; if (!reading()) app::redraw(); if (then) then(r.ok()); pump(); });
+}
+void Model::ended(const json& b) { if (yes(conf, "quita")) { string id = str(b, "id"); if (kept.contains(id)) drop(id); } }
+void Model::byItself() {
+    static int64_t last = 0; if (!signedIn() || nowMs() - last < 60000 || !plat->connect(false)) return; last = nowMs();
+    // Those the person took away do not come back by themselves.
+    json& gone = conf["quitados"]; if (!gone.is_array()) gone = json::array(); auto was = [&gone](const string& id) { for (auto& x : gone) if (x == id) return true; return false; };
+    if (yes(conf, "trae-quiero")) { vector<json> l; for (auto& b : own["wished"]) if (!was(str(b, "id")) && !finished(b) && l.size() < 10) l.push_back(b); keepAll(l, false); }
+    if (yes(conf, "trae-siguiente")) for (auto& b : kept) { Series s(str(b, "series")); if (s.number < 0 || progress(b) < .7 || finished(b)) continue; json k = b; get("/books?page=0&sort=title&status=all&q=" + urlEncode(s.name), [this, k](Reply r) { json n = nextOf(k, list(r.j().is_object() ? r.j().value("items", json::array()) : json::array())); if (n.is_null() || has(str(n, "id"))) return; for (auto& x : conf["quitados"]) if (x == str(n, "id")) return; keepAll({n}, false); }); break; }
+}
+vector<json> keptBooks() { vector<json> o; for (auto& b : me.kept) if (me.has(str(b, "id"))) o.push_back(b); return o; }
+json nextOf(const json& b, const vector<json>& all) { Series k(str(b, "series")); json out; double best = 1e9; for (auto& x : all) { Series n(str(x, "series")); if (fold(n.name) == fold(k.name) && n.number > k.number && !me.finished(x) && (n.number < best || (n.number == best && str(x, "format") == "epub"))) { best = n.number; out = x; } } return out; }
+void Model::drop(const string& id) { if (kept.contains(id)) { if (yes(conf, "trae-quiero") || yes(conf, "trae-siguiente")) { json& g = conf["quitados"]; if (!g.is_array()) g = json::array(); g.push_back(id); while (g.size() > 200) g.erase(g.begin()); save("conf"); } unlink(file(kept[id]).c_str()); kept.erase(id); save("kept"); changes++; app::redraw(); } }
 const Pic* Model::cover(const json& b, int w, int h) {
     static std::map<string, std::optional<Pic>> all; string id = str(b, "id"), v = std::to_string(int(num(b, "coverV"))), k = id + "/" + std::to_string(w); auto i = all.find(k); if (i != all.end()) return i->second ? &*i->second : nullptr; if (id.empty()) return nullptr;
     size_t bytes = 0; for (auto& e : all) if (e.second) bytes += e.second->px.size(); if (bytes > (40u << 20)) all.clear(); all[k] = std::nullopt; string f = dir + "/portadas/" + id + "-" + v + (w > pt(140) ? "-g" : "");

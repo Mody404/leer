@@ -5,7 +5,9 @@ h = pathlib.Path(__file__).resolve().parent; k = set(); R = lambda n: (h / 'src'
 for f in glob.glob(str(h / 'src/*.cpp')): k |= set(re.findall(r'\btr\("((?:[^"\\]|\\.)+)"', open(f).read()))
 a = R('ask.cpp'); k |= {x for x in re.findall(r'"([^"]+)"', a[a.index('CAUSES = {'):a.index('string causeName')]) if re.search('[A-ZÁÉ¿]', x)}
 k |= set(re.findall(r'\{\{?"([A-ZÉ][^"]+)", \{"', R('mine.cpp'))) | set(re.findall(r'\{"[a-z0-9-]+", "([^"]+)", [a-z]', R('tabs.cpp'))) | set(re.findall(r'\{"[a-z-]+", "([A-Z][a-z]+)"\}', R('ui.cpp'))) | set(re.findall(r'"([^"]*(?:enero|ene feb)[^"]*)"', R('base.cpp'))) | {'La del libro', 'Todo', 'Que enganche', 'Ligero', 'Que emocione', 'Para pensar', 'Para aprender'}
-bad = 0
+# Tables of names: {"key", "Text"}
+for n in ('care.cpp', 'more.cpp', 'reader.cpp'): k |= set(re.findall(r'\{"[a-z-]+", "([A-ZÁÉÍÓÚ][^"]+)"\}', R(n)))
+k -= {'enero', 'Literata'}; bad = 0
 for l in ('en', 'de', 'fr', 'it', 'pt', 'ca'):
     d = json.loads((h.parent / f'ios/Leer/Idiomas/{l}.json').read_text()); p = h / f'res/{l}.json'; d.update(json.loads(p.read_text()) if p.exists() else {})
     for x in sorted(k):

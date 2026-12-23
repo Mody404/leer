@@ -41,6 +41,10 @@ struct Device : Plat {
     string language() override { static auto f = fn<const char*()>("currentLang"); const char* l = f ? f() : nullptr; string s = l ? string(l).substr(0, 2) : "en"; for (auto k : {"es", "en", "de", "fr", "it", "pt", "ca"}) if (s == k) return s; return "en"; }
     string model() override { static auto f = fn<char*()>("GetDeviceModel"), v = fn<char*()>("GetSoftwareVersion"); const char *m = f ? f() : nullptr, *s = v ? v() : nullptr; return string(m && *m ? m : "PocketBook") + (s && *s ? string(" ") + s : ""); }
     string home() override { return place(); }
+    // While something comes, or the pages turn by themselves, the device must not go to sleep.
+    void awake(bool on) override { CALL(iv_sleepmode, void(int), on ? 0 : 1); }
+    void turnScreen(int n) override { static auto q = fn<int()>("GetOrientation"); static int first = q ? q() : 0; bool up = first == 0 || first == 3; CALL(SetOrientation, void(int), n && up ? n : first); static auto sw = fn<int()>("ScreenWidth"), sh = fn<int()>("ScreenHeight"); w = sw ? sw() : w; h = sh ? sh() : h; }
+    string shared() override { return exists("/mnt/ext1") ? "/mnt/ext1/Leer" : place() + "/copias"; }
 };
 void key(int k, bool held) { switch (k) { case 0x17: appKey(Key::menu, held); break; case 0x18: case 0x1c: appKey(Key::prev, held); break; case 0x19: case 0x1d: appKey(Key::next, held); break; case 0x1a: plat->quit(); break; case 0x1b: appKey(Key::back, held); break; } }
 int handle(int t, int a, int b) {

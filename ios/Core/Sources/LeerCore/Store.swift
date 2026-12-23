@@ -47,6 +47,7 @@ public actor Store {
         var furthest: [String: Position]?
         var likings: Likings?
         var ownBase: OwnBase?
+        var plans: [String: Plan]?
     }
     /// What the server and this device last agreed on.
     struct OwnBase: Codable, Equatable { var version: Int; var hash: String; var trace: OwnTrace? }
@@ -72,6 +73,7 @@ public actor Store {
         var likings: Likings?, unhidden: [String]?
         /// All of what is the person's own, in place of what there was.
         var own: Backup?, ownBase: OwnBase?
+        var plans: [String: Plan]?
     }
     struct ListName: Codable { var id: String; var name: String }
     struct InList: Codable { var list: String; var book: Book }
@@ -175,6 +177,7 @@ public actor Store {
         for id in s.hidden ?? [] where !(c.hidden ?? []).contains(id) { c.hidden = (c.hidden ?? []) + [id] }
         if let gone = s.unhidden { c.hidden?.removeAll { gone.contains($0) } }
         if let l = s.likings { c.likings = l }
+        if let p = s.plans { c.plans = (c.plans ?? [:]).merging(p) { $1 } }
         if let p = s.pace { c.pace = p }
         if let r = s.refusedMarks { c.refusedMarks = r }
         if let t = s.clock { c.clock = t }
@@ -186,7 +189,7 @@ public actor Store {
     }
     /// Lists, opinions, words, and what was finished when.
     private static func applyOwn(_ s: Step, to c: inout Contents) {
-        if let o = s.own { c.lists = o.lists; c.opinions = o.opinions; c.words = o.words; c.wished = o.wished; c.hidden = o.hidden; c.finished = o.finished; c.likings = o.likings ?? c.likings }
+        if let o = s.own { c.lists = o.lists; c.opinions = o.opinions; c.words = o.words; c.wished = o.wished; c.hidden = o.hidden; c.finished = o.finished; c.likings = o.likings ?? c.likings; c.plans = o.plans ?? c.plans }
         if let b = s.ownBase { c.ownBase = b }
         if s.lists != nil || s.listed != nil {
             var all = c.lists ?? []
@@ -476,6 +479,12 @@ public actor Store {
     /// nil when it was never asked.
     public func likings() -> Likings? { c.likings }
     public func setLikings(_ l: Likings) { if l != c.likings { commit(Step(likings: l)) } }
+    /// To have it finished by a day; nil without one.
+    public func plan(_ bookId: String) -> Plan? { c.plans?[bookId].flatMap { $0.until.isEmpty ? nil : $0 } }
+    public func setPlan(_ bookId: String, until day: String?, progress: Double) {
+        guard day != nil || plan(bookId) != nil else { return }
+        commit(Step(plans: [bookId: Plan(until: day ?? "", since: Day.today(), from: min(1, max(0, progress)))]))
+    }
     /// What not to suggest: the hidden ones, those not liked, and those already put by for later.
     public func hiddenSuggestions() -> Set<String> { Set(c.hidden ?? []).union(wished().map(\.id)).union((c.opinions ?? [:]).filter { $0.value.liked == false }.keys) }
 
@@ -566,7 +575,7 @@ public actor Store {
     private func own() throws -> Backup {
         begin()
         guard waiting == nil else { throw BackupError.notReady }
-        return Backup(lists: lists(), opinions: c.opinions ?? [:], words: words(), wished: wished(), hidden: c.hidden ?? [], days: [:], finished: c.finished ?? [], pace: nil, likings: c.likings)
+        return Backup(lists: lists(), opinions: c.opinions ?? [:], words: words(), wished: wished(), hidden: c.hidden ?? [], days: [:], finished: c.finished ?? [], pace: nil, likings: c.likings, plans: c.plans)
     }
     /// The version of what this device last had from the server; nil when it had none.
     func ownVersion() -> Int? { c.ownBase?.version }
@@ -615,7 +624,7 @@ public actor Store {
         begin()
         // Better no backup than an empty one that looks right.
         guard waiting == nil else { throw BackupError.notReady }
-        return try Backup(lists: lists(), opinions: c.opinions ?? [:], words: words(), wished: wished(), hidden: c.hidden ?? [], days: c.days ?? [:], finished: c.finished ?? [], pace: c.pace, likings: c.likings).data()
+        return try Backup(lists: lists(), opinions: c.opinions ?? [:], words: words(), wished: wished(), hidden: c.hidden ?? [], days: c.days ?? [:], finished: c.finished ?? [], pace: c.pace, likings: c.likings, plans: c.plans).data()
     }
     /// Adds to what is here and never deletes: where both say something, what is here stays. Returns how many things were added.
     public func restore(_ data: Data) throws -> Int {
@@ -650,8 +659,10 @@ public actor Store {
         if c.pace == nil, let p = b.pace, p.positions.isFinite, p.seconds.isFinite, p.positions > 0, (5.0...400).contains(p.seconds / p.positions) { step.pace = p }
 
         if c.likings == nil { step.likings = b.likings }
+        let plans = (b.plans ?? [:]).filter { !$0.value.until.isEmpty && (c.plans ?? [:])[$0.key] == nil }
+        if !plans.isEmpty { step.plans = plans }
 
-        let count = names.count + books.count + opinions.count + words.count + wishes.count + hidden.count + days.count + finished.count
+        let count = names.count + books.count + opinions.count + words.count + wishes.count + hidden.count + days.count + finished.count + plans.count
         if count > 0 || step.pace != nil || step.likings != nil { commit(step) }
         return count
     }

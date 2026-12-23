@@ -23,6 +23,8 @@ struct BookView: View {
     @State private var old = false
     @State private var facts: Facts?
     @State private var forecast: Forecast?
+    @State private var plan: Plan?
+    @State private var planning = false
     @State private var alike: [Book] = []
     @AppStorage(FactsBook.key) private var online = true
 
@@ -55,6 +57,7 @@ struct BookView: View {
                 Menu {
                     Section {
                         Button { Task { await mark(!finished) } } label: { Label(finished ? tr("Marcar como no leído") : tr("Marcar como terminado"), systemImage: finished ? "arrow.uturn.backward" : "checkmark") }
+                        if !finished { Button { planning = true } label: { Label(plan == nil ? tr("Terminar para un día") : tr("Cambiar el plan"), systemImage: "calendar") } }
                         ListMenu(books: [book])
                     }
                     Section {
@@ -72,6 +75,8 @@ struct BookView: View {
         }
         .confirmationDialog(tr("¿Quitar la descarga?"), isPresented: $removing, titleVisibility: .visible) { Button(tr("Quitar descarga"), role: .destructive) { downloads.remove(summary.id) } } message: { Text(tr("Podrás volver a descargarlo. Tu progreso y tus subrayados no se borran.")) }
         .task(id: model.changes) { await load(); await gather() }
+        .task(id: "\(model.changes)-\(planning)") { plan = await model.store?.plan(summary.id) }
+        .sheet(isPresented: $planning) { PlanSheet(book: book, progress: progress, plan: plan) }
         .whenBack(!problem.isEmpty || gathered < 0) { await load(); await gather() }
         // From the recap only the title is known at first, and without an author there is nothing to ask.
         .task(id: "\(online)-\(book.authors.isEmpty)") {
@@ -158,6 +163,9 @@ struct BookView: View {
             Meter(value: finished ? 1 : progress)
             Text(finished ? tr("Terminado") : tr("Leído: \(Format.percent(progress))"))
             if let forecast, started { Text(forecast.text).multilineTextAlignment(twoColumns ? .leading : .center) }
+            if !finished, let plan, let goal = Goal(plan, progress: progress) {
+                Button { planning = true } label: { Label(goal.text, systemImage: "calendar").font(.footnote.weight(.semibold)).foregroundStyle(Color.leaf).frame(minHeight: 32).contentShape(Rectangle()) }.buttonStyle(Pressed())
+            }
         }
         .font(.footnote).foregroundStyle(Color.quiet)
     }
@@ -419,9 +427,8 @@ extension Forecast {
     var text: String {
         guard let day else { return time }
         if day == Day.today() { return tr("\(time). Lo puedes acabar hoy") }
-        let p = day.split(separator: "-").compactMap { Int($0) }
-        guard p.count == 3, let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: p[0], month: p[1], day: p[2])) else { return time }
-        return tr("\(time). A tu ritmo, lo acabas el \(date.formatted(.dateTime.day().month(.wide).locale(Language.locale)))")
+        guard let name = Day.said(day) else { return time }
+        return tr("\(time). A tu ritmo, lo acabas el \(name)")
     }
 }
 

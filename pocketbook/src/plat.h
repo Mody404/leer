@@ -20,6 +20,10 @@ struct Plat {
     /// Where the app may keep things, and where books are seen by the device too.
     virtual string home() = 0;
     virtual void awake(bool) {}
+    /// 0 upright, 1 on one side, 2 on the other. `w` and `h` change with it.
+    virtual void turnScreen(int) {}
+    /// Where people find the files the app writes for them, once joined to a computer.
+    virtual string shared() { return home() + "/copias"; }
 };
 extern Plat* plat;
 // What the device tells the app.

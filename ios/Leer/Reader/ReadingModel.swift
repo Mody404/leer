@@ -13,13 +13,14 @@ struct Hit: Identifiable { let id: Int; let before: String; let match: String; l
 
 /// The one sheet over the page. There is never more than one, so none can get in another's way.
 enum Panel: Identifiable {
-    case contents, search, settings, who, recap(String), mark(Mark), note(Mark), footnote(String), report
+    case contents, search, settings, who, names, recap(String), mark(Mark), note(Mark), footnote(String), report
     var id: String {
         switch self {
         case .contents: return "indice"
         case .search: return "buscar"
         case .settings: return "ajustes"
         case .who: return "quien"
+        case .names: return "nombres"
         case .recap: return "repaso"
         case .mark(let m): return "marca-\(m.id)"
         case .note(let m): return "nota-\(m.id)"
@@ -95,6 +96,9 @@ class ReadingModel: ObservableObject {
     /// Where a name has come up so far.
     @Published private(set) var mentions: [Hit] = []
     @Published private(set) var askedName = ""
+    /// Who and what has come up so far; nil while it is being looked for.
+    @Published private(set) var names: [Passage.Name]?
+    private var namer: Task<Void, Never>?
     @Published private(set) var asking = false
     @Published private(set) var trail = Trail()
     /// The way back, offered for a few pages after a jump. Older ones stay in the contents.
@@ -269,6 +273,10 @@ class ReadingModel: ObservableObject {
     func refresh() {}
     /// What was read right before the page in sight. Empty when there is nothing.
     func lastRead() async -> String { "" }
+    /// What the book says from the beginning to the end of this page, and nothing beyond.
+    func soFar() async -> [String] { [] }
+    /// As the book says it: "es", "de-AT".
+    var tongue: String? { book.language }
     /// What the page in sight says, and no more.
     func pageText() async -> String { "" }
     /// The place someone has written: a page, or how far into the book. nil when it is neither.
@@ -595,6 +603,17 @@ class ReadingModel: ObservableObject {
             if !Task.isCancelled { self?.asking = false }
         }
     }
+    func showNames() {
+        namer?.cancel()
+        names = nil; panel = .names
+        namer = Task { [weak self] in
+            guard let read = await self?.soFar(), !Task.isCancelled else { return }
+            let language = self?.tongue
+            let found = await Task.detached(priority: .userInitiated) { Passage.names(in: read, language: language) }.value
+            if !Task.isCancelled { self?.names = found }
+        }
+    }
+    func stopNaming() { namer?.cancel() }
     func stopAsking() { asker?.cancel(); asking = false }
     func keepWord(_ selected: String, before: String, after: String) {
         guard let word = Self.shortName(selected) else { say(tr("Selecciona solo una palabra")); return }

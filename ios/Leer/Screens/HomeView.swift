@@ -43,6 +43,7 @@ struct HomeView: View {
     @State private var sequels: [Book] = []
     /// How long the first book will still take, and which one that was.
     @State private var forecast: (book: String, left: Forecast)?
+    @State private var plan: (book: String, plan: Plan)?
     @State private var week: [DayAmount] = []
     @State private var streak = 0
     @State private var choosing = false
@@ -175,6 +176,7 @@ struct HomeView: View {
                 Spacer(minLength: 6)
                 HStack(spacing: 10) { Meter(value: progress(b)); Text(Format.percent(progress(b))).font(.footnote).monospacedDigit().foregroundStyle(Color.quiet).rolls(on: progress(b)) }
                 if let f = forecast, f.book == b.id { Text(f.left.time).font(.footnote).foregroundStyle(Color.quiet) }
+                if let p = plan, p.book == b.id, let goal = Goal(p.plan, progress: progress(b)) { Text(goal.text).font(.footnote.weight(.semibold)).foregroundStyle(Color.leaf) }
                 Button { model.read(b) } label: { Label(tr("Continuar"), systemImage: "book.fill") }.buttonStyle(.main).padding(.top, 6)
             }
         }
@@ -306,6 +308,7 @@ struct HomeView: View {
         await foresee()
     }
     private func foresee() async {
+        if let b = current.first, let p = await model.store?.plan(b.id) { plan = (b.id, p) } else { plan = nil }
         guard let b = current.first, let store = model.store, let seconds = BookClock.load(user: model.user?.id ?? 0, book: b.id)?.total else { forecast = nil; return }
         forecast = Forecast(progress: progress(b), seconds: Double(seconds), lately: await store.dailySeconds(last: 7, until: Day.today()), today: Day.today()).map { (b.id, $0) }
     }

@@ -56,6 +56,12 @@ string addDays(const string& day, int n);
 string lately(double ms);
 string monthName(int m, bool whole);
 int tzMinutes();
+/// "12 de enero", as each language says it.
+string niceDay(const string& day);
+/// Whole days from one to the other.
+int daysBetween(const string& a, const string& b);
+/// Whether a folder of the library says what its books are about, and not when they came.
+bool isGenre(const string& name);
 
 // ---- Work away from the screen. What it brings is seen to on the main thread.
 void later(function<function<void()>()> work);
@@ -69,7 +75,7 @@ void onMain(function<void()> f);
 /// What has to live until the work it asked for is back: the page on screen.
 extern function<std::shared_ptr<void>()> keeper;
 #ifndef APP_VERSION
-#define APP_VERSION "1.0"
+#define APP_VERSION "1.1"
 #endif
 
 struct Asset { const unsigned char* data; size_t size; };

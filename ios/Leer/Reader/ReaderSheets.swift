@@ -354,6 +354,47 @@ private struct Thumbnail: View {
 }
 
 /// Where a name has come up so far: who someone was, without a word of what is still to come.
+/// The people and places up to this page. Each leads to where it has come up.
+struct NamesSheet: View {
+    @ObservedObject var model: ReadingModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var typed = ""
+    private var german: Bool { model.tongue?.lowercased().hasPrefix("de") == true }
+    private var shown: [Passage.Name] { let q = typed.trimmingCharacters(in: .whitespaces); return (model.names ?? []).filter { q.isEmpty || $0.text.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil } }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if !shown.isEmpty {
+                    Text(tr("Los que han salido hasta esta página. Toca uno para recordar quién es.")).font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
+                }
+                ForEach(shown) { n in
+                    Button { model.whoIs(n.text) } label: {
+                        HStack {
+                            Text(n.text).font(.system(.body, design: .serif)).foregroundStyle(Color.ink)
+                            Spacer()
+                            Text(n.times.formatted(.number.locale(Language.locale))).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 32).contentShape(Rectangle())
+                    }
+                    .buttonStyle(Pressed())
+                }
+            }
+            .listStyle(.plain)
+            .overlay {
+                if model.names == nil { VStack(spacing: 12) { ProgressView(); Text(tr("Leyendo lo que llevas…")).font(.footnote).foregroundStyle(.secondary) } }
+                else if model.names?.isEmpty == true { Nothing(icon: "person.2", text: german ? tr("En alemán todos los sustantivos van en mayúscula, y no se distinguen los nombres.") : tr("Aún no hay nombres que enseñar")) }
+            }
+            .navigationTitle(tr("Personajes y lugares")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Listo")) { dismiss() } } }
+            .searchable(text: $typed, placement: .navigationBarDrawer(displayMode: .automatic))
+        }
+        .onDisappear { model.stopNaming() }
+        .presentationDetents([.medium, .large])
+    }
+}
+
 struct WhoSheet: View {
     @ObservedObject var model: ReadingModel
     @Environment(\.dismiss) private var dismiss

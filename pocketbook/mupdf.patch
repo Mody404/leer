@@ -36,3 +36,34 @@
  
  			g->at_bol = 0;
  		}
+--- a/source/html/html-layout.c
++++ b/source/html/html-layout.c
+@@ -205,6 +205,8 @@
+ 	{ HB_TAG('s','m','c','p'), 1, 0, (unsigned int)-1 }
+ };
+ 
++/* Leer: extra room, in ems, after each letter and after each space. */
++float leer_letters = 0, leer_words = 0;
+ static int walk_string(string_walker *walker)
+ {
+ 	fz_context *ctx = walker->ctx;
+@@ -315,6 +317,19 @@
+ 		}
+ 	}
+ 
++	if (leer_letters != 0 || leer_words != 0)
++	{
++		unsigned int i;
++		for (i = 0; i < walker->glyph_count; ++i)
++			if (walker->glyph_pos[i].x_advance > 0)
++			{
++				float more = leer_letters;
++				if (walker->start[walker->glyph_info[i].cluster] == ' ')
++					more += leer_words;
++				walker->glyph_pos[i].x_advance += (int)(more * walker->scale);
++			}
++	}
++
+ 	return 1;
+ }
+ 

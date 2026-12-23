@@ -1,0 +1,43 @@
+// What a book says of its own people, and what others say of its words.
+#include "wise.h"
+#include <algorithm>
+struct Who : Screen {
+    std::shared_ptr<Texts> t; string name; vector<Mention> l; bool ready = false; size_t shown = 40; Who(std::shared_ptr<Texts> t, string n) : t(t), name(n) {} string title() override { return tr("¿Quién es?"); }
+    void start() override { auto n = name; t->get(true, [this, n](const vector<string>& v) { auto c = std::make_shared<vector<string>>(v); later<vector<Mention>>([=] { return mentions(n, *c); }, [this](vector<Mention> m) { l = m; ready = true; app::redraw(); }); }); }
+    void body(Ui& u) override { u.text(name, Type::largeTitle, 2); u.gap(2); if (!ready) { u.text(tr("Buscando…"), Type::sub); return; } if (l.empty()) { u.blank("users", tr("«{}» no ha salido hasta esta página", {name}), ""); return; } u.text((l.size() == 1 ? tr("1 vez") : tr("{} veces", {std::to_string(l.size())})) + ". " + tr("Desde el principio hasta esta página. Lo que viene después no se mira."), Type::foot); u.gap(12);
+        // How it first came up, and the latest, which is what one wants to remember.
+        auto say = [&](const Mention& m) { u.gap(8); u.text("…" + m.before + m.match + m.after + "…", {Face::title, 16, 0}); u.gap(8); }; u.heading(tr("La primera vez")); u.gap(8); u.card([&] { say(l[0]); }); if (l.size() < 2) return; u.gap(18); u.heading(tr("De lo último a lo primero")); u.gap(8); u.card([&] { size_t n = 0; for (size_t i = l.size(); i-- > 1 && n < shown; n++) { if (n) u.line(); say(l[i]); } }); if (l.size() - 1 > shown) { u.gap(12); u.button(tr("Ver más"), "chevron-down", Ui::second, [this] { shown += 40; app::redraw(); }); } }
+};
+Page whoPage(std::shared_ptr<Texts> t, const string& n) { return std::make_shared<Who>(t, n); }
+struct Names : Screen {
+    std::shared_ptr<Texts> t; string language; vector<Name> l; bool ready = false; Names(std::shared_ptr<Texts> t, string g) : t(t), language(g) {} string title() override { return tr("Personajes y lugares"); }
+    void start() override { string g = language; t->get(true, [this, g](const vector<string>& v) { auto c = std::make_shared<vector<string>>(v); later<vector<Name>>([=] { return names(*c, g); }, [this](vector<Name> n) { l = n; ready = true; app::redraw(); }); }); }
+    void body(Ui& u) override { if (!ready) { double p = t->done; u.gap(20); u.text(p > 0 ? tr("Leyendo lo que llevas… {}", {percent(p)}) : tr("Leyendo lo que llevas…"), Type::sub, 1, 1); return; } if (l.empty()) { u.blank("users", tr("Aún no hay nombres que enseñar"), language == "de" ? tr("En alemán todos los sustantivos van en mayúscula, y no se distinguen los nombres.") : tr("Aparecen cuando alguien ha salido varias veces.")); return; } u.text(tr("Los que han salido hasta esta página. Toca uno para recordar quién es."), Type::sub); u.gap(12); u.card([&] { for (size_t i = 0; i < l.size(); i++) { if (i) u.line(); string n = l[i].text; auto k = t; u.row("", n, "", [k, n] { app::go(whoPage(k, n)); }, std::to_string(l[i].times)); } }); }
+};
+Page namesPage(std::shared_ptr<Texts> t, const string& g) { return std::make_shared<Names>(t, g); }
+
+static const vector<std::pair<string, string>> TONGUES = {{"es", "Español"}, {"en", "English"}, {"de", "Deutsch"}, {"fr", "Français"}, {"it", "Italiano"}, {"pt", "Português"}, {"ca", "Català"}};
+struct Meaning : Screen {
+    string word, lang, says, problem; bool wiki, going = false; Meaning(string w, string l, bool wiki) : word(w), lang(l), wiki(wiki) {} string title() override { return wiki ? "Wikipedia" : tr("Diccionario"); }
+    void start() override {
+        says.clear(); problem.clear(); going = true; if (!plat->connect(true)) { going = false; problem = tr("No hay conexión a internet"); app::redraw(); return; } string w = word, l = lang; bool k = wiki;
+        later<std::pair<string, string>>([=]() -> std::pair<string, string> { string low; for (auto c : runes(w)) low += c < 128 ? string(1, char(tolower(int(c)))) : c >= 0xC0 && c <= 0xDE ? utf8(c + 32) : utf8(c); vector<string> tries = k ? vector<string>{w} : vector<string>{low, w}; for (auto& x : tries) { Reply r = Model::plainGet("https://" + l + (k ? ".wikipedia" : ".wiktionary") + ".org/w/api.php?action=query&format=json&prop=extracts&explaintext=1&redirects=1" + (k ? "&exintro=1" : "") + "&titles=" + urlEncode(x)); if (!r.ok()) return {"", r.message()}; json j = r.j(); if (!j.is_object()) continue; json q = j.value("query", json::object()).value("pages", json::object()); for (auto& p : q) { string t = str(p, "extract"); if (!trim(t).empty()) return {t, ""}; } } return {"", ""}; },
+        [this](std::pair<string, string> r) { going = false; says = r.first; problem = r.second; app::redraw(); });
+    }
+    void top(Ui& u) override { vector<string> n; for (auto& t : TONGUES) n.push_back(t.second); u.chips(n, [this](int i) { return TONGUES[size_t(i)].first == lang; }, [this](int i) { lang = TONGUES[size_t(i)].first; scroll = 0; start(); app::redraw(); }); }
+    void body(Ui& u) override { u.text(word, Type::largeTitle, 2); u.gap(8); if (going) { u.text(tr("Buscando…"), Type::sub); return; } if (!problem.empty()) { trouble(u, problem, [this] { start(); }); return; } if (says.empty()) { u.blank("book-open", tr("No aparece en este idioma"), wiki ? "" : tr("Prueba con la palabra en singular o con el verbo en infinitivo.")); if (!wiki) { u.button(tr("Buscar en Wikipedia"), "globe", Ui::second, [this] { wiki = true; start(); app::redraw(); }); } return; }
+        int n = 0; for (auto& p : split(cut(says, 6000), '\n')) { string t = trim(p); if (t.empty()) continue; size_t e = 0; while (e < t.size() && t[e] == '=') e++; if (e) { t = trim(t.substr(e, t.size() - 2 * e)); if (n) u.gap(12); u.text(t, e < 3 ? Type::title3 : Type::strong); u.gap(4); } else { u.text(t, {Face::title, 16, 0}); u.gap(5); } n++; } u.gap(10); u.text(wiki ? "Wikipedia" : tr("Wikcionario"), Type::caption); }
+};
+Page meaningPage(const string& w, const string& l, bool wiki) { bool in = false; for (auto& t : TONGUES) in |= t.first == l; return std::make_shared<Meaning>(w, in ? l : language(), wiki); }
+struct Translate : Screen {
+    string text, from, to, says, problem; bool going = false; Translate(string t, string f) : text(t), from(f) { to = str(me.conf, "traduce", language()); if (to == from) to = from == "en" ? "es" : "en"; } string title() override { return tr("Traducir"); }
+    void start() override {
+        says.clear(); problem.clear(); going = true; if (!plat->connect(true)) { going = false; problem = tr("No hay conexión a internet"); app::redraw(); return; }
+        // In pieces, as long as they are taken: whole sentences where there are any.
+        vector<string> parts; string t = text; while (!t.empty() && parts.size() < 8) { if (t.size() <= 480) { parts.push_back(t); break; } size_t k = t.rfind(". ", 470); if (k == string::npos || k < 150) k = t.rfind(' ', 470); if (k == string::npos) k = 470; while (k < t.size() && (t[k] & 0xC0) == 0x80) k--; parts.push_back(t.substr(0, k + 1)); t = trim(t.substr(k + 1)); } string pair = from + "|" + to;
+        later<std::pair<string, string>>([=]() -> std::pair<string, string> { string o; for (auto& p : parts) { Reply r = Model::plainGet("https://api.mymemory.translated.net/get?q=" + urlEncode(p) + "&langpair=" + urlEncode(pair)); json j = r.j(); if (!r.ok() || !j.is_object() || num(j, "responseStatus") != 200) return {"", r.status == 429 || num(j, "responseStatus") == 429 ? tr("El traductor gratuito ha llegado a su límite de hoy.") : r.ok() ? tr("No se ha podido traducir") : r.message()}; o += (o.empty() ? "" : " ") + plain(str(j.value("responseData", json::object()), "translatedText")); } return {o, ""}; }, [this](std::pair<string, string> r) { going = false; says = r.first; problem = r.second; app::redraw(); });
+    }
+    void top(Ui& u) override { vector<string> n; vector<string> c; for (auto& t : TONGUES) if (t.first != from) { n.push_back(t.second); c.push_back(t.first); } u.chips(n, [this, c](int i) { return c[size_t(i)] == to; }, [this, c](int i) { to = c[size_t(i)]; me.conf["traduce"] = to; me.save("conf"); start(); app::redraw(); }); }
+    void body(Ui& u) override { if (going) u.text(tr("Traduciendo…"), Type::sub); else if (!problem.empty()) trouble(u, problem, [this] { start(); }); else u.card([&] { for (auto& p : split(says, '\n')) u.text(p, {Face::title, 18, 0}); }); u.gap(16); u.text(text, {Face::title, 15, Tone::quiet}); u.gap(12); u.text(tr("Traduce MyMemory, un servicio gratuito de internet. Solo se le envía este texto."), Type::caption); }
+};
+Page translatePage(const string& t, const string& f) { return std::make_shared<Translate>(t, f); }

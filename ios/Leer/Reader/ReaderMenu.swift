@@ -13,6 +13,7 @@ struct TitleMenu: View {
 
     var body: some View {
         Menu {
+            Button { model.showNames() } label: { Label(tr("Personajes y lugares"), systemImage: "person.2") }
             Button { model.review() } label: { Label(tr("Repasar lo último"), systemImage: "text.quote") }
             if Translating.isPossible { Button { model.translate() } label: { Label(tr("Traducir esta página"), systemImage: "character.bubble") } }
             Button { model.asksPlace = true } label: { Label(tr("Ir a…"), systemImage: "arrow.right.to.line") }

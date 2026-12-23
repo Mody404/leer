@@ -170,8 +170,8 @@ void appPaint() { if (!cv) cv = std::make_unique<Canvas>(plat->w, plat->h); how 
 void appTick() {
     // Those left behind go once nobody is in the middle of one of them.
     gone.clear(); if (!keeper) keeper = [] { return std::shared_ptr<void>(app::current()); };
-    attend(); if (!said.empty() && nowMs() - saidAt > 3500) { said.clear(); app::redraw(); }
-    if (!dirty || !cv) return; Ink h = how; dirty = false; how = Ink::quick; paint(); 
+    attend(); if (auto p = app::current()) p->tick(); if (!said.empty() && nowMs() - saidAt > 3500) { said.clear(); app::redraw(); }
+    if (!dirty || !cv) return; if (cv->w != plat->w || cv->h != plat->h) cv = std::make_unique<Canvas>(plat->w, plat->h); Ink h = how; dirty = false; how = Ink::quick; paint(); 
     // The greys leave traces: now and then everything is put on anew.
     if (h != Ink::quick && ++sinceFull > 12) h = Ink::full; if (h == Ink::full) sinceFull = 0;
     plat->show(cv->px.data(), 0, 0, cv->w, cv->h, h);

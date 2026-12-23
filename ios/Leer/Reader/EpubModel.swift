@@ -607,6 +607,18 @@ final class EpubModel: ReadingModel {
         }
         return Passage.lastRead(before: before, page: now.page)
     }
+    override func soFar() async -> [String] {
+        // Asked for before anything else, while the page is still the one being read.
+        guard let here = navigator.currentLocation?.href.removingFragment().string, let now = await inSight(),
+              let current = publication.readingOrder.firstIndex(where: { $0.url().removingFragment().string == here }) else { return [] }
+        var out: [String] = []
+        for link in publication.readingOrder[..<current] {
+            if Task.isCancelled { return [] }
+            guard let html = try? await publication.get(link)?.read().asString().get() else { continue }
+            out.append(await Task.detached(priority: .userInitiated) { Passage.plainText(html: html) }.value)
+        }
+        return out + [now.before + now.page]
+    }
     override func mentions(of name: String) -> AsyncStream<Hit> {
         AsyncStream { out in
             let task = Task {
