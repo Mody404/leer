@@ -12,7 +12,7 @@ struct BackupView: View {
     @State private var busy = false
 
     var body: some View {
-        Form {
+        PageForm {
             Section {
                 if let file { ShareLink(item: file) { Label(tr("Guardar una copia"), systemImage: "square.and.arrow.up") } }
                 else if problem.isEmpty { Text(tr("Preparando la copia…")).foregroundStyle(Color.quiet) }
@@ -25,6 +25,7 @@ struct BackupView: View {
                 if !answer.isEmpty { Text(answer).font(.subheadline) }
             } footer: { Text(tr("Añade lo que haya en la copia a lo que ya tienes. No borra nada.")) }
         }
+        .settles(on: file).settles(on: answer)
         .navigationTitle(tr("Copia de seguridad")).navigationBarTitleDisplayMode(.inline)
         .task { await prepare() }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [UTType.json, UTType.data]) { result in

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { BookRequest, Recommendation } from '../../../shared/api'
 import type { Ctx } from '../app'
 import { HttpError, ValidationError } from '../errors'
+import { note } from '../library'
 import { ftsQuery, summariesByIds } from './catalog'
 
 const Id = z.string().min(1).max(64)
@@ -90,8 +91,10 @@ export default function socialRoutes(app: FastifyInstance, { db, auth }: Ctx) {
 
   app.patch('/admin/requests/:id', admin, async req => {
     const id = (req.params as any).id, body = Answer.parse(req.body)
+    const title = db.prepare('select title from requests where id = ?').pluck().get(id) as string
     const done = db.prepare('update requests set status = ?, reply = ?, updated_at = ? where id = ?').run(body.status, body.reply ?? null, Date.now(), id)
     if (!done.changes) throw new HttpError(404, 'Esa petición no existe')
+    note(db, req.user.id, 'Contestar petición', title)
     return shape(db.prepare(`${LIST} where r.id = ?`).get(id), true)
   })
 
@@ -114,7 +117,7 @@ export default function socialRoutes(app: FastifyInstance, { db, auth }: Ctx) {
   app.get('/people', pre, async req => db.prepare('select id, username from users where active = 1 and id <> ? order by username').all(req.user.id))
 
   app.get('/recommendations', pre, async (req): Promise<Recommendation[]> => {
-    const rows = db.prepare('select r.*, u.username from recommendations r join users u on u.id = r.from_user where r.to_user = ? order by r.created_at desc limit 100').all(req.user.id) as any[]
+    const rows = db.prepare('select r.*, u.username from recommendations r join users u on u.id = r.from_user join books b on b.id = r.book_id and b.missing = 0 where r.to_user = ? order by r.created_at desc limit 100').all(req.user.id) as any[]
     const books = new Map(summariesByIds(db, req.user.id, [...new Set(rows.map(r => r.book_id as string))]).map(b => [b.id, b]))
     return rows.flatMap(r => { const book = books.get(r.book_id); return book ? [{ id: r.id, from: r.username, book, createdAt: r.created_at, ...(r.note ? { note: r.note } : {}) }] : [] })
   })

@@ -102,28 +102,58 @@ export function findCover(folder: string): string | null {
   }
 }
 
-export function scanLibrary(db: Database.Database, booksDir: string, dataDir?: string): ScanResult {
-  const result: ScanResult = { added: 0, updated: 0, missing: 0 }
-  // An unmounted or absent library must not flag every book as gone.
-  if (!existsSync(booksDir)) return result
-
+/** The books in the folders, stopping after each one. */
+function* look(booksDir: string): Generator<void, Found[] | null> {
+  // An unmounted or absent library must not flag every book as gone. Unmounted, it is an empty folder.
+  const categories = existsSync(booksDir) ? dirs(booksDir) : []
+  if (!categories.length) return null
   const found: Found[] = []
-  for (const category of dirs(booksDir)) {
+  for (const category of categories) {
     for (const folder of dirs(join(booksDir, category))) {
       const b = readBook(booksDir, category, folder)
       if (b) found.push(b)
+      yield
     }
   }
+  return found
+}
+
+export function scanLibrary(db: Database.Database, booksDir: string, dataDir?: string): ScanResult {
+  const steps = look(booksDir)
+  for (;;) { const s = steps.next(); if (s.done) return settle(db, booksDir, dataDir, s.value) }
+}
+
+const going = new WeakMap<Database.Database, Promise<ScanResult>>()
+/** The same without holding up everyone else, which with thousands of books would be a while. One at a time. */
+export function scanSoon(db: Database.Database, booksDir: string, dataDir?: string): Promise<ScanResult> {
+  const now = going.get(db)
+  if (now) return now
+  const work = (async () => {
+    const steps = look(booksDir)
+    for (let n = 1; ; n++) {
+      const s = steps.next()
+      if (s.done) return settle(db, booksDir, dataDir, s.value)
+      if (n % 5 === 0) await new Promise(r => setImmediate(r))
+    }
+  })().finally(() => going.delete(db))
+  going.set(db, work)
+  return work
+}
+
+function settle(db: Database.Database, booksDir: string, dataDir: string | undefined, found: Found[] | null): ScanResult {
+  const result: ScanResult = { added: 0, updated: 0, missing: 0 }
+  if (!found) return result
 
   // What whoever runs the library has corrected by hand stays, whatever the folders say.
   const edits = new Map((db.prepare('select * from edits').all() as any[]).map(e => [e.book_id as string, e]))
   const keepOriginal = db.prepare('update edits set original = ? where book_id = ?')
+  const originals: [string, string][] = []
   const hidden = new Set<string>()
   for (const b of found) {
     const e = edits.get(b.id)
     if (!e) continue
     if (e.hidden) hidden.add(b.id)
-    keepOriginal.run(JSON.stringify(b), b.id)
+    originals.push([JSON.stringify(b), b.id])
     Object.assign(b, corrected(b, JSON.parse(e.fields)))
     if (e.file && dataDir) {
       try {
@@ -146,6 +176,7 @@ export function scanLibrary(db: Database.Database, booksDir: string, dataDir?: s
   }
 
   db.transaction(() => {
+    for (const o of originals) keepOriginal.run(...o)
     const existing = new Map((db.prepare('select * from books').all() as any[]).map(r => [r.id, r]))
     const seen = new Set<string>()
     const hide = db.prepare(`update books set missing = ${HIDDEN} where id = ?`)
@@ -171,6 +202,8 @@ export function scanLibrary(db: Database.Database, booksDir: string, dataDir?: s
     for (const [id, old] of existing) {
       // Those sent from the app are not among the library's folders.
       if (old.path.startsWith(SENT)) continue
+      // Its folder went, but it was given a file of its own.
+      if (!seen.has(id) && old.path.startsWith('@') && dataDir && existsSync(bookFile(booksDir, dataDir, old.path))) continue
       if (!seen.has(id) && !old.missing) {
         markMissing.run(id)
         result.missing++

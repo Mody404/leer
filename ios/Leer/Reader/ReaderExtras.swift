@@ -9,10 +9,39 @@ extension View {
     }
 }
 
+extension View {
+    /// A few words that float over the foot of the page.
+    func pilled() -> some View { font(.subheadline.weight(.medium)).padding(.horizontal, 18).padding(.vertical, 3).frame(minHeight: 50).floating().padding(.horizontal, 12) }
+}
+
+/// The bars and sheets of the reader are light or dark as the page is, whatever the template of the app: one that is dark by day
+/// too has ink that could not be read on them. So words there go in the colours of the system, and this is the accent.
+extension Color {
+    static var leafOnBar: Color {
+        let l = Appearance.shared.leaf
+        let day = UIColor(rgb: Tone.readable(l.light, on: 0xF6F6F6)), night = UIColor(rgb: Tone.readable(l.dark, on: 0x1C1C1E))
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? night : day })
+    }
+}
+
+/// A button without a frame, which gives way under the finger and springs back.
+struct Springy: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !still ? 0.86 : 1)
+            .opacity(!enabled ? 0.3 : configuration.isPressed ? 0.6 : 1)
+            .animation(still ? nil : Motion.touch, value: configuration.isPressed)
+    }
+}
+
 /// What only an epub has: the voice, the text that moves by itself, and images.
 struct EpubExtras: View {
     @ObservedObject var model: EpubModel
     @ObservedObject var scroller: SelfScroller
+    @Environment(\.accessibilityReduceMotion) private var still
+    private var growing: AnyTransition { still ? .opacity : .scale(scale: 0.92).combined(with: .opacity) }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -22,9 +51,10 @@ struct EpubExtras: View {
             if model.bars, model.scrolls {
                 Button { model.startScrolling() } label: { Label(tr("Avanzar solo"), systemImage: "arrow.down.to.line") }.buttonStyle(Filled())
             }
-            if scroller.running, !model.bars { speed }
-            if let voice = model.voice { ListenBar(voice: voice, rate: $model.settings.voiceRate) }
+            if scroller.running, !model.bars { speed.transition(growing) }
+            if let voice = model.voice { ListenBar(voice: voice, rate: $model.settings.voiceRate).transition(growing) }
         }
+        .animation(still ? .easeOut(duration: 0.2) : Motion.place, value: [model.voice != nil, scroller.running && !model.bars, model.bars && model.offered != nil])
         .fullScreenCover(isPresented: Binding<Bool>(get: { model.picture != nil }, set: { if !$0 { model.picture = nil } })) { if let p = model.picture { PictureView(image: p) } }
     }
 
@@ -34,10 +64,10 @@ struct EpubExtras: View {
             icon("pause.fill", tr("Parar el avance")) { scroller.stop() }
             icon("plus", tr("Más deprisa")) { model.settings.scrollSpeed = min(120, (model.settings.scrollSpeed * 1.2).rounded(.up)) }
         }
-        .padding(.horizontal, 8).floating()
+        .buttonStyle(Springy()).padding(.horizontal, 8).floating()
     }
     private func icon(_ name: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: name).frame(width: 48, height: 44) }.accessibilityLabel(label)
+        Button(action: action) { Image(systemName: name).frame(width: 48, height: 44).contentShape(Rectangle()) }.accessibilityLabel(label)
     }
 }
 
@@ -45,6 +75,8 @@ struct EpubExtras: View {
 struct QuickBar: View {
     let model: ReadingModel
     let mark: Mark
+    @Namespace private var ring
+    @Environment(\.accessibilityReduceMotion) private var still
     private static let some: [HighlightStyle] = [.relleno, .marcador, .subrayado, .ondas]
     private var styles: [HighlightStyle] { Self.some.contains(mark.style) ? Self.some : [mark.style] + Self.some.dropLast() }
 
@@ -57,7 +89,8 @@ struct QuickBar: View {
             }
             HStack(spacing: 2) { ForEach(styles, id: \.self) { s in style(s) } }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Springy())
+        .animation(still ? nil : Motion.touch, value: mark.color).animation(still ? nil : Motion.touch, value: mark.style)
         .padding(.horizontal, 12).padding(.vertical, 6).floating()
     }
 
@@ -70,7 +103,7 @@ struct QuickBar: View {
             change(m)
         } label: {
             Circle().fill(Color(rgb: c.rgb)).frame(width: 28, height: 28)
-                .overlay { if on { Image(systemName: "checkmark").foregroundStyle(.white).font(.caption.bold()) } }
+                .overlay { Ring(on: on, name: "color", space: ring, shape: Circle(), width: 2).padding(-4) }
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel(tr("Color \(c.rawValue)")).accessibilityAddTraits(on ? .isSelected : [])
@@ -83,8 +116,8 @@ struct QuickBar: View {
             UserDefaults.standard.set(s.rawValue, forKey: "estilo")
             change(m)
         } label: {
-            StyleSample(style: s, color: mark.color ?? .amarillo).padding(.horizontal, 8).frame(minWidth: 62, minHeight: 40)
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Color.ink : Color.clear, lineWidth: 1.5)).contentShape(Rectangle())
+            StyleSample(style: s, color: mark.color ?? .amarillo).padding(.horizontal, 8).frame(minWidth: 62, minHeight: 44)
+                .overlay { Ring(on: on, name: "estilo", space: ring, shape: RoundedRectangle(cornerRadius: 10), width: 1.5) }.contentShape(Rectangle())
         }
         .accessibilityLabel(tr("Estilo \(s.name)")).accessibilityAddTraits(on ? .isSelected : [])
     }
@@ -92,6 +125,12 @@ struct QuickBar: View {
         model.put(m)
         model.offerColours(m)
     }
+}
+
+/// Goes around what is chosen, and slides from one to the next.
+struct Ring<S: InsettableShape>: View {
+    let on: Bool, name: String, space: Namespace.ID, shape: S, width: CGFloat
+    var body: some View { if on { shape.strokeBorder(Color.primary, lineWidth: width).matchedGeometryEffect(id: name, in: space).accessibilityHidden(true) } }
 }
 
 /// A clear band across the page, with the rest a little dimmed. Only its handle can be touched: the page stays free.
@@ -142,18 +181,20 @@ private struct ListenBar: View {
     @ObservedObject var voice: Voice
     @Binding var rate: Double
     @State private var learning = false
+    @Environment(\.accessibilityReduceMotion) private var still
     private static let rates: [Double] = [0.75, 1, 1.25, 1.5, 1.75, 2]
 
     var body: some View {
         HStack(spacing: 0) {
             icon("backward.end.fill", tr("Frase anterior")) { voice.previous() }
-            icon(voice.playing ? "pause.fill" : "play.fill", voice.playing ? tr("Pausar") : tr("Seguir escuchando"), size: 22) { voice.toggle() }
+            icon(voice.playing ? "pause.fill" : "play.fill", voice.playing ? tr("Pausar") : tr("Seguir escuchando"), size: 22) { voice.toggle() }.hop(on: voice.playing)
             icon("forward.end.fill", tr("Frase siguiente")) { voice.next() }
             Menu { Picker(tr("Velocidad"), selection: $rate) { ForEach(Self.rates, id: \.self) { Text(text($0)).tag($0) } } } label: { Text(text(rate)).font(.subheadline.weight(.semibold)).frame(minWidth: 50, minHeight: 44) }.accessibilityLabel(tr("Velocidad \(text(rate))"))
             timer
             more
             icon("xmark", tr("Dejar de escuchar")) { voice.stop() }
         }
+        .buttonStyle(Springy()).dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .padding(.horizontal, 8).floating()
     }
 
@@ -164,8 +205,14 @@ private struct ListenBar: View {
                 ForEach([10, 20, 30, 60], id: \.self) { (n: Int) in Text(tr("\(n) minutos")).tag(Voice.Sleep.minutes(n)) }
                 Text(tr("Al acabar el capítulo")).tag(Voice.Sleep.chapter)
             }
-        } label: { Image(systemName: voice.sleep == .off ? "moon" : "moon.fill").frame(width: 42, height: 44) }
-        .accessibilityLabel(tr("Temporizador"))
+        } label: {
+            VStack(spacing: 1) {
+                Image(systemName: voice.sleep == .off ? "moon" : "moon.fill").font(.system(size: voice.left == nil ? 16 : 13))
+                if let n = voice.left { Text(tr("\(n) min")).font(.system(size: 10, weight: .medium)).monospacedDigit().lineLimit(1).fixedSize().rolls(on: n) }
+            }
+            .frame(width: 42, height: 50).contentShape(Rectangle()).animation(still ? nil : Motion.place, value: voice.left)
+        }
+        .accessibilityLabel(tr("Temporizador")).accessibilityValue(voice.left.map { $0 == 1 ? tr("Queda 1 minuto") : tr("Quedan \($0) minutos") } ?? (voice.sleep == .chapter ? tr("Al acabar el capítulo") : ""))
     }
     private var more: some View {
         Menu {
@@ -180,13 +227,14 @@ private struct ListenBar: View {
                 } label: { Label(tr("Voz"), systemImage: "person.wave.2") }
             }
             Button { if voice.playing { voice.toggle() }; learning = true } label: { Label(voice.hasNatural ? tr("Conseguir más voces") : tr("Conseguir una voz mejor"), systemImage: "arrow.down.circle") }
-        } label: { Image(systemName: "ellipsis").frame(width: 42, height: 44) }
+        } label: { Image(systemName: "ellipsis").frame(width: 42, height: 50).contentShape(Rectangle()) }
         .accessibilityLabel(tr("Voz y capítulos"))
-        .sheet(isPresented: $learning) { VoicesSheet() }
+        .sheet(isPresented: $learning) { VoicesSheet().tint(Color.primary) }
     }
     private func text(_ r: Double) -> String { r.formatted(.number.precision(.fractionLength(0...2)).locale(Language.locale)) + "×" }
     private func icon(_ name: String, _ label: String, size: CGFloat = 16, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: name).font(.system(size: size)).frame(width: 42, height: 50) }.accessibilityLabel(label)
+        Button(action: action) { Image(systemName: name).font(.system(size: size)).morphs().frame(width: 42, height: 50).contentShape(Rectangle()) }
+            .animation(still ? nil : Motion.touch, value: name).accessibilityLabel(label)
     }
 }
 
@@ -198,16 +246,16 @@ private struct VoicesSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text(tr("Tu dispositivo tiene voces mucho más naturales. Son gratis, pero hay que descargarlas una vez. Leer usará sola la mejor.")).foregroundStyle(Color.quiet)
+                    Text(tr("Tu dispositivo tiene voces mucho más naturales. Son gratis, pero hay que descargarlas una vez. Leer usará sola la mejor.")).foregroundStyle(.secondary)
                     ForEach(Array(Self.steps.enumerated()), id: \.offset) { i, t in
-                        HStack(alignment: .firstTextBaseline, spacing: 12) { Text("\(i + 1)").font(.headline).foregroundStyle(Color.leaf).frame(width: 20); Text(t) }.accessibilityElement(children: .combine)
+                        HStack(alignment: .firstTextBaseline, spacing: 12) { Text("\(i + 1)").font(.headline).foregroundStyle(Color.leafOnBar).frame(width: 20); Text(t) }.accessibilityElement(children: .combine)
                     }
-                    Text(tr("Ocupan entre 100 y 500 MB. Mejor con Wi-Fi.")).font(.footnote).foregroundStyle(Color.quiet)
+                    Text(tr("Ocupan entre 100 y 500 MB. Mejor con Wi-Fi.")).font(.footnote).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(24)
             }
             .navigationTitle(tr("Una voz mejor")).navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button(tr("Listo")) { dismiss() } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Listo")) { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
     }

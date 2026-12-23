@@ -12,13 +12,18 @@ struct UsersView: View {
     @State private var name = ""
     @State private var password = ""
     @State private var admin = false
+    @State private var text = ""
+    private var shown: [AdminUser] { let t = text.trimmingCharacters(in: .whitespaces); return t.isEmpty ? users : users.filter { $0.username.localizedStandardContains(t) } }
+    private func about(_ u: AdminUser) -> String {
+        [u.role == .admin ? tr("Administrador") : nil, u.active ? nil : tr("Desactivado"), tr("\(u.finishedCount) terminados")].compactMap { $0 }.joined(separator: ", ")
+    }
 
     var body: some View {
-        List {
+        PageList {
             if !problem.isEmpty { Text(problem).foregroundStyle(.red); Button(tr("Reintentar")) { problem = ""; Task { await load() } } }
             Section { NavigationLink(value: Office.invite) { Label(tr("Invitar con un código"), systemImage: "qrcode") } } footer: { Text(tr("Quien lo escanee elige su nombre y su contraseña.")) }
             Section(tr("Usuarios")) {
-                ForEach(users) { u in
+                ForEach(shown) { u in
                     Menu {
                         Button(tr("Nueva contraseña")) { password = ""; resetting = u }
                         if u.id != model.user?.id {
@@ -30,7 +35,8 @@ struct UsersView: View {
                         HStack {
                             VStack(alignment: .leading) {
                                 Text(u.username).foregroundStyle(u.active ? Color.ink : .quiet)
-                                Text([u.role == .admin ? tr("Administrador") : nil, u.active ? nil : tr("Desactivado"), tr("\(u.finishedCount) terminados")].compactMap { $0 }.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet)
+                                Text(about(u)).font(.footnote).foregroundStyle(Color.quiet)
+                                Text(u.lastSeenAt.map { tr("Última vez: \(Format.lately($0))") } ?? tr("Aún no ha entrado")).font(.footnote).foregroundStyle(Color.quiet)
                             }
                             Spacer()
                             Image(systemName: "ellipsis").foregroundStyle(Color.quiet)
@@ -40,14 +46,16 @@ struct UsersView: View {
                 Button(tr("Añadir usuario")) { name = ""; password = ""; admin = false; creating = true }
             }
         }
+        .settles(on: users.map(\.id))
+        .searchable(text: $text, prompt: tr("Nombre")).autocorrectionDisabled()
         .navigationTitle(tr("Usuarios"))
-        .task { await load() }
+        .task { await load() }.refreshable { await load() }
         .sheet(isPresented: $creating) {
             NavigationStack {
-                Form {
+                PageForm {
                     TextField(tr("Nombre"), text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField(tr("Contraseña (8 o más caracteres)"), text: $password).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Toggle(tr("Administrador"), isOn: $admin)
+                    Toggle(tr("Administrador"), isOn: $admin).toggleStyle(.soft)
                 }
                 .navigationTitle(tr("Usuario nuevo")).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -71,5 +79,5 @@ struct UsersView: View {
     private func act(_ work: @escaping (API) async throws -> Void) {
         Task { do { if let api = model.api { try await work(api) }; problem = "" } catch { problem = model.message(error) }; await load() }
     }
-    private func load() async { do { users = try await model.api?.users() ?? [] } catch { problem = model.message(error) } }
+    private func load() async { do { users = try await model.api?.users() ?? [] } catch { if !Task.isCancelled { problem = model.message(error) } } }
 }

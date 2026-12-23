@@ -17,7 +17,8 @@ struct WordsView: View {
     private var shown: [Word] {
         words.filter { w in
             if onlyNew, w.known { return false }
-            return typed.isEmpty || "\(w.text) \(w.sentence) \(w.bookTitle)".localizedStandardContains(typed)
+            let wanted = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+            return wanted.isEmpty || "\(w.text) \(w.sentence) \(w.bookTitle)".localizedStandardContains(wanted)
         }
     }
 
@@ -45,7 +46,7 @@ struct WordsView: View {
         .toolbar {
             if !words.isEmpty {
                 Menu {
-                    Toggle(tr("Solo las que no me sé"), isOn: $onlyNew)
+                    Toggle(tr("Solo las que no me sé"), isOn: $onlyNew).toggleStyle(.automatic) // in a menu, the mark of the system
                     if let file { ShareLink(item: file) { Label(tr("Exportar todas"), systemImage: "square.and.arrow.up") } }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .accessibilityLabel(tr("Filtrar y exportar"))
@@ -102,7 +103,9 @@ struct Definition: UIViewControllerRepresentable {
 
 /// One word after another: think what it means, look, and say whether it was known.
 struct ReviewView: View {
-    let words: [Word]
+    /// Kept from the start: whoever opens this mixes them anew each time it is drawn.
+    @State private var words: [Word]
+    init(words: [Word]) { _words = State(initialValue: words) }
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var at = 0

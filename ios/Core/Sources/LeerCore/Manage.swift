@@ -42,9 +42,16 @@ extension API {
     }
     public func myCode() async throws -> Code { try JSONDecoder().decode(Code.self, from: try await send(request("/me/code", method: "POST")).0) }
     public func invite() async throws -> Code { try JSONDecoder().decode(Code.self, from: try await send(request("/admin/invites", method: "POST")).0) }
+    public func devices() async throws -> [Device] { try await get("/me/devices") }
+    public func close(_ d: Device) async throws { _ = try await send(request("/me/devices/\(enc(d.id))", method: "DELETE")) }
+    public func about() async throws -> About { try await get("/about") }
     public func otherSessions() async throws -> Int { struct A: Decodable { var others: Int }; let a: A = try await get("/me/sessions"); return a.others }
     public func closeOtherSessions() async throws { _ = try await send(request("/me/sessions", method: "DELETE")) }
 }
+
+/// An open session of the person's own.
+public struct Device: Decodable, Identifiable, Equatable, Sendable { public var id: String, device: String?, createdAt: Double, usedAt: Double?, current: Bool }
+public struct About: Decodable, Equatable, Sendable { public var version: String, database: Int, now: Double }
 
 // MARK: What people say of the books
 
@@ -85,7 +92,8 @@ public struct ManagedBook: Codable, Identifiable, Equatable, Sendable {
         return b
     }
 }
-public struct ManagedPage: Decodable, Sendable { public var items: [ManagedBook]; public var total: Int; public var page: Int }
+/// `filter` is the one the server understood; one from before says none, and takes those it does not know for "all".
+public struct ManagedPage: Decodable, Sendable { public var items: [ManagedBook]; public var total: Int; public var page: Int; public var filter: String? }
 public struct SentBook: Decodable, Sendable { public var book: ManagedBook; public var similar: [ManagedBook] }
 public struct Overview: Decodable, Equatable, Sendable {
     public struct Check: Decodable, Equatable, Sendable { public var running: Bool; public var done: Int; public var total: Int; public var at: Double? }
@@ -93,9 +101,40 @@ public struct Overview: Decodable, Equatable, Sendable {
     public var books: Int, epub: Int, pdf: Int, hidden: Int, missing: Int, noCover: Int, edited: Int, sent: Int, faults: Int
     public var bytes: Double, freeBytes: Double, users: Int, activeUsers: Int, secondsWeek: Double
     public var requests: Int, reports: Int, reviews: Int, lastBackup: String?, check: Check, popular: [Popular]
+    // Not in the answers of earlier servers.
+    public var noAuthor: Int?, noAbout: Int?, noYear: Int?, noCategory: Int?, unread: Int?, repeated: Int?, days: [Read]?
+    public struct Read: Decodable, Equatable, Sendable { public var day: String; public var seconds: Double; public var readers: Int; public var books: Int }
+    /// A month, those without reading included. Empty when the server does not tell.
+    public func lastDays(until today: String) -> [Read] {
+        guard let days else { return [] }
+        return (0..<30).reversed().map { back in let d = Day.add(-back, to: today); return days.first { $0.day == d } ?? Read(day: d, seconds: 0, readers: 0, books: 0) }
+    }
+    /// Days since the last copy; nil when there is none.
+    public func backupAge(today: String) -> Int? { lastBackup.flatMap { $0 > today ? 0 : Day.between($0, today).count - 1 } }
 }
 public struct LogLine: Decodable, Identifiable, Equatable, Sendable { public var id: Int, action: String, detail: String, at: Double, username: String? }
-public enum BookFilter: String, CaseIterable, Sendable { case all, sent, hidden, edited, faults, repeated, nocover, noauthor, missing }
+public enum BookFilter: String, CaseIterable, Sendable { 
+    case all, sent, hidden, edited, faults, repeated, nocover, noauthor, missing, noabout, noyear, nocategory, unread
+    /// Those that earlier servers do not know.
+    public var isNew: Bool { [.noabout, .noyear, .nocategory, .unread].contains(self) }
+}
+public enum ManagedSort: String, CaseIterable, Sendable { case title, added, readers, size }
+
+/// The books of a list, to go through them one after another while the list itself changes.
+public struct Round: Equatable, Sendable {
+    public private(set) var ids: [String]
+    public private(set) var total: Int
+    public init(_ ids: [String], total: Int) { self.ids = ids; self.total = max(total, ids.count) }
+    private func at(_ id: String, _ step: Int) -> String? { ids.firstIndex(of: id).flatMap { ids.indices.contains($0 + step) ? ids[$0 + step] : nil } }
+    public func after(_ id: String) -> String? { at(id, 1) }
+    public func before(_ id: String) -> String? { at(id, -1) }
+    /// From 1.
+    public func place(_ id: String) -> Int? { ids.firstIndex(of: id).map { $0 + 1 } }
+    /// There are more than those known.
+    public var isShort: Bool { ids.count < total }
+    public mutating func add(_ more: [String]) { let had = Set(ids); ids += more.filter { !had.contains($0) }; total = max(total, ids.count) }
+    public mutating func remove(_ id: String) { if let i = ids.firstIndex(of: id) { ids.remove(at: i); total -= 1 } }
+}
 
 /// What was changed in the page of a book. Only that is sent.
 public struct BookEdit: Encodable, Equatable, Sendable {
@@ -114,12 +153,29 @@ public struct BookEdit: Encodable, Equatable, Sendable {
     public static func people(_ t: String) -> [String] { t.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
     public var isEmpty: Bool { self == BookEdit() }
 }
+struct SeveralEdit: Encodable {
+    var ids: [String], edit: BookEdit
+    private enum Key: String, CodingKey { case ids }
+    func encode(to e: Encoder) throws { try edit.encode(to: e); var c = e.container(keyedBy: Key.self); try c.encode(ids, forKey: .ids) }
+}
 
 extension API {
     public func overview() async throws -> Overview { try await get("/admin/overview") }
-    public func managed(_ filter: BookFilter, text: String, page: Int) async throws -> ManagedPage {
-        try await get("/admin/books", [URLQueryItem(name: "filter", value: filter.rawValue), URLQueryItem(name: "q", value: text), URLQueryItem(name: "page", value: String(page))])
+    public func managed(_ filter: BookFilter, text: String, category: String? = nil, sort: ManagedSort = .title, page: Int) async throws -> ManagedPage {
+        var q = [("filter", filter.rawValue), ("q", text), ("page", String(page))]
+        if let category { q.append(("category", category)) }
+        // Those sent come the latest first unless something else is asked for.
+        if sort != .title { q.append(("sort", sort.rawValue)) }
+        return try await get("/admin/books", q.map { URLQueryItem(name: $0.0, value: $0.1) })
     }
+    /// The most books the server changes at once.
+    public static let mostAtOnce = 500
+    /// The same change in many books: all or none. Returns what to say to take it back.
+    public func edit(several ids: [String], _ e: BookEdit) async throws -> Int {
+        struct Done: Decodable { var undo: Int }
+        return try JSONDecoder().decode(Done.self, from: try await send("POST", "/admin/books/batch", SeveralEdit(ids: ids, edit: e)).0).undo
+    }
+    public func undo(_ change: Int) async throws { _ = try await send(request("/admin/books/batch/\(change)/undo", method: "POST")) }
     public func managed(_ id: String) async throws -> ManagedBook { try await get("/admin/books/\(enc(id))") }
     public func edit(_ id: String, _ e: BookEdit) async throws -> ManagedBook { try JSONDecoder().decode(ManagedBook.self, from: try await send("PATCH", "/admin/books/\(enc(id))", e).0) }
     public func restore(_ id: String) async throws -> ManagedBook { try JSONDecoder().decode(ManagedBook.self, from: try await send(request("/admin/books/\(enc(id))/restore", method: "POST")).0) }
@@ -141,5 +197,6 @@ extension API {
     }
     public func checkBooks() async throws { _ = try await send(request("/admin/check", method: "POST")) }
     public func backupServer() async throws { var r = request("/admin/backup", method: "POST"); r.timeoutInterval = 120; _ = try await send(r) }
-    public func log() async throws -> [LogLine] { try await get("/admin/log") }
+    /// The latest, or those from before one of them.
+    public func log(before id: Int? = nil) async throws -> [LogLine] { try await get("/admin/log", id.map { [URLQueryItem(name: "before", value: String($0))] } ?? []) }
 }

@@ -5,11 +5,13 @@ import SwiftUI
 struct Stars: View {
     let stars: Int
     let choose: (Int) -> Void
+    /// How many times each was touched: only the one under the finger jumps, and not when the page arrives.
+    @State private var taps = [Int](repeating: 0, count: 6)
     var body: some View {
         HStack(spacing: 0) {
             ForEach(1..<6, id: \.self) { n in
-                Button { choose(n == stars ? 0 : n); Haptic.tap() } label: {
-                    Image(systemName: n <= stars ? "star.fill" : "star").imageScale(.large).foregroundStyle(n <= stars ? Color.leaf : Color.quiet).frame(width: 44, height: 44).contentShape(Rectangle())
+                Button { taps[n] += 1; choose(n == stars ? 0 : n); Haptic.tap() } label: {
+                    Image(systemName: n <= stars ? "star.fill" : "star").imageScale(.large).foregroundStyle(n <= stars ? Color.leaf : Color.quiet).morphs().springs(on: n <= stars, Motion.touch).hop(on: taps[n]).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityLabel(n == 1 ? tr("1 estrella") : tr("\(n) estrellas")).accessibilityAddTraits(n == stars ? .isSelected : [])
             }
@@ -106,7 +108,7 @@ struct OpinionCard: View {
             }
         }
         .task(id: "\(book.id)-\(model.changes)") { opinion = await model.store?.opinion(book.id) }
-        .sheet(isPresented: $writing) { OpinionSheet(book: book) { opinion = $0 }.tint(Color.ink) }
+        .sheet(isPresented: $writing) { OpinionSheet(book: book) { opinion = $0 }.tint(Color.ink).toggleStyle(.soft) }
     }
     private func rate(_ n: Int) {
         let text = opinion?.text ?? ""

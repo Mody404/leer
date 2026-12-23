@@ -111,10 +111,10 @@ describe('cuidar los libros', () => {
     expect((await k.req('GET', `/books/${book.id}`, k.tokens.ana)).statusCode).toBe(404)
     for (const u of ['', '/file', '/cover']) expect((await k.req('GET', `/books/${book.id}${u}`, k.tokens.jefa)).statusCode).toBe(200)
     await k.req('PATCH', `/admin/books/${book.id}`, k.tokens.jefa, { hidden: false, category: 'Novela' })
-    scanLibrary(k.db, k.booksDir, k.dataDir)
+    folder('Otra'); scanLibrary(k.db, k.booksDir, k.dataDir)
     expect((await k.req('GET', `/books/${book.id}/file`, k.tokens.ana)).rawPayload.equals(file)).toBe(true)
     expect((await k.req('GET', `/books/${book.id}/cover`, k.tokens.ana)).statusCode).toBe(200)
-    expect(readdirSync(k.booksDir)).toEqual([])
+    expect(readdirSync(k.booksDir)).toEqual(['General']) // nothing of what was sent
     expect((await k.req('DELETE', `/admin/books/${book.id}`, k.tokens.jefa)).statusCode).toBe(200)
     expect(readdirSync(join(k.dataDir, 'libros'))).toEqual([])
     // The other one is in no folder, so looking at them put it away.

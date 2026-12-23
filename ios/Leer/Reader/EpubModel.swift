@@ -52,6 +52,8 @@ final class EpubModel: ReadingModel {
     private var firstSeen: Locator?
     /// Until then what moves is the page settling, not the reader.
     private var quietUntil = Date.distantFuture
+    /// When the last jump got where it was going.
+    private var landed: Date?
     private var gestures: PageGestures?
     private var pencil: PencilWatch?
 
@@ -117,6 +119,7 @@ final class EpubModel: ReadingModel {
         host.onLift = { [weak self] t, p in self?.lifted(t, p) }
         host.onEdgeSwipe = { [weak self] left in self?.swiped(left: left) }
         scroller.onBottom = { [weak self] in await self?.scrollOn() ?? false }
+        scroller.held = { [weak self] in self?.panel != nil || self?.asksPlace == true }
         scroller.onWhile = { [weak self] part in self?.scrolledTo(part) }
         deviceIsDark = dark
         Task { [weak self] in
@@ -213,7 +216,7 @@ final class EpubModel: ReadingModel {
     private func jump(to link: Link) {
         leave()
         bars = false
-        Task { if let l = await publication.locate(link) { await visit(l) } }
+        Task { if let l = await publication.locate(link) { await visit(l) } else { say(tr("No se encuentra ese sitio en el libro")) } }
     }
     /// While a page is being loaded or turned the navigator turns requests away, so this asks until it listens. A later trip cancels it.
     @discardableResult
@@ -222,7 +225,7 @@ final class EpubModel: ReadingModel {
         trip += 1
         let mine = trip
         pending = 0; steady = nil; settlingUntil = nil; heardAt = nil
-        travel = .jumped
+        travel = .jumped; landed = nil
         pace.pause()
         turner?.settle()
         for _ in 0..<60 {
@@ -375,6 +378,7 @@ final class EpubModel: ReadingModel {
 
     override var view: UIViewController { host }
     override var pageIsWhole: Bool { !scrolls }
+    override func refresh() { if let l = navigator.currentLocation { describe(l) } }
     override func standStill() { super.standStill(); firstSeen = navigator.currentLocation }
     override func isNearEnd(_ p: Double) -> Bool { p >= 0.99 && (total == 0 || (1 - p) * Double(total) < 3) }
     /// The same with the status bar on or off: if they changed, so would every page. The line at the foot needs its own room.
@@ -534,21 +538,41 @@ final class EpubModel: ReadingModel {
         }
     }
 
-    /// What the current chapter says from its beginning to the last letter in sight.
-    private static let readSoFar = """
-    (function(){var w=window.innerWidth,h=window.innerHeight,last=null;
-    for(var i=1;i<24;i++){for(var j=1;j<28;j++){var c=document.caretRangeFromPoint(w*i/24,h*j/28);
-    if(!c||c.startContainer.nodeType!==3||!c.startContainer.length)continue;
-    var o=Math.min(c.startOffset,c.startContainer.length-1),p=document.createRange();p.setStart(c.startContainer,o);p.setEnd(c.startContainer,o+1);
-    var b=p.getBoundingClientRect();if(b.left<0||b.left>=w||b.top<0||b.bottom>h+1)continue;
-    if(!last||last.compareBoundaryPoints(Range.END_TO_END,p)<0)last=p}}
-    if(!last)return '';
-    var t=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),out='',block=null,n;
-    while(n=t.nextNode()){var e=n.parentElement;if(!e||e.closest('script,style'))continue;
-    var k=e.closest('p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,dt,dd,section,body');if(k!==block){out+='\\n';block=k}
-    if(n===last.endContainer)return out+n.data.slice(0,last.endOffset);out+=n.data}
-    return ''})()
+    /// What the chapter says before the page in sight, and what the page itself says. Letter by letter where one of them begins:
+    /// not a word of what comes after may slip in. The first value is for books that go from right to left, the second for text that scrolls.
+    private static let sight = """
+    (function(rtl,flow){var w=window.innerWidth,h=window.innerHeight,r=document.createRange(),nl=String.fromCharCode(10);
+    var gaps=new RegExp('['+String.fromCharCode(9,10,13,32)+']+','g');
+    function side(n,i){for(var k=i;k<n.length&&k<i+400;k++){r.setStart(n,k);r.setEnd(n,k+1);var b=r.getBoundingClientRect();
+    if(!b.width&&!b.height)continue;if(flow)return b.top+b.height/2<0?-1:b.bottom>h+1?1:0;
+    var x=b.left+b.width/2,s=x<0?-1:x>=w?1:0;return rtl?-s:s}return null}
+    function from(n,least){var a=0,b=n.length;while(a<b){var m=(a+b)>>1,s=side(n,m);if(s===null||s>=least)b=m;else a=m+1}return a}
+    var t=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),before='',page='',block=null,n,far=0;
+    while(far<300&&(n=t.nextNode())){var e=n.parentElement;if(!e||e.closest('script,style,noscript'))continue;
+    var s=side(n,0);if(s===null)continue;if(s>0){far++;continue}far=0;
+    var a=from(n,0),b=from(n,1),k=e.closest('p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,dt,dd,section,body'),sep=k!==block?nl:'';block=k;
+    if(a>0){before+=sep+n.data.slice(0,a).replace(gaps,' ');sep=''}
+    if(b>a)page+=sep+n.data.slice(a,b).replace(gaps,' ')}
+    return [before,page]})
     """
+    private func inSight() async -> (before: String, page: String)? {
+        let call = Self.sight + "(\(rightToLeft && !scrolls),\(scrolls))"
+        guard let r = (try? await navigator.evaluateJavaScript(call).get()) as? [String], r.count == 2 else { return nil }
+        return (r[0], r[1])
+    }
+    override func pageText() async -> String { await inSight()?.page ?? "" }
+    override func lastRead() async -> String {
+        guard let here = navigator.currentLocation?.href.removingFragment().string, let now = await inSight(),
+              var i = publication.readingOrder.firstIndex(where: { $0.url().removingFragment().string == here }) else { return "" }
+        var before = now.before, tries = 4
+        // Near the beginning of a chapter, with the end of the one before.
+        while i > 0, tries > 0, before.count < 1500 {
+            i -= 1; tries -= 1
+            guard let html = try? await publication.get(publication.readingOrder[i])?.read().asString().get() else { continue }
+            before = await Task.detached(priority: .userInitiated) { Passage.plainText(html: html) }.value + "\n" + before
+        }
+        return Passage.lastRead(before: before, page: now.page)
+    }
     override func mentions(of name: String) -> AsyncStream<Hit> {
         AsyncStream { out in
             let task = Task {
@@ -557,7 +581,7 @@ final class EpubModel: ReadingModel {
                 let order = publication.readingOrder.map { $0.url().removingFragment().string }
                 guard let current = order.firstIndex(of: here.href.removingFragment().string) else { return }
                 // Asked for before anything else, while the page is still the one being read.
-                let read = (try? await navigator.evaluateJavaScript(Self.readSoFar).get()) as? String ?? ""
+                let now = await inSight(), read = now.map { $0.before + $0.page } ?? ""
                 let whole = here.locations.totalProgression ?? progress
                 var n = 0
                 @MainActor func tell(_ before: String, _ match: String, _ after: String, _ l: Locator, _ p: Double?) {
@@ -688,6 +712,7 @@ final class EpubModel: ReadingModel {
                 self?.voice = nil
                 if let problem { self?.say(problem) }
             }
+            v?.chapterOf = { [weak self] l in self?.fileOfChapter(l) ?? l.href.string }
             v?.onHeard = { [weak self] l in self?.heard(l) }
             v?.onEnd = { [weak self] l in self?.heardAll(l) }
             v?.onChapter = { [weak self] ahead in self?.listen(toChapterAhead: ahead) }
@@ -696,6 +721,13 @@ final class EpubModel: ReadingModel {
             Task { [weak v] in v?.cover = await downloads.cover(id, width: 480) }
         }
         voice?.start(from: l)
+    }
+    /// The file where the chapter of a place begins: some books cut their chapters into several.
+    private func fileOfChapter(_ l: Locator) -> String {
+        let href = l.href.removingFragment().string
+        guard !chapters.items.isEmpty, let here = parts.firstIndex(where: { $0.href == href }) else { return href }
+        let first = parts[...here].last { part in chapters.items.contains { abs($0.start - part.start) < 0.00001 } }
+        return first?.href ?? href
     }
     /// With the screen locked the page does not move, but the place must not be lost.
     private func heard(_ l: Locator) {
@@ -710,6 +742,7 @@ final class EpubModel: ReadingModel {
         guard let whole = l.locations.totalProgression, whole > 0.9, let json = Self.write(l) else { return }
         travel = .turned
         moved(to: json, progress: whole, end: true, sure: true)
+        if UIApplication.shared.applicationState == .active { finish() }
     }
     /// The voice may have gone on, and even finished, while the page stood still.
     override func cameBack() {
@@ -766,7 +799,8 @@ final class EpubModel: ReadingModel {
         let inBook = PaceMeter.minutes(positions: (1 - p) * size, secondsPerPosition: secondsPerPosition)
         let bookTime = LeerCore.Format.duration(Double(inBook * 60))
         let chapterTime = LeerCore.Format.duration(Double(inChapter * 60))
-        if total == 0 || inBook == 0 { remaining = "" } else if inChapter > 0, inChapter < inBook { remaining = tr("\(chapterTime) de capítulo, \(bookTime) de libro") } else { remaining = tr("\(bookTime) para acabar el libro") }
+        let at = PaceMeter.end(positions: (end - p) * size, secondsPerPosition: secondsPerPosition)?.formatted(date: .omitted, time: .shortened)
+        if total == 0 || inBook == 0 { remaining = "" } else if let at, inChapter > 0, inChapter < inBook { remaining = tr("Acabas el capítulo a las \(at). Quedan \(bookTime) de libro") } else if inChapter > 0, inChapter < inBook { remaining = tr("\(chapterTime) de capítulo, \(bookTime) de libro") } else { remaining = tr("\(bookTime) para acabar el libro") }
         switch settings.foot {
         case .none: foot = ""
         case .percent: foot = LeerCore.Format.percent(p)
@@ -789,6 +823,10 @@ extension EpubModel: EPUBNavigatorDelegate {
         if Date() < quietUntil, travel == .none { firstSeen = l }
         if travel == .none, let f = firstSeen, f.href != l.href || f.locations.progression != l.locations.progression { travel = .turned }
         if firstSeen == nil { firstSeen = l }
+        // The same after a jump: once it has landed, what moves the page is someone reading on.
+        if travel == .jumped {
+            if let at = landed { if Date().timeIntervalSince(at) > 1.5, Date() > quietUntil { travel = .turned } } else { landed = Date() }
+        }
         arrived(l, end: isAtEdge(true))
     }
     func navigator(_ navigator: Navigator, presentError error: NavigatorError) {}
@@ -802,6 +840,11 @@ extension EpubModel: EPUBNavigatorDelegate {
     func navigator(_ navigator: VisualNavigator, shouldNavigateToLink link: Link) -> Bool {
         leave()
         pace.pause()
+        // It is a jump like any other: a note at the end of the book must not pass for having read that far.
+        travel = .jumped; landed = nil
+        trip += 1; pending = 0; steady = nil; settlingUntil = nil; heardAt = nil
+        // Or the voice would bring the page back at once.
+        if voice?.playing == true { voice?.toggle() }
         return true
     }
 }

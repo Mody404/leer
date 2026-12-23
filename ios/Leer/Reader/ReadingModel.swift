@@ -13,13 +13,14 @@ struct Hit: Identifiable { let id: Int; let before: String; let match: String; l
 
 /// The one sheet over the page. There is never more than one, so none can get in another's way.
 enum Panel: Identifiable {
-    case contents, search, settings, who, mark(Mark), note(Mark), footnote(String)
+    case contents, search, settings, who, recap(String), mark(Mark), note(Mark), footnote(String)
     var id: String {
         switch self {
         case .contents: return "indice"
         case .search: return "buscar"
         case .settings: return "ajustes"
         case .who: return "quien"
+        case .recap: return "repaso"
         case .mark(let m): return "marca-\(m.id)"
         case .note(let m): return "nota-\(m.id)"
         case .footnote(let t): return "pie-\(t)"
@@ -32,7 +33,7 @@ enum Panel: Identifiable {
 class ReadingModel: ObservableObject {
     let book: Book
     let app: AppModel
-    @Published var bars = false { didSet { if bars { fresh = nil } } }
+    @Published var bars = false { didSet { if bars { fresh = nil; if !oldValue { refresh() } } } }
     @Published var panel: Panel?
     @Published var settings: ReaderSettings { didSet { if settings != oldValue { settings.save(for: ownSettings ? book.id : nil); night = settings.isNight; applySettings() } } }
     /// What is changed here stays in this book.
@@ -66,7 +67,15 @@ class ReadingModel: ObservableObject {
     @Published var ending = false
     @Published private(set) var next: Suggestion?
     @Published private(set) var timeSpent: String?
-    @Published var toast: String?
+    @Published private(set) var toast: String?
+    /// A mark that has just been taken away, while it can still be put back.
+    @Published private(set) var removed: Mark?
+    /// The book had been closed for days: offers to read again what came right before.
+    @Published private(set) var offersRecap = false
+    /// Asks which page, or how far, to go to.
+    @Published var asksPlace = false
+    /// What the page says, on its way to the translator of the system.
+    @Published var translating: String?
     var deviceIsDark = false { didSet { if deviceIsDark != oldValue { applySettings() } } }
     @Published private(set) var night = false
     /// What shows around the page.
@@ -97,6 +106,14 @@ class ReadingModel: ObservableObject {
     private var lightHeld = 0.0
     private var search: Task<Void, Never>?
     private var freshTimer: Task<Void, Never>?
+    private var toastTimer: Task<Void, Never>?
+    private var undoTimer: Task<Void, Never>?
+    private var recapTimer: Task<Void, Never>?
+    private var turnsWithOffer = 0
+    private var gathering = false
+    private var sitting = Sitting()
+    /// The end was reached since it was opened.
+    private var reachedEnd = false
     private var watchers: Set<AnyCancellable> = []
     /// Marks changed here: what the server answers was asked for before that.
     private var changed: Set<String> = []
@@ -116,7 +133,7 @@ class ReadingModel: ObservableObject {
         night = settings.isNight
         NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self] _ in self?.goingAway() }.store(in: &watchers)
         NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.lookAtTheTime(); self?.isBack(); self?.cameBack() }.store(in: &watchers)
-        Timer.publish(every: 60, on: .main, in: .common).autoconnect().sink { [weak self] _ in self?.lookAtTheTime(); self?.thinkOfResting() }.store(in: &watchers)
+        Timer.publish(every: 60, on: .main, in: .common).autoconnect().sink { [weak self] _ in self?.lookAtTheTime(); self?.thinkOfResting(); if self?.bars == true { self?.refresh() } }.store(in: &watchers)
         // What is on the device first: the server may take long to answer, or never do it.
         Task { [weak self] in
             if let mine = await app.store?.marks(book.id) { self?.take(mine) }
@@ -192,6 +209,17 @@ class ReadingModel: ObservableObject {
     /// How much of the book the smallest step is, to tell the start of a chapter from what follows.
     var step: Double { 0.001 }
     func applySettings() {}
+    /// Works out again what depends on the time of day.
+    func refresh() {}
+    /// What was read right before the page in sight. Empty when there is nothing.
+    func lastRead() async -> String { "" }
+    /// What the page in sight says, and no more.
+    func pageText() async -> String { "" }
+    /// The place someone has written: a page, or how far into the book. nil when it is neither.
+    func typedPlace(_ typed: String) -> (@MainActor () -> Void)? {
+        guard let p = Typed.percent(typed) else { return nil }
+        return { [weak self] in self?.bars = false; self?.slide(to: p) }
+    }
     /// What is on screen counts as just opened again: only moving from here is reading.
     func standStill() { travel = .none }
     /// So little is left that the book is as good as read.
@@ -204,6 +232,8 @@ class ReadingModel: ObservableObject {
     func go(toChapter c: ChapterList.Item) { go(toProgress: c.start) }
     func results(for query: String) -> AsyncStream<Hit> { AsyncStream { $0.finish() } }
     func pageLabel(at p: Double) -> String { "" }
+    /// The next page is the one on the left.
+    var readsLeftward: Bool { false }
     /// For VoiceOver, which has no sides to touch.
     func turn(onward: Bool) {}
     /// Where a name comes up from the beginning to the page in sight, and never a word further.
@@ -214,11 +244,11 @@ class ReadingModel: ObservableObject {
     /// The reader is at a new place. Saved here first; sent on its own a little later.
     func moved(to location: String, progress p: Double, end: Bool = false, sure: Bool = false) {
         progress = p
-        if travel == .jumped { turnsInARow = 0 } else if travel == .turned { turnsInARow += 1 }
+        if travel == .jumped { turnsInARow = 0; sitting.jumped = true } else if travel == .turned { turnsInARow += 1 }
         if travel != .none { moves += 1 }
         // Only by turning pages: a jump to the end is someone having a look. It stays finished until they say otherwise on the book's page.
         let reached = sure || (travel == .turned && turnsInARow >= 3 && (end || isNearEnd(p)))
-        if reached { finished = true }
+        if reached { finished = true; reachedEnd = true }
         let done = finished, first = reached && !noted
         if first { noted = true }
         // A page or two turned after a jump is still looking around, not the furthest they have read.
@@ -235,6 +265,7 @@ class ReadingModel: ObservableObject {
             await app.sync?.later()
         }
         if elsewhere != nil, real { turnsSinceNews += 1; if turnsSinceNews > 6 { elsewhere = nil } } else { turnsSinceNews = 0 }
+        if offersRecap, real { turnsWithOffer += 1; if turnsWithOffer > 3 { dropRecap() } }
         if offersBack { turnsSinceJump += 1; if turnsSinceJump > 6 { offersBack = false } }
     }
 
@@ -245,10 +276,11 @@ class ReadingModel: ObservableObject {
 
     func close() {
         guard !closed else { return }
-        search?.cancel(); freshTimer?.cancel(); asker?.cancel()
+        for t in [search, freshTimer, asker, toastTimer, undoTimer, recapTimer] { t?.cancel() }
         ScreenLock.hold(.free)
         putAwayTime()
         closed = true
+        if !reachedEnd, let words = sitting.words { app.say(words) }
         watchers = []
         // The page says where it is a little after being turned. Until then the book must stay around to hear it.
         Task {
@@ -273,6 +305,7 @@ class ReadingModel: ObservableObject {
 
     private var clockKey: String { BookClock.key(user: app.user?.id ?? 0, book: book.id) }
     private func count(_ s: ReadingSession) {
+        sitting.add(s)
         clock.add(s.seconds, upTo: s.progressTo)
         UserDefaults.standard.set(try? JSONEncoder().encode(clock), forKey: clockKey)
     }
@@ -388,7 +421,7 @@ class ReadingModel: ObservableObject {
         return ((o["locations"] as? [String: Any])?["totalProgression"] as? NSNumber)?.doubleValue
     }
     func toggleBookmark() {
-        if let b = bookmarkHere { remove(b); say(tr("Marcador quitado")); return }
+        if let b = bookmarkHere { takeAway(b); return }
         guard let here = currentPlace else { return }
         put(Mark(bookId: book.id, location: here.location, label: here.label))
         say(tr("Marcador añadido"))
@@ -404,21 +437,76 @@ class ReadingModel: ObservableObject {
         save { [app] in await app.store?.remove(m.id); await app.sync?.later() }
     }
 
+    /// Takes a mark away, and leaves the way to put it back at hand for a moment.
+    func takeAway(_ m: Mark) {
+        remove(m)
+        if fresh?.id == m.id { fresh = nil }
+        // What it said, the new words say it too.
+        toastTimer?.cancel(); toast = nil
+        removed = m
+        UIAccessibility.post(notification: .announcement, argument: Self.goneText(m))
+        undoTimer?.cancel()
+        undoTimer = Self.after(UIAccessibility.isVoiceOverRunning ? 30 : 6) { [weak self] in self?.removed = nil }
+    }
+    static func goneText(_ m: Mark) -> String { m.color == nil ? tr("Marcador quitado") : tr("Subrayado quitado") }
+    func putBack() {
+        undoTimer?.cancel()
+        guard let m = removed else { return }
+        removed = nil
+        put(m)
+    }
+    /// Something to do in a while, unless it is cancelled first.
+    private static func after(_ seconds: Double, _ work: @escaping @MainActor () -> Void) -> Task<Void, Never> {
+        Task { try? await Task.sleep(for: .seconds(seconds)); if !Task.isCancelled { work() } }
+    }
+
+    // MARK: What came before, another language, and going to a number
+
+    func offerRecap() {
+        offersRecap = true
+        recapTimer = Self.after(UIAccessibility.isVoiceOverRunning ? 45 : 15) { [weak self] in self?.offersRecap = false }
+    }
+    func dropRecap() { recapTimer?.cancel(); offersRecap = false }
+    func review() {
+        dropRecap()
+        gather { await $0.lastRead() } then: { m, text in
+            if text.isEmpty { m.say(tr("No hay texto antes de esta página"), for: 3) } else { m.panel = .recap(text) }
+        }
+    }
+    func translate() {
+        gather { await $0.pageText() } then: { m, text in
+            if text.isEmpty { m.say(tr("Esta página no tiene texto"), for: 3) } else if m.bars { m.translating = text }
+        }
+    }
+    /// One at a time, and nothing comes up over a book already closed or over another sheet.
+    private func gather(_ read: @escaping @MainActor (ReadingModel) async -> String, then show: @escaping @MainActor (ReadingModel, String) -> Void) {
+        guard !gathering else { return }
+        gathering = true
+        Task { [weak self] in
+            guard let self else { return }
+            let text = await read(self).trimmingCharacters(in: .whitespacesAndNewlines)
+            self.gathering = false
+            if !self.closed, self.panel == nil { show(self, text) }
+        }
+    }
+
     /// Leaves the colours at hand for a moment. Every use of them starts the moment again.
     func offerColours(_ m: Mark) {
         fresh = m
         freshTimer?.cancel()
         let wait: Double = UIAccessibility.isVoiceOverRunning ? 30 : 6
-        freshTimer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(wait))
-            if !Task.isCancelled { self?.fresh = nil }
-        }
+        freshTimer = Self.after(wait) { [weak self] in self?.fresh = nil }
     }
 
     func say(_ text: String, for seconds: Double = 2) {
-        toast = text
+        show(text, for: seconds)
         UIAccessibility.post(notification: .announcement, argument: text)
-        Task { [weak self] in try? await Task.sleep(for: .seconds(seconds)); if self?.toast == text { self?.toast = nil } }
+    }
+    /// The time starts again even when it says the same as before.
+    private func show(_ text: String, for seconds: Double) {
+        toast = text
+        toastTimer?.cancel()
+        toastTimer = Self.after(seconds) { [weak self] in self?.toast = nil }
     }
 
     // MARK: Gestures
@@ -429,9 +517,7 @@ class ReadingModel: ObservableObject {
         guard abs(lightHeld) >= 0.02 else { return }
         settings.brightness = min(1, max(0.3, ((settings.brightness + lightHeld) * 50).rounded() / 50))
         lightHeld = 0
-        let text = tr("Brillo \(Format.percent(settings.brightness))")
-        toast = text
-        Task { [weak self] in try? await Task.sleep(for: .seconds(1)); if self?.toast == text { self?.toast = nil } }
+        show(tr("Brillo \(Format.percent(settings.brightness))"), for: 1)
     }
 
     // MARK: Words

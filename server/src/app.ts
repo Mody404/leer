@@ -19,7 +19,8 @@ export interface AppOptions { db: Database.Database; booksDir: string; dataDir: 
 export interface Ctx extends AppOptions { auth: Auth }
 
 export function buildApp(o: AppOptions): FastifyInstance {
-  const app = Fastify({ trustProxy: true, bodyLimit: 1_048_576 })
+  // Only the proxy in front is believed about where a call comes from: the rest of that header is written by whoever calls.
+  const app = Fastify({ trustProxy: (_address, hop) => hop === 0, bodyLimit: 1_048_576 })
   const ctx: Ctx = { ...o, auth: makeAuth(o.db) }
 
   app.setErrorHandler((err: any, _req, reply) => {

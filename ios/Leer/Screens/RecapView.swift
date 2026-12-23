@@ -10,8 +10,12 @@ struct RecapView: View {
     @State private var problem = ""
     @State private var noNetwork = false
     @State private var today = Day.today()
+    /// The seconds read on this device each day of what is on screen.
+    @State private var here: [String: Int] = [:]
 
-    private var atPresent: Bool { Day.shift(period, date, 1) > Day.today() }
+    private var atPresent: Bool { date >= today || Day.isSame(period, date, today) }
+    /// What is on screen is of the period asked for, and not of the one before while the answer arrives.
+    private var current: Bool { recap.map { $0.period == period && $0.from <= date && date <= $0.to } ?? false }
 
     var body: some View {
         ScrollView {
@@ -24,13 +28,14 @@ struct RecapView: View {
                     Spacer()
                     Button { date = min(Day.today(), Day.shift(period, date, 1)) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.disabled(atPresent).accessibilityLabel(tr("Periodo siguiente"))
                 }
-                if !problem.isEmpty {
+                if !problem.isEmpty, current { Trouble(text: problem) { await load() } }
+                else if !problem.isEmpty {
                     Blank(icon: noNetwork ? "wifi.slash" : "exclamationmark.triangle", title: noNetwork ? tr("El recap necesita conexión") : tr("No se ha podido cargar el recap"), text: noNetwork ? tr("Se calcula en el servidor, con lo leído en todos tus dispositivos.") : problem) {
                         Button(tr("Reintentar")) { Task { await load() } }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
                     }
                 } else if recap?.period != period { VStack(spacing: 14) { Ghost(height: 190); Ghost(height: 104) }.accessibilityElement(children: .ignore).accessibilityLabel(tr("Cargando")) }
                 if let r = recap, r.period == period {
-                    if r.seconds == 0 && r.booksFinished.isEmpty { Blank(icon: "book.closed", title: tr("Aún no has leído en este periodo")) } else { content(r) }
+                    if r.seconds == 0 && r.booksFinished.isEmpty { Blank(icon: "book.closed", title: tr("Aún no has leído en este periodo")) } else { Group { content(r) }.opacity(current ? 1 : 0.45) }
                 }
                 more
             }
@@ -71,7 +76,7 @@ struct RecapView: View {
     @ViewBuilder private func content(_ r: Recap) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(tr("Tiempo leído")).font(.footnote).foregroundStyle(Color.quiet)
-            Text(Format.duration(r.seconds)).font(.title(size: 40))
+            Text(Format.duration(r.seconds)).font(.title(size: 40)).rolls(on: r.seconds)
             if r.streakDays > 0 { Label(r.streakDays == 1 ? tr("1 día seguido") : tr("\(r.streakDays) días seguidos"), systemImage: "flame").font(.subheadline.weight(.medium)) }
             days(r).padding(.top, 8)
         }.card()
@@ -90,7 +95,7 @@ struct RecapView: View {
         if !r.booksFinished.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text(r.booksFinished.count == 1 ? tr("1 libro terminado") : tr("\(r.booksFinished.count) libros terminados")).font(.headline)
-                ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 14) { ForEach(r.booksFinished) { b in NavigationLink(value: b) { Cover(book: b, width: 84) }.buttonStyle(.plain) } }.padding(.bottom, 10) }
+                ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 14) { ForEach(r.booksFinished) { b in NavigationLink(value: b) { Cover(book: b, width: 84) }.buttonStyle(Pressed()) } }.padding(.bottom, 10) }
             }.card()
         }
         rank(tr("Autores"), r.topAuthors)
@@ -108,13 +113,7 @@ struct RecapView: View {
             }
             Text(tr("Días leídos por mes")).font(.caption).foregroundStyle(Color.quiet)
         } else {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
-                ForEach(Day.between(r.from, r.to), id: \.self) { d in
-                    Text(String(Int(d.suffix(2)) ?? 0)).font(.footnote.weight(.medium)).frame(maxWidth: .infinity, minHeight: 36)
-                        .background(read.contains(d) ? Color.leaf : Color.soft, in: RoundedRectangle(cornerRadius: min(10, Appearance.shared.corners.block))).foregroundStyle(read.contains(d) ? Color.onLeaf : Color.quiet)
-                        .accessibilityLabel("\(d.suffix(2)), \(read.contains(d) ? tr("leído") : tr("sin leer"))")
-                }
-            }
+            CalendarGrid(calendar: ReadingCalendar(from: r.from, to: r.to, read: read, seconds: here, today: today), today: today)
         }
     }
 
@@ -142,11 +141,61 @@ struct RecapView: View {
         do {
             let r = try await model.api?.recap(asked.0, date: asked.1)
             guard asked == (period, date), !Task.isCancelled else { return }
+            if let r, r.period != .year {
+                let days = await model.store?.dailySeconds(last: Day.between(r.from, r.to).count, until: r.to) ?? []
+                guard asked == (period, date), !Task.isCancelled else { return }
+                here = Dictionary(days.map { ($0.day, $0.seconds) }) { $1 }
+            }
             recap = r; problem = ""; picture = nil
             if let r, r.seconds > 0 || !r.booksFinished.isEmpty { picture = await draw(r) }
         } catch {
             guard asked == (period, date), !Task.isCancelled else { return }
-            recap = nil; noNetwork = error is URLError; problem = model.message(error)
+            // What was there still holds, if it is of this period.
+            if !current { recap = nil }
+            noNetwork = error is URLError; problem = model.message(error)
         }
+    }
+}
+
+/// The days in their weeks: the more read, the darker, and with the minutes written for whoever cannot tell the tones apart.
+private struct CalendarGrid: View {
+    let calendar: ReadingCalendar, today: String
+    private var timed: Bool { calendar.days.contains { $0.minutes != nil } }
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(LeerCore.Format.weekdays.enumerated().map { (id: "letra-\($0)", name: $1) }, id: \.id) { d in Text(d.name).font(.caption2).foregroundStyle(Color.quiet).accessibilityHidden(true) }
+                ForEach((0..<calendar.before).map { "hueco-\($0)" }, id: \.self) { _ in Color.clear.frame(height: 1).accessibilityHidden(true) }
+                ForEach(calendar.days) { d in cell(d) }
+            }
+            // Seven to a row: past a certain size the figures would not fit. VoiceOver reads them all the same.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            if timed { Text(tr("Debajo de cada día, los minutos leídos en este dispositivo.")).font(.caption).foregroundStyle(Color.quiet) }
+        }
+    }
+    private func cell(_ d: ReadingCalendar.Cell) -> some View {
+        let shape = RoundedRectangle(cornerRadius: min(10, Appearance.shared.corners.block))
+        let full = d.level == 4
+        return VStack(spacing: 1) {
+            Text(String(d.number)).font(.footnote.weight(.medium))
+            if timed {
+                // A tick for what was read on another device: how long, only the total knows.
+                Group { if let m = d.minutes { Text(String(m)) } else if d.read { Image(systemName: "checkmark") } else { Text(" ") } }.font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+            }
+        }
+        .monospacedDigit()
+        .foregroundStyle(full ? Color.onLeaf : d.read ? Color.ink : Color.quiet)
+        .frame(maxWidth: .infinity, minHeight: timed ? 44 : 36)
+        .background { shape.fill(d.level == 0 ? Color.soft.opacity(d.ahead ? 0.45 : 1) : Color.leaf.opacity([0, 0.2, 0.32, 0.45, 1][d.level])) }
+        .overlay { if d.day == today { shape.strokeBorder(Color.ink.opacity(0.7), lineWidth: 1.5) } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken(d))
+    }
+    private func spoken(_ d: ReadingCalendar.Cell) -> String {
+        var parts = [String(d.number)]
+        if let m = d.minutes { parts += [tr("leído"), tr("\(m) min")] } else if !d.ahead { parts.append(d.read ? tr("leído") : tr("sin leer")) }
+        return parts.joined(separator: ", ")
     }
 }

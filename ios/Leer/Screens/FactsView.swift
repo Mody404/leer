@@ -64,18 +64,20 @@ actor Learned {
 struct ThumbButtons: View {
     let book: Book
     @EnvironmentObject private var model: AppModel
+    @State private var taps = [true: 0, false: 0]
     var body: some View {
         HStack(spacing: 12) { thumb(true); thumb(false) }
     }
     private func thumb(_ up: Bool) -> some View {
         let on = model.thumbs[book.id] == up
         let icon = up ? "hand.thumbsup" : "hand.thumbsdown"
-        return Button { model.like(book, up) } label: {
-            Label(up ? tr("Me gusta") : tr("No me gusta"), systemImage: on ? icon + ".fill" : icon)
+        return Button { taps[up, default: 0] += 1; model.like(book, up) } label: {
+            Label { Text(up ? tr("Me gusta") : tr("No me gusta")) } icon: { Image(systemName: on ? icon + ".fill" : icon).morphs().hop(on: taps[up] ?? 0) }
                 .font(.subheadline.weight(on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
                 .foregroundStyle(on ? Color.leaf : Color.quiet).padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+                .springs(on: on, Motion.touch)
         }
-        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(Pressed()).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 struct ThumbMenu: View {
@@ -108,7 +110,7 @@ struct ScoresRow: View {
             .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(s.link == nil)
-        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityLabel(tr("\(n) de 5 en \(s.source), \(votes) votos"))
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityLabel(s.votes == 1 ? tr("\(n) de 5 en \(s.source), 1 voto") : tr("\(n) de 5 en \(s.source), \(votes) votos"))
     }
 }
 

@@ -31,11 +31,26 @@ struct LibraryView: View {
     @State private var selecting = false
     @State private var chosen: [String: Book] = [:]
     @State private var confirming = false
+    @State private var format: BookFormat?
+    /// Only what is on this device.
+    @State private var here = false
+    /// Authors and series with what was looked for in their name.
+    @State private var names = Names()
+    @State private var kin: [Kin] = []
+    @State private var kinAsked = false
     @Environment(\.dynamicTypeSize) private var letters
 
-    private struct Asked: Equatable { var query: Query; var letter: String?; var best: Bool }
-    private struct Reload: Equatable { var asked: Asked; var changes: Int }
-    private var asked: Asked { Asked(query: query, letter: query.sort == .title ? letter : nil, best: best && query.status == .finished) }
+    private static let sortKey = "orden-biblioteca"
+    /// The whole library in the order it was last seen in on this device.
+    static var kept: Query { var q = Query(); q.sort = UserDefaults.standard.string(forKey: sortKey).flatMap(Sort.init) ?? .title; return q }
+
+    private struct Asked: Equatable { var query: Query; var letter: String?; var best: Bool; var format: BookFormat?; var here: Bool
+        func fits(_ b: Book) -> Bool { format == nil || b.format == format }
+    }
+    private struct Reload: Equatable { var asked: Asked; var changes: Int; var kept: Int }
+    private var asked: Asked { Asked(query: query, letter: query.sort == .title && !here ? letter : nil, best: best && query.status == .finished, format: format, here: here) }
+    /// The server cannot leave a format out: that is done here with each page that comes, and what is shown is only of those looked at.
+    private var sifting: Bool { format != nil && !here && !asked.best && !offline }
     private var books: [Stacks.Stack] { stacks.list }
     /// Very large letters do not fit under a cover.
     private var listed: Bool { look.shelf == .list || letters.isAccessibilitySize }
@@ -62,11 +77,12 @@ struct LibraryView: View {
                 try? await Task.sleep(for: .milliseconds(300))
                 if !Task.isCancelled { letter = nil; query.text = text }
             }
-            .task(id: Reload(asked: asked, changes: model.changes)) { await refresh() }
+            .task(id: Reload(asked: asked, changes: model.changes, kept: here ? downloads.items.count : 0)) { await refresh() }
             .refreshable { await load() }
             .onAppear { takeSearch() }
             .onDisappear { if !query.text.isEmpty, !books.isEmpty { remember(query.text) } }
             .onChange(of: model.wantsSearch) { _ in takeSearch() }
+            .onChange(of: query.sort) { s in if isRoot { UserDefaults.standard.set(s.rawValue, forKey: Self.sortKey) } }
     }
 
     private var heading: String {
@@ -91,8 +107,9 @@ struct LibraryView: View {
                     Picker(tr("Mostrar"), selection: $query.status) { ForEach(Self.statuses, id: \.0) { Text($0.1).tag($0.0) } }.pickerStyle(.segmented).id("arriba")
                     chips
                     if offline { offlineNote } else if !problem.isEmpty { Trouble(text: problem) { await load() } }
-                    if let total, !loading || !books.isEmpty { Text(count(total)).font(.footnote).foregroundStyle(Color.quiet) }
-                    if total == 0, !loading { nothing }
+                    if !names.isEmpty { namesRow }
+                    if let total, !loading || !books.isEmpty { Text(counted(total)).font(.footnote).foregroundStyle(Color.quiet) }
+                    if total != nil, books.isEmpty, atEnd, !loading { nothing }
                     LazyVGrid(columns: columns, spacing: listed ? 14 : 22) {
                         if books.isEmpty && loading { ghosts }
                         ForEach(books) { s in place(s).onAppear { arrived(at: s.id) } }
@@ -100,9 +117,12 @@ struct LibraryView: View {
                     .opacity(loading && !offline && loaded != asked && !books.isEmpty ? 0.45 : 1)
                     if moreFailed { Trouble(text: tr("No se han podido traer más libros.")) { moreFailed = false; await more() } }
                     else if loading && loaded == asked && !books.isEmpty { ProgressView().frame(maxWidth: .infinity).padding().accessibilityLabel(tr("Cargando")) }
+                    else if sifting, !atEnd, !loading, loaded == asked, let total { siftMore(total) }
+                    if !kin.isEmpty, loaded == asked, atEnd { kinRow }
                 }
                 .padding(.horizontal, 20).padding(.bottom, 20)
             }
+            .task(id: atEnd && loaded == asked) { await findKin() }
             .onChange(of: asked) { _ in reader.scrollTo("arriba", anchor: .top) }
         }
     }
@@ -111,10 +131,69 @@ struct LibraryView: View {
         n == 1 ? tr("1 libro") : tr("\(n.formatted(.number.locale(Language.locale))) libros")
     }
 
+    private func counted(_ n: Int) -> String {
+        guard sifting else { return count(n) }
+        let found = books.reduce(0) { $0 + $1.copies.count }
+        return atEnd ? count(found) : tr("Encontrados por ahora: \(found)")
+    }
+    private func siftMore(_ total: Int) -> some View {
+        VStack(spacing: 8) {
+            Text(tr("Se han mirado \(min(total, (page + 1) * pageSize).formatted(.number.locale(Language.locale))) de \(total.formatted(.number.locale(Language.locale))) libros.")).font(.footnote).foregroundStyle(Color.quiet)
+            Button(tr("Seguir buscando")) { Task { await more() } }.buttonStyle(Filled(secondary: true))
+        }
+        .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 8)
+    }
+
+    private var namesRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(names.authors, id: \.self) { a in NavigationLink(value: Shelf(title: a, author: a)) { ChipLabel(text: a, icon: "person") }.accessibilityLabel(tr("Autor: \(a)")) }
+                ForEach(names.series, id: \.self) { s in NavigationLink(value: SeriesRoom(name: s)) { ChipLabel(text: s, icon: "square.stack") }.accessibilityLabel(tr("Serie \(s)")) }
+            }
+            .buttonStyle(Pressed()).padding(.horizontal, 20)
+        }
+        .padding(.horizontal, -20)
+    }
+
+    // MARK: Authors alike
+
+    private var kinRow: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Heading(title: tr("Autores parecidos"))
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 16) {
+                    ForEach(kin) { k in
+                        NavigationLink(value: Shelf(title: k.name, author: k.name)) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Cover(book: k.book, width: 84)
+                                Text(k.name).font(.footnote.weight(.medium)).foregroundStyle(Color.ink).lineLimit(2)
+                                Text(k.shared.joined(separator: ", ")).font(.caption2).foregroundStyle(Color.quiet).lineLimit(2)
+                            }
+                            .multilineTextAlignment(.leading).frame(width: 96, alignment: .leading)
+                        }
+                        .buttonStyle(Pressed()).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityLabel(k.name).accessibilityValue(k.shared.joined(separator: ", "))
+                    }
+                }
+                .padding(.horizontal, 20).padding(.bottom, 14)
+            }
+            .padding(.horizontal, -20)
+        }
+        .padding(.top, 18)
+    }
+    /// Once, when all the books of an author are in sight and nothing is left out of them.
+    private func findKin() async {
+        guard let author = query.author, !kinAsked, atEnd, loaded == asked, !offline, format == nil, !here, query.status == .all, query.text.isEmpty, let api = model.api else { return }
+        let found = await Kin.find(author: author, books: books.map(\.book)) { try await api.books($0, page: $1) }
+        guard !Task.isCancelled else { return }
+        kinAsked = true; kin = found
+    }
+
     private var menu: some View {
         Menu {
             Picker(tr("Ver como"), selection: $look.shelf) { ForEach(ShelfLayout.allCases, id: \.self) { Label($0.name, systemImage: $0.icon).tag($0) } }
             Picker(tr("Orden"), selection: $query.sort) { ForEach(Self.sorts, id: \.0) { Text($0.1).tag($0.0) } }
+            Picker(tr("Formato"), selection: $format) { Text(tr("Cualquier formato")).tag(BookFormat?.none); Text("EPUB").tag(BookFormat?.some(.epub)); Text("PDF").tag(BookFormat?.some(.pdf)) }
+            Toggle(isOn: $here) { Label(tr("Solo lo descargado"), systemImage: "arrow.down.circle") }.toggleStyle(.automatic)
             Button { chosen = [:]; selecting = true } label: { Label(tr("Elegir varios"), systemImage: "checkmark.circle") }.disabled(books.isEmpty)
             if isRoot { Button { model.go(Room.lists, in: .library) } label: { Label(tr("Mis listas"), systemImage: "text.badge.plus") } }
         } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
@@ -126,19 +205,21 @@ struct LibraryView: View {
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                if let l = letter, query.sort == .title { Chip(text: l == Alphabet.others ? tr("Desde el final de la Z") : tr("Desde la \(l)"), removes: true) { letter = nil } }
+                if here { Chip(text: tr("Descargados"), removes: true) { here = false } }
+                if let f = format { Chip(text: f.rawValue.uppercased(), removes: true) { format = nil } }
+                if let l = asked.letter { Chip(text: l == Alphabet.others ? tr("Desde el final de la Z") : tr("Desde la \(l)"), removes: true) { letter = nil } }
                 if query.sort != .title { Chip(text: query.sort == .author ? tr("Por autor") : tr("Por fecha"), removes: true) { query.sort = .title } }
                 if query.status == .finished {
                     if best { Chip(text: tr("Mejor valorados"), removes: true) { best = false } } else { Chip(text: tr("Mejor valorados"), icon: "star") { best = true } }
                 }
                 if isRoot {
-                    NavigationLink(value: Room.genres) { ChipLabel(text: tr("Géneros"), icon: "square.grid.2x2") }.buttonStyle(.plain)
-                    NavigationLink(value: Room.writers) { ChipLabel(text: tr("Autores y series"), icon: "person.2") }.buttonStyle(.plain)
-                    NavigationLink(value: Room.requests) { ChipLabel(text: tr("Pedir un libro"), icon: "text.badge.plus") }.buttonStyle(.plain)
+                    NavigationLink(value: Room.genres) { ChipLabel(text: tr("Géneros"), icon: "square.grid.2x2") }.buttonStyle(Pressed())
+                    NavigationLink(value: Room.writers) { ChipLabel(text: tr("Autores y series"), icon: "person.2") }.buttonStyle(Pressed())
+                    NavigationLink(value: Room.requests) { ChipLabel(text: tr("Pedir un libro"), icon: "text.badge.plus") }.buttonStyle(Pressed())
                 }
-                if !offline, !asked.best, (total ?? 0) > pageSize || letter != nil { Chip(text: "A–Z", icon: "textformat.abc") { choosingLetter = true }.accessibilityLabel(tr("Ir a una letra")) }
+                if !offline, !here, !asked.best, (total ?? 0) > pageSize || letter != nil { Chip(text: "A–Z", icon: "textformat.abc") { choosingLetter = true }.accessibilityLabel(tr("Ir a una letra")) }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 20).springs(on: asked)
         }
         .padding(.horizontal, -20)
     }
@@ -149,7 +230,8 @@ struct LibraryView: View {
 
     @ViewBuilder private var nothing: some View {
         if asked.best { Blank(icon: "star", title: tr("Aún no has puntuado ninguno"), text: tr("Las estrellas se ponen en la ficha de cada libro terminado.")) }
-        else if !query.text.isEmpty { Blank(icon: "magnifyingglass", title: tr("Nada con «\(query.text)»"), text: offline ? tr("Solo se ha buscado en tus descargas.") : tr("Prueba con menos palabras, o con el nombre del autor.")) { if !offline { NavigationLink(value: Room.asking(query.text)) { Text(tr("Pedir este libro")) }.buttonStyle(Filled()) } } }
+        else if !query.text.isEmpty { Blank(icon: "magnifyingglass", title: tr("Nada con «\(query.text)»"), text: offline || here ? tr("Solo se ha buscado en tus descargas.") : tr("Prueba con menos palabras, o con el nombre del autor.")) { if here || format != nil { Button(tr("Quitar los filtros")) { here = false; format = nil }.buttonStyle(Filled(secondary: true)) } else if !offline { NavigationLink(value: Room.asking(query.text)) { Text(tr("Pedir este libro")) }.buttonStyle(Filled()) } } }
+        else if here || format != nil { Blank(icon: "line.3.horizontal.decrease", title: tr("Nada con esos filtros")) { Button(tr("Quitar los filtros")) { here = false; format = nil }.buttonStyle(Filled(secondary: true)) } }
         else if query.status != .all { Blank(icon: "books.vertical", title: tr("No hay libros aquí")) { Button(tr("Ver todos")) { query.status = .all }.buttonStyle(Filled(secondary: true)) } }
         else { Blank(icon: "books.vertical", title: tr("No hay libros aquí")) }
     }
@@ -181,13 +263,13 @@ struct LibraryView: View {
             Button { toggle(b) } label: { look(b, s.copies.count).overlay(alignment: .topTrailing) { mark(chosen[b.id] != nil) } }
                 .buttonStyle(.plain).accessibilityAddTraits(chosen[b.id] != nil ? .isSelected : [])
         } else {
-            NavigationLink(value: b) { look(b, s.copies.count) }.buttonStyle(.plain).bookMenu(b)
+            NavigationLink(value: b) { look(b, s.copies.count) }.buttonStyle(Pressed()).bookMenu(b)
         }
     }
     @ViewBuilder private func look(_ b: Book, _ copies: Int) -> some View { if listed { line(b, copies) } else { cell(b, copies) } }
     private func mark(_ on: Bool) -> some View {
-        Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(on ? Color.onInk : Color.ink)
-            .background(on ? Color.ink : Color.page.opacity(0.7), in: Circle()).padding(6)
+        Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(on ? Color.onInk : Color.ink).morphs()
+            .background(on ? Color.ink : Color.page.opacity(0.7), in: Circle()).springs(on: on, Motion.touch).padding(6)
     }
 
     // MARK: Several at once
@@ -248,12 +330,17 @@ struct LibraryView: View {
     /// Coming back to the list keeps it as it was, however far down; only the books that changed are looked at again.
     private func refresh() async {
         let now = model.changes
-        guard loaded == asked, !offline, problem.isEmpty else { await load(); return }
+        guard loaded == asked, !here, !offline, problem.isEmpty else { await load(); return }
+        // Back to what was on screen before the other answer came: nobody else would say that nothing is on its way.
+        loading = false
         guard now != seen else { return }
         guard let changed = model.changed(since: seen) else { await load(); return }
         for id in changed {
             guard stacks.ids.contains(id) else { continue }
-            guard let fresh = try? await model.api?.book(id) else { if Task.isCancelled { return }; continue }
+            let answer = try? await model.api?.book(id)
+            if Task.isCancelled { return }
+            // What was just read may not have reached the server, or there may be no way to it.
+            guard let fresh = await model.standing(id, answer) else { continue }
             stacks.update(id, progress: fresh.progress, finished: fresh.finished)
         }
         await readStars()
@@ -263,7 +350,9 @@ struct LibraryView: View {
     private func load() async {
         guard let api = model.api else { return }
         let want = asked, changes = model.changes
-        loading = true; moreFailed = false
+        moreFailed = false
+        if want.here { loading = false; await showHere(want, changes); return }
+        loading = true
         // What was there stays, dimmed, until the answer comes: nothing blinks while typing.
         if loaded != want, offline { await showKept() }
         defer { if want == asked { loading = false } }
@@ -277,21 +366,21 @@ struct LibraryView: View {
             if want.best {
                 let all = try await everything(want.query, upTo: 2000) { q, page in try await api.books(q, page: page) }
                 guard want == asked, !Task.isCancelled else { return }
-                await showBest(all)
+                await showBest(all.filter(want.fits))
             } else if let l = want.letter {
                 let spot = try await Alphabet.find(l) { p in try await api.books(want.query, page: p) }
                 guard want == asked, !Task.isCancelled else { return }
                 if let spot {
-                    stacks = Stacks(spot.items); total = spot.total; page = spot.page; pageSize = spot.pageSize
+                    stacks = Stacks(spot.items.filter(want.fits)); total = spot.total; page = spot.page; pageSize = spot.pageSize
                     atEnd = (spot.page + 1) * spot.pageSize >= spot.total
-                } else { letter = nil; model.say(tr("No hay libros a partir de ahí")); return }
+                } else { loading = false; letter = nil; model.say(tr("No hay libros a partir de ahí")); return }
             } else {
-                let first = try await api.books(want.query, page: 0)
+                let got = try await pages(from: 0, want, api)
                 guard want == asked, !Task.isCancelled else { return }
-                stacks = Stacks(first.items); total = first.total; page = 0
-                if first.total > first.items.count { pageSize = max(1, first.items.count) }
-                atEnd = first.items.count >= first.total
+                stacks = Stacks(got.items); total = got.total; page = got.last; atEnd = got.end
+                if got.total > got.size { pageSize = got.size }
             }
+            names = isRoot && !want.query.text.isEmpty ? Names.matching(want.query.text, in: books.flatMap(\.copies)) : Names()
             problem = ""; offline = false; loaded = want; seen = changes
             await readStars()
         } catch {
@@ -304,13 +393,34 @@ struct LibraryView: View {
         }
     }
 
+    /// One page or, when some books are left out, a few more until there is something to look at.
+    private func pages(from start: Int, _ want: Asked, _ api: API) async throws -> (items: [Book], last: Int, size: Int, total: Int, end: Bool) {
+        var out: [Book] = [], p = start, size = pageSize
+        while true {
+            let r = try await api.books(want.query, page: p)
+            if p == 0 { size = max(1, r.items.count) }
+            out += r.items.filter(want.fits)
+            let end = r.items.isEmpty || (p + 1) * size >= r.total
+            if want.format == nil || end || out.count >= 18 || p - start >= 7 { return (out, p, size, r.total, end) }
+            p += 1
+        }
+    }
+
+    /// Everything downloaded is known here: there is no need to ask.
+    private func showHere(_ want: Asked, _ changes: Int) async {
+        let mine = await model.withProgress(downloads.items.map(\.book))
+        guard want == asked, !Task.isCancelled else { return }
+        let found = want.query.answer(from: mine).filter(want.fits)
+        if want.best { await showBest(found) } else { stacks = Stacks(found); total = found.count; await readStars() }
+        names = Names(); atEnd = true; problem = ""; offline = false; loaded = want; seen = changes
+    }
     private func showKept() async {
         let want = asked
         let mine = await model.withProgress(downloads.items.map(\.book))
         guard want == asked, offline else { return }
-        let found = want.query.answer(from: mine)
+        let found = want.query.answer(from: mine).filter(want.fits)
         if want.best { await showBest(found) } else { stacks = Stacks(found); total = found.count; await readStars() }
-        atEnd = true
+        names = Names(); atEnd = true
     }
     private func showBest(_ all: [Book]) async {
         let given = await model.stars(of: all.map(\.id))
@@ -335,15 +445,15 @@ struct LibraryView: View {
     }
     private func more() async {
         guard let api = model.api, !loading, !atEnd, !offline, loaded == asked else { return }
-        let want = asked
+        let want = asked, start = page + 1
         loading = true
         defer { if want == asked { loading = false } }
         do {
-            let next = try await api.books(want.query, page: page + 1)
-            guard want == asked else { return }
+            let next = try await pages(from: start, want, api)
+            // The list may have been brought anew meanwhile, and this page is not the one that follows.
+            guard want == asked, page + 1 == start else { return }
             stacks.add(next.items)
-            page += 1
-            atEnd = next.items.isEmpty || (page + 1) * pageSize >= next.total
+            page = next.last; atEnd = next.end
             await readStars()
         } catch { if want == asked { moreFailed = true } }
     }
@@ -480,6 +590,8 @@ struct GenreView: View {
     @State private var ready = false
     @State private var problem = ""
     @State private var unread = false
+    @State private var seen = ""
+    private var asked: String { "\(unread)-\(model.changes)" }
 
     var body: some View {
         ScrollView {
@@ -502,7 +614,7 @@ struct GenreView: View {
                     }
                 }
                 if !learned.isEmpty {
-                    VStack(alignment: .leading, spacing: 14) { Text(rows.isEmpty ? tr("Los que conocemos") : tr("En otras carpetas")).font(.headline).foregroundStyle(Color.ink); row(learned) }
+                    VStack(alignment: .leading, spacing: 14) { Heading(title: rows.isEmpty ? tr("Los que conocemos") : tr("En otras carpetas")); row(learned) }
                 }
                 if ready, learned.isEmpty, rows.allSatisfy({ $0.books.isEmpty }) { Blank(icon: genre.icon, title: tr("Nada por aquí"), text: unread ? tr("Ya has empezado todos.") : "") }
             }
@@ -511,16 +623,18 @@ struct GenreView: View {
         .background(Color.page)
         .navigationTitle(genre.name)
         .whenBack(!problem.isEmpty) { await load() }
-        .task(id: unread) { await load() }
+        .refreshable { await load() }
+        .task(id: asked) { if seen != asked { await load() } }
     }
     private func row(_ books: [Book]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(alignment: .top, spacing: 14) { ForEach(books) { b in NavigationLink(value: b) { Cover(book: b, width: 104) }.buttonStyle(.plain).bookMenu(b) } }.padding(.bottom, 10)
+            LazyHStack(alignment: .top, spacing: 14) { ForEach(books) { b in NavigationLink(value: b) { Cover(book: b, width: 104) }.buttonStyle(Pressed()).bookMenu(b) } }.padding(.horizontal, 20).padding(.bottom, 14)
         }
+        .padding(.horizontal, -20)
     }
     private func load() async {
         guard let api = model.api else { return }
-        let onlyNew = unread
+        let onlyNew = unread, want = asked
         do {
             let folders = try await api.categories().filter { Genre.of($0.name).contains(genre) }.sorted { ($1.count, $0.name) < ($0.count, $1.name) }
             var out: [(folder: LeerCore.Category, books: [Book])] = []
@@ -529,11 +643,12 @@ struct GenreView: View {
                 if onlyNew { q.status = .notStarted }
                 out.append((f, Array(try await api.books(q, page: 0).items.prefix(30))))
                 guard !Task.isCancelled else { return }
-                rows = out
+                // The first time as they arrive; later all at once, or the page would jump to its top.
+                if !ready { rows = out }
             }
             rows = out
             learned = await model.withProgress(await Learned.shared.books(genre)).filter { !onlyNew || ($0.finished != true && ($0.progress ?? 0) == 0) }
-            ready = true; problem = ""
+            ready = true; problem = ""; seen = want
         } catch { if !Task.isCancelled { problem = model.message(error) } }
     }
 }
@@ -617,7 +732,12 @@ struct SeriesView: View {
             VStack(alignment: .leading, spacing: 18) {
                 if !problem.isEmpty { Trouble(text: problem) { await load() } }
                 if !books.isEmpty {
+                    if let next = Sequels.current(in: books) {
+                        let begun = (next.progress ?? 0) > 0 || books.contains { $0.finished == true }
+                        Button { model.read(next) } label: { Label(begun ? tr("Seguir con «\(next.title)»") : tr("Empezar por «\(next.title)»"), systemImage: "book.fill").lineLimit(2).frame(maxWidth: .infinity) }.buttonStyle(Filled())
+                    }
                     SeriesDownload(name: name, books: books)
+                    Text(tr("\(books.filter { $0.finished == true }.count) de \(books.count) leídos")).font(.footnote).foregroundStyle(Color.quiet)
                     ForEach(Array(books.enumerated()), id: \.element.id) { i, b in
                         NavigationLink(value: b) { SeriesLine(number: i + 1, book: b) }.buttonStyle(.plain).bookMenu(b)
                     }

@@ -19,9 +19,14 @@ final class SelfScroller: NSObject, ObservableObject {
     private var exact: CGFloat?
     private var waiting = false
     private var told = 0.0
+    /// Which of the times it was started this is: what an earlier one left waiting must not turn the page of this one.
+    private var turn = 0
+    /// Something lies over the page.
+    var held: () -> Bool = { false }
 
     func start() {
         guard !running else { return }
+        turn += 1
         running = true; waiting = false; exact = nil; told = 0
         let l = CADisplayLink(target: self, selector: #selector(step(_:)))
         l.add(to: .main, forMode: .common)
@@ -36,7 +41,7 @@ final class SelfScroller: NSObject, ObservableObject {
     }
 
     @objc private func step(_ l: CADisplayLink) {
-        guard !waiting, UIApplication.shared.applicationState == .active, let page, let scroll = Self.visible(in: page, middle: CGPoint(x: page.bounds.midX, y: page.bounds.midY), of: page) else { return }
+        guard !waiting, !held(), UIApplication.shared.applicationState == .active, let page, let scroll = Self.visible(in: page, middle: CGPoint(x: page.bounds.midX, y: page.bounds.midY), of: page) else { return }
         if scroll.isTracking || scroll.isDecelerating { exact = nil; return }
         let seconds = min(0.1, max(0, l.targetTimestamp - l.timestamp))
         let bottom: CGFloat = scroll.contentSize.height - scroll.bounds.height + scroll.contentInset.bottom
@@ -45,14 +50,18 @@ final class SelfScroller: NSObject, ObservableObject {
         if let e = exact, abs(e - now) < 2 { y = e }
         if now >= bottom - 0.5 {
             waiting = true; exact = nil
+            let mine = turn
             Task { [weak self] in
                 // Time to read what is left on the screen.
                 try? await Task.sleep(for: .seconds(3))
-                guard let self, self.running else { return }
+                guard let self, self.running, self.turn == mine else { return }
+                // A sheet may have been opened meanwhile: it is asked again once it is gone.
+                if self.held() { self.waiting = false; return }
                 let more = await self.onBottom?() ?? false
+                guard self.turn == mine else { return }
                 if !more { self.stop() }
                 try? await Task.sleep(for: .seconds(1))
-                self.waiting = false
+                if self.turn == mine { self.waiting = false }
             }
             return
         }

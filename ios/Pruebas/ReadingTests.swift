@@ -298,7 +298,7 @@ final class ReadingTests: XCTestCase {
         }
         see(text("Para ti"), 30)
         see(idea)
-        for _ in 0..<4 where !idea.isHittable { app.swipeUp() }
+        for _ in 0..<8 where !idea.isHittable { app.swipeUp() }
         still(); photo("23-para-ti")
     }
 
@@ -403,6 +403,29 @@ final class ReadingTests: XCTestCase {
         if !button("Usuarios e invitaciones").exists { app.swipeUp() }
         see(button("Usuarios e invitaciones")).tap(); see(app.buttons["Invitar con un código"]).tap()
         see(text("Vale 7 días")); still(); photo("43-invitar")
+    }
+
+    /// Several books changed at once, and put back as they were.
+    func testJBatch() {
+        enter(); see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Administración"]).tap()
+        see(app.buttons["Subir libros"])
+        if !button("Salud de la biblioteca").exists { app.swipeUp() }
+        see(button("Salud de la biblioteca")).tap(); still(); photo("48-salud"); back()
+        for _ in 0..<3 where !app.buttons["Todos los libros"].exists || !app.buttons["Todos los libros"].isHittable { app.swipeUp() }
+        see(app.buttons["Todos los libros"]).tap(); see(button("El faro, Ana"))
+        see(app.buttons["Filtrar"].firstMatch).tap(); see(app.buttons["Elegir varios"]).tap()
+        see(button("El faro, Ana")).tap(); see(button("Mar de fondo, Ana")).tap()
+        see(app.buttons["Cambiar"].firstMatch).tap(); still(); photo("49-varios")
+        let field = see(app.textFields["Serie"].firstMatch); field.tap(); field.typeText("Prueba")
+        see(app.buttons["Aplicar"].firstMatch).tap()
+        see(text("2 libros cambiados")); still(); photo("49b-cambiados")
+        see(app.buttons["Deshacer"].firstMatch).tap(); see(text("Deshecho"))
+    }
+    func testJDevicesAndDiagnosis() {
+        enter(); see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Dispositivos con tu cuenta"]).tap()
+        see(text("Este dispositivo")); still(); photo("50-dispositivos"); back()
+        see(app.buttons["Diagnóstico"])
+        app.buttons["Diagnóstico"].tap(); see(app.buttons["Copiar el diagnóstico"]); still(); photo("51-diagnostico")
     }
 
     func testJLinkAndNotices() {
@@ -551,6 +574,39 @@ final class ReadingTests: XCTestCase {
         open("El faro", chapter: "dos")
         draw(0.3, 0.6, 0.7, 0.6)
         see(app.buttons["Estilo Ondas"], 8); still(); photo("63-lapiz-subrayado")
+    }
+
+    // MARK: The menu under the title
+
+    func testNReviewAndGoTo() {
+        enter(); open("El largo invierno", chapter: "dos"); nextPage()
+        showBars(); see(app.buttons["Opciones del libro"]).tap(); still(); photo("80-menu-libro")
+        see(app.buttons["Repasar lo último"]).tap(); see(app.navigationBars["¿Por dónde ibas?"]); still(); photo("81-repasar")
+        app.navigationBars.buttons["Listo"].tap(); gone(app.navigationBars["¿Por dónde ibas?"])
+        closeBook()
+        read("Apuntes de marea"); see(text("de 12"), 60); showBars()
+        see(app.buttons["Opciones del libro"]).tap(); see(button("Ir a")).tap()
+        let box = see(app.alerts.textFields.firstMatch); box.tap(); box.typeText("7"); app.alerts.buttons["Ir"].tap()
+        see(text("Página 7 de 12"), 20); still(); photo("82-ir-a")
+    }
+
+    // MARK: Lists that make themselves, and filters
+
+    func testMListsOfTheirOwn() {
+        enter(); tab("Biblioteca")
+        see(app.buttons["Ordenar y filtrar"].firstMatch).tap(); see(app.buttons["Mis listas"]).tap()
+        for (n, name) in ["Casi terminados", "Siguiente de tus series", "Los dejaste a medias"].enumerated() {
+            see(button(name)).tap(); see(app.navigationBars[name]); still(); photo("7\(n)-lista-\(n)"); back()
+            see(button("Casi terminados"))
+        }
+    }
+    /// Two at once, and each taken off by its chip.
+    func testMFilters() {
+        enter(); tab("Biblioteca"); see(button("El faro"))
+        see(app.buttons["Ordenar y filtrar"].firstMatch).tap(); see(app.buttons["PDF"]).tap()
+        see(button("Apuntes")); gone(button("El faro")); still(); photo("73-filtro-pdf")
+        see(app.buttons["Quitar el filtro PDF"]).tap()
+        see(button("El faro"))
     }
 
     /// The last one: leaves on the device what test2Offline looks for.

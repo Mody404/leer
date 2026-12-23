@@ -12,6 +12,8 @@ struct YearView: View {
     @State private var goal = 0
     @State private var problem = ""
     @State private var picture: Image?
+    /// The year and the changes of what is on screen, once it is whole.
+    @State private var seen = ""
 
     private static var names: [String] { [tr("Enero"), tr("Febrero"), tr("Marzo"), tr("Abril"), tr("Mayo"), tr("Junio"), tr("Julio"), tr("Agosto"), tr("Septiembre"), tr("Octubre"), tr("Noviembre"), tr("Diciembre")] }
     private var now: Int { Int(Day.today().prefix(4)) ?? year }
@@ -39,7 +41,7 @@ struct YearView: View {
         .toolbar { if let picture, ready { ShareLink(item: picture, preview: SharePreview(tr("Mi \(String(year)) en libros"), image: picture)) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel(tr("Compartir el año")) } }
         .refreshable { await load() }
         .whenBack(!problem.isEmpty) { await load() }
-        .task(id: "\(year)-\(model.changes)") { goal = model.goal(of: String(year)); await load() }
+        .task(id: "\(year)-\(model.changes)") { goal = model.goal(of: String(year)); if seen != "\(year)-\(model.changes)" { await load() } }
     }
 
     @ViewBuilder private var challenge: some View {
@@ -77,7 +79,7 @@ struct YearView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack { Text(Self.names[m.id - 1]).font(.headline); Spacer(); Text(m.books.count == 1 ? tr("1 libro") : tr("\(m.books.count) libros")).font(.footnote).foregroundStyle(Color.quiet) }
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 14) { ForEach(m.books) { b in NavigationLink(value: b) { Cover(book: b, width: 72) }.buttonStyle(.plain).bookMenu(b) } }.padding(.horizontal, 20).padding(.bottom, 10)
+                    LazyHStack(alignment: .top, spacing: 14) { ForEach(m.books) { b in NavigationLink(value: b) { Cover(book: b, width: 72) }.buttonStyle(Pressed()).bookMenu(b) } }.padding(.horizontal, 20).padding(.bottom, 10)
                 }
                 .padding(.horizontal, -20)
             }
@@ -88,7 +90,7 @@ struct YearView: View {
 
     private func load() async {
         guard let api = model.api else { return }
-        let y = year, saved = model.file("anuario-\(y)")
+        let y = year, changes = model.changes, saved = model.file("anuario-\(y)")
         if monthsOf != y { picture = nil; problem = "" }
         if y > now { months = []; monthsOf = y; return }
         if monthsOf != y, let old = try? JSONDecoder().decode([Month].self, from: Data(contentsOf: saved)) { months = old; monthsOf = y }
@@ -117,8 +119,9 @@ struct YearView: View {
             problem = error is URLError ? tr("Sin conexión: puede que falten libros.") : model.message(error)
         }
         let books = months.flatMap(\.books)
-        guard !books.isEmpty else { picture = nil; return }
+        guard !books.isEmpty else { picture = nil; if problem.isEmpty { seen = "\(y)-\(changes)" }; return }
         picture = await RecapPicture.make(title: tr("Mi \(String(y)) en libros"), lines: [books.count == 1 ? tr("1 libro terminado") : tr("\(books.count) libros terminados")], books: books)
+        if !Task.isCancelled, problem.isEmpty { seen = "\(y)-\(changes)" }
     }
 }
 

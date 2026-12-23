@@ -140,7 +140,7 @@ struct TastesView: View {
                 TextField(tr("Nombre del autor"), text: $typed).autocorrectionDisabled().textInputAutocapitalization(.words)
                 if looking { ProgressView() }
             }
-            .padding(.horizontal, 14).frame(minHeight: 48).background(Color.surface, in: Capsule())
+            .padding(.horizontal, 14).frame(minHeight: 48).background(Color.surface, in: Corners.pill)
             ForEach(l.authors, id: \.self) { a in option(a, icon: "checkmark", on: true) { l.authors.removeAll { $0 == a } } }
             ForEach(found.filter { !l.authors.contains($0) }, id: \.self) { a in option(a, icon: "plus", on: false) { l.authors.append(a); typed = "" } }
             if !typed.isEmpty, found.isEmpty, !looking { Text(tr("Nadie con ese nombre en la biblioteca.")).font(.footnote).foregroundStyle(Color.quiet) }

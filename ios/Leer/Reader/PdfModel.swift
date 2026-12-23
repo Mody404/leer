@@ -24,6 +24,10 @@ final class PdfModel: ReadingModel {
     private var wanted: (page: Int, until: Date)?
     /// The page before the last tap: two in a row go back to it.
     private var before: Int?
+    /// That page, unless too long has gone by to be still waiting for it.
+    private var asked: Int? { wanted.flatMap { Date() < $0.until ? $0.page : nil } }
+    /// The page that was there when the way of showing them changed, and until when any other is only the view making up its mind.
+    private var held: (page: Int, until: Date)?
     private var jumpedUntil = Date.distantPast
 
     private var whites: PageMargins?
@@ -147,6 +151,8 @@ final class PdfModel: ReadingModel {
             // The one before may only now be saying it is there, with another already asked for.
             if let w = self.wanted, abs(w.page - self.page) > (self.mode == .pair ? 1 : 0), Date() < w.until { return }
             self.wanted = nil
+            // Nobody turned these.
+            if let h = self.held, Date() < h.until { if self.page == h.page { self.describe(); self.drawMarks() }; return }
             // Fingers move the pages without going through here.
             self.travel = Date() < self.jumpedUntil ? .jumped : .turned
             self.describe()
@@ -181,8 +187,7 @@ final class PdfModel: ReadingModel {
     private func turn(_ n: Int) {
         if settings.haptic { host.tick() }
         let right = n > 0, onward = right != rightToLeft
-        let from: Int
-        if let w = wanted, Date() < w.until { from = w.page } else { from = page }
+        let from = asked ?? page
         before = from; jumpedUntil = .distantPast
         // With two at a time, the cover goes alone and then 2-3, 4-5…
         let by = mode == .pair ? 2 * abs(n) : abs(n)
@@ -201,11 +206,12 @@ final class PdfModel: ReadingModel {
         let onward = left != rightToLeft
         // One page at a time follows the finger by itself. Two do not, and a page seen close up is being moved around.
         guard atRest else { return }
-        if mode == .pair { turn(left ? 1 : -1) } else if onward, isAtEnd, wanted == nil { finish() }
+        if mode == .pair { turn(left ? 1 : -1) } else if onward, isAtEnd, asked == nil { finish() }
     }
 
     /// A page at a time, and whole.
     private var atRest: Bool { mode != .scroll && pdf.scaleFactor <= pdf.scaleFactorForSizeToFit * 1.05 }
+    override var readsLeftward: Bool { rightToLeft }
     override func turn(onward: Bool) { turn(onward != rightToLeft ? 1 : -1) }
 
     override var view: UIViewController { host }
@@ -215,6 +221,31 @@ final class PdfModel: ReadingModel {
         let plain = settings.theme.paper(deviceIsDark: deviceIsDark)
         let margins: Int = settings.pdfTint && plain.isDark ? 0 : plain.isDark || settings.pdfTint && settings.theme == .sepia ? plain.background : 0xF2F1EE
         return Warmth.tint(margins, warmth)
+    }
+    /// With two pages in sight, either of them will do.
+    override func isHere(_ m: Mark) -> Bool {
+        guard case .page(let n) = Place(m.location) else { return false }
+        return (page...max(page, mode == .pair ? lastVisible : page)).contains(n)
+    }
+    override func typedPlace(_ typed: String) -> (@MainActor () -> Void)? {
+        guard let n = Typed.page(typed, of: pageCount) else { return nil }
+        return { [weak self] in self?.jump(to: String(n)) }
+    }
+    override func pageText() async -> String {
+        var out: [String] = []
+        for n in page...max(page, mode == .pair ? lastVisible : page) { out.append(Passage.ofPDF(before: [], page: await desk.text(n - 1)).page) }
+        return out.joined(separator: "\n")
+    }
+    override func lastRead() async -> String {
+        let here = page
+        var before: [String] = [], size = 0, n = here - 1
+        // Enough of them, though pages with little on them are no reason to go back through half the book.
+        while n >= 1, size < 2000, here - n <= 8 {
+            let t = await desk.text(n - 1)
+            before.insert(t, at: 0); size += t.count; n -= 1
+        }
+        let t = Passage.ofPDF(before: before, page: await desk.text(here - 1))
+        return Passage.lastRead(before: t.before, page: t.page)
     }
     override var step: Double { 0.5 / Double(pageCount) }
     override var currentPlace: (location: String, label: String)? { (String(page), tr("Página \(page)")) }
@@ -236,6 +267,7 @@ final class PdfModel: ReadingModel {
         if new != mode {
             let here = page
             mode = new
+            held = ready && !resizing && !writing ? (here, Date().addingTimeInterval(0.4)) : nil
             if new != .page { pdf.usePageViewController(false) }
             pdf.displaysAsBook = new == .pair
             pdf.displayMode = new == .page ? .singlePage : new == .pair ? .twoUp : .singlePageContinuous
@@ -245,6 +277,14 @@ final class PdfModel: ReadingModel {
             show(here)
             host.limits()
             if new == .scroll { zoomBack() }
+            // In case the view made up its mind for another page: nobody was told.
+            if held != nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                    guard let self, self.mode == new, !self.resizing, self.asked == nil, self.held?.page == here else { return }
+                    self.held = nil
+                    if new == .pair ? !(self.page...max(self.page, self.lastVisible)).contains(here) : self.page != here { self.show(here) }
+                }
+            }
         }
         // The warm light goes over everything, so what lies under it keeps its own colours.
         let plain = settings.theme.paper(deviceIsDark: deviceIsDark)
@@ -279,6 +319,8 @@ final class PdfModel: ReadingModel {
             if self.mode == .scroll { self.zoomBack() } else { self.pdf.autoScales = true }
             self.describe()
             self.steady = nil; self.resizing = false
+            // While it turned any other page was in front, and the marks were drawn around that one.
+            self.drawMarks()
             if self.writing, let n = self.sheetOf { self.go(toWrite: n) }
         }
     }
@@ -352,7 +394,6 @@ final class PdfModel: ReadingModel {
     /// Changes the size of the pages without losing the one being read.
     private func reshape(_ change: () -> Void) {
         // While the book is opening, the view still says it is at the cover.
-        let asked = wanted.flatMap { Date() < $0.until ? $0.page : nil }
         let here = asked ?? (opened ? page : start), was = ready
         ready = false
         turner.settle()
@@ -489,6 +530,8 @@ final class PdfModel: ReadingModel {
         let here = n ?? page
         bars = false; fresh = nil; pdf.clearSelection()
         writing = true
+        // Around the canvas the page would still turn under the fingers, and what is written would go to another one.
+        pdf.isUserInteractionEnabled = false
         turner.settle()
         applySettings()
         pdf.autoScales = true
@@ -512,6 +555,7 @@ final class PdfModel: ReadingModel {
         writer.show(false, night: host.isNight)
         writer.canvas.removeFromSuperview()
         writing = false; sheetOf = nil
+        pdf.isUserInteractionEnabled = true
         applySettings()
         show(here)
         drawMarks()
@@ -657,6 +701,7 @@ actor PdfDesk {
         return PageMargins.edges(pixels: Array(bytes), width: width, height: height)
     }
 
+    func text(_ i: Int) -> String { document?.page(at: i)?.string ?? "" }
     func mentions(of name: String, in i: Int) -> [Passage.Mention] { Passage.mentions(of: name, in: Passage.joined(document?.page(at: i)?.string ?? "")) }
 
     func find(_ query: String, in i: Int) -> [Found] {

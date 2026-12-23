@@ -60,22 +60,23 @@ struct ReportSheet: View {
     @State private var problem = ""
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section { BookLine(book: book) }
                 Section(tr("¿Qué le pasa?")) {
                     ForEach(Report.Kind.allCases, id: \.self) { k in
                         Button { kind = k; Haptic.tap() } label: {
-                            HStack { Label(k.name, systemImage: k.icon).foregroundStyle(Color.ink); Spacer(); if kind == k { Image(systemName: "checkmark").foregroundStyle(Color.leaf) } }.contentShape(Rectangle())
+                            HStack { Label(k.name, systemImage: k.icon).foregroundStyle(Color.ink); Spacer(); if kind == k { Image(systemName: "checkmark").foregroundStyle(Color.leaf).transition(.opacity) } }.contentShape(Rectangle())
                         }.accessibilityAddTraits(kind == k ? .isSelected : [])
                     }
                 }
                 Section { TextField(tr("Explícalo, si quieres"), text: $note, axis: .vertical).lineLimit(2...6) } footer: { Text(tr("Lo verá quien lleva la biblioteca, con tu nombre. Te avisaremos cuando lo resuelva.")) }
-                if !problem.isEmpty { Text(problem).foregroundStyle(.red) }
+                if !problem.isEmpty { Wrong(text: problem) }
             }
+            .settles(on: kind).settles(on: problem)
             .navigationTitle(tr("Avisar de un problema")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("Cancelar")) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button(tr("Enviar")) { send() }.disabled(kind == nil || sending) }
+                ToolbarItem(placement: .confirmationAction) { Button { send() } label: { DoingLabel(text: tr("Enviar"), state: sending ? .going : .nothing) }.disabled(kind == nil || sending) }
             }
         }
     }

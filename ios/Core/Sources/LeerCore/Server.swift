@@ -1,6 +1,19 @@
 import Foundation
 
-public enum ServerError: Error, Equatable { case invalid, noServer }
+public enum ServerError: Error, Equatable {
+    /// It cannot be an address; nobody is there; this device has no network; the connection is not a safe one; what is there is something else.
+    case invalid, noServer, offline, unsafe, notLeer
+
+    /// What went wrong when asking whether there is a server.
+    static func from(_ e: Error) -> ServerError {
+        guard let code = (e as? URLError)?.code else { return .notLeer }
+        switch code {
+        case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff: return .offline
+        case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted, .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid, .appTransportSecurityRequiresSecureConnection: return .unsafe
+        default: return .noServer
+        }
+    }
+}
 
 /// The address of a Leer server, as its owner would type it.
 public enum Server {

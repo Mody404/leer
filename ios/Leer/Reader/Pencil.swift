@@ -192,7 +192,7 @@ struct WritingBar: View {
             icon("chevron.left", tr("Página anterior")) { model.write(ahead: false) }.disabled(model.page <= 1)
             icon("chevron.right", tr("Página siguiente")) { model.write(ahead: true) }.disabled(model.page >= model.pageCount)
         }
-        .buttonStyle(.plain).foregroundStyle(Color.ink).padding(.horizontal, 4).background(.bar)
+        .buttonStyle(Springy()).foregroundStyle(Color.primary).padding(.horizontal, 4).background(.bar).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
     private func icon(_ name: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: name).font(.system(size: 18)).frame(width: 46, height: 48).contentShape(Rectangle()) }.accessibilityLabel(label)

@@ -63,6 +63,96 @@ final class PassageTests: XCTestCase {
     }
 }
 
+final class FindingMarksTests: XCTestCase {
+    private let marks = [
+        Mark(bookId: "b", location: "1", label: "Capítulo uno", color: .azul, text: "El faro no se encendía", note: "Preguntar a Luis"),
+        Mark(bookId: "b", location: "2", label: "Capítulo dos", color: .rosa, text: "Ana bajó al puerto"),
+        Mark(bookId: "b", location: "3", label: "El mapa"),
+    ]
+    private func found(_ words: String, _ c: HighlightColor? = nil) -> [String] { Passage.found(marks, words, color: c).map(\.location) }
+    func testInTheTextTheNoteAndTheName() {
+        XCTAssertEqual(found("FARO"), ["1"]); XCTAssertEqual(found("luis"), ["1"]); XCTAssertEqual(found("mapa"), ["3"])
+        XCTAssertEqual(found("capitulo"), ["1", "2"])
+        XCTAssertEqual(found("puerto  ana"), ["2"])
+        XCTAssertEqual(found("  "), ["1", "2", "3"]); XCTAssertEqual(found("nada"), [])
+    }
+    func testByColour() {
+        XCTAssertEqual(found("", .azul), ["1"]); XCTAssertEqual(found("capítulo", .rosa), ["2"]); XCTAssertEqual(found("faro", .rosa), [])
+    }
+}
+
+/// "¿Por dónde ibas?": what came right before the page.
+final class LastReadTests: XCTestCase {
+    func testWholeSentencesAndParagraphs() {
+        let before = "Capítulo uno\nEra tarde. El faro no se encendía.\nNadie supo por qué. Ana bajó al puerto."
+        XCTAssertEqual(Passage.lastRead(before: before, page: "\nAl día siguiente llovió."), before)
+        XCTAssertEqual(Passage.lastRead(before: before, page: "\nAl día siguiente llovió.", limit: 60), "Nadie supo por qué. Ana bajó al puerto.")
+        XCTAssertEqual(Passage.lastRead(before: before, page: "\nAl día", limit: 70), "El faro no se encendía.\nNadie supo por qué. Ana bajó al puerto.")
+    }
+    /// The sentence that goes on on the page is finished with it, and nothing after that is told.
+    func testTheSentenceThatRunsOntoThePage() {
+        XCTAssertEqual(Passage.lastRead(before: "Era tarde. El fa", page: "ro no se encendía. Murió el capitán."), "Era tarde. El faro no se encendía.")
+        // It ends with its paragraph, whether it has a full stop or not.
+        XCTAssertEqual(Passage.lastRead(before: "Era tarde. El faro", page: " de siempre\nMurió el capitán."), "Era tarde. El faro de siempre")
+        // It does not end on the page: what follows is still unread.
+        XCTAssertEqual(Passage.lastRead(before: "Era tarde. El faro", page: " no se"), "Era tarde.")
+    }
+    func testASentenceThatEndedRightThere() {
+        XCTAssertEqual(Passage.lastRead(before: "Era tarde. El faro ardía. ", page: "Murió el capitán."), "Era tarde. El faro ardía.")
+        XCTAssertEqual(Passage.lastRead(before: "«Era tarde.", page: "» Murió el capitán."), "«Era tarde.»")
+        XCTAssertEqual(Passage.lastRead(before: "Era tarde.", page: " Murió el capitán."), "Era tarde.")
+    }
+    func testNothingBefore() {
+        XCTAssertEqual(Passage.lastRead(before: "", page: "Era tarde."), "")
+        XCTAssertEqual(Passage.lastRead(before: " \n ", page: "Era tarde."), "")
+    }
+    /// A sentence longer than there is room for is better cut than left out.
+    func testOneEndlessSentence() {
+        let long = String(repeating: "largo ", count: 100)
+        let out = Passage.lastRead(before: long, page: " y más", limit: 120)
+        XCTAssertTrue(out.hasPrefix("… largo")); XCTAssertTrue(out.hasSuffix("largo…"))
+        XCTAssertLessThanOrEqual(out.count, 130)
+        XCTAssertFalse(out.contains("más"))
+    }
+    func testTheLimitCounts() {
+        let before = (1...200).map { "Esta es la frase \($0)." }.joined(separator: " ")
+        let out = Passage.lastRead(before: before, page: "\nFin")
+        XCTAssertLessThanOrEqual(out.count, 1400); XCTAssertGreaterThan(out.count, 1300)
+        XCTAssertTrue(out.hasPrefix("Esta es la frase")); XCTAssertTrue(out.hasSuffix("frase 200."))
+    }
+    func testPlainTextOfAChapter() {
+        let html = "<html><head><title>No</title><style>p{}</style></head><body><h1>Uno</h1><p>Ma&ntilde;ana, dijo&nbsp;<i>Ana</i> &#8212; y &#x201C;s&iacute;&#x201D;.</p>\n<p>Fin &amp; ya&hellip;</p><script>x()</script></body></html>"
+        XCTAssertEqual(Passage.plainText(html: html), "Uno\nMañana, dijo Ana — y “sí”.\nFin & ya…")
+        XCTAssertEqual(Passage.plainText(html: "&amp;lt; &nada; &#0; &"), "&lt; &nada; &#0; &")
+    }
+}
+
+/// A PDF has lines, not paragraphs, and on each page its number and the name of the book.
+final class PdfTextTests: XCTestCase {
+    func testLinesBecomeParagraphs() {
+        let page = "La primera línea es bastante larga, y sigue en la segun-\nda línea, que también lo es, y en la tercera ya\nse acaba.\nOtro párrafo que ocupa igualmente lo que una línea y\nse corta en la siguiente"
+        XCTAssertEqual(Passage.ofPDF(before: [], page: page).page, "La primera línea es bastante larga, y sigue en la segunda línea, que también lo es, y en la tercera ya se acaba.\nOtro párrafo que ocupa igualmente lo que una línea y se corta en la siguiente")
+    }
+    func testAParagraphOverTwoPages() {
+        let a = "EL FARO\nEra una noche oscura y muy larga, y el pobre hom-\n12", b = "EL FARO\nbre no sabía qué hacer con ella, ni con nada de nada.\n13"
+        let t = Passage.ofPDF(before: [a], page: b)
+        XCTAssertEqual(t.before + t.page, "Era una noche oscura y muy larga, y el pobre hombre no sabía qué hacer con ella, ni con nada de nada.")
+        XCTAssertEqual(t.before, "Era una noche oscura y muy larga, y el pobre hom")
+    }
+    func testWordsOfTwoPagesDoNotStick() {
+        let t = Passage.ofPDF(before: ["Era una noche oscura y"], page: "muy larga.")
+        XCTAssertEqual(t.before + t.page, "Era una noche oscura y muy larga.\n")
+    }
+    func testDialogueStaysInItsLines() {
+        XCTAssertEqual(Passage.ofPDF(before: [], page: "—¿Vienes con nosotros al faro esta noche?\n—No.\n—Pues adiós.").page, "—¿Vienes con nosotros al faro esta noche?\n—No.\n—Pues adiós.\n")
+    }
+    func testAPageOfNothing() {
+        let t = Passage.ofPDF(before: ["", "  \n"], page: "")
+        XCTAssertEqual(t.before, ""); XCTAssertEqual(t.page, "")
+        XCTAssertEqual(Passage.lastRead(before: t.before, page: t.page), "")
+    }
+}
+
 final class ReadAgainTests: XCTestCase {
     func testTheTimeStartsOverWithANewReading() {
         var c = BookClock()

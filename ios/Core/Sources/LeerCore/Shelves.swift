@@ -21,11 +21,13 @@ extension Series {
             return order == .orderedSame ? a.id < b.id : order == .orderedAscending
         }
     }
-    /// The first one after `book` that has not been finished: one half read goes before the one that follows it.
+    /// The first one after `book` that has not been finished: one half read goes before the one that follows it, and another file of
+    /// a book already read does not count.
     public static func next(after book: Book, in books: [Book]) -> Book? {
         let all = sorted(books)
         guard let i = all.firstIndex(where: { $0.id == book.id }) else { return nil }
-        return all[(i + 1)...].first { $0.finished != true }
+        let read = [book] + all.filter { $0.finished == true }
+        return all[(i + 1)...].first { b in b.finished != true && Stacks.copies(of: b, in: read).isEmpty }
     }
     /// Asks the library for the whole series, in order.
     public static func load(_ name: String, books: @Sendable (Query, Int) async throws -> BookPage) async throws -> [Book] {

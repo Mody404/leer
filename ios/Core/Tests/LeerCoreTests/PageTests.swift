@@ -162,3 +162,14 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(last?.book.id, "a"); XCTAssertEqual(last?.reason, "De la serie Faro") // the last one: what was skipped
     }
 }
+
+final class PaceEndTests: XCTestCase {
+    func testWhenTheChapterWouldBeFinished() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertEqual(PaceMeter.end(positions: 20, secondsPerPosition: 60, from: now), now.addingTimeInterval(1200))
+        XCTAssertNil(PaceMeter.end(positions: 20, secondsPerPosition: nil, from: now))
+        XCTAssertNil(PaceMeter.end(positions: 0, secondsPerPosition: 60, from: now))
+        XCTAssertNil(PaceMeter.end(positions: -2, secondsPerPosition: 60, from: now))
+        XCTAssertNil(PaceMeter.end(positions: 1000, secondsPerPosition: 60, from: now))
+    }
+}

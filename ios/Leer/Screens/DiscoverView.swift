@@ -21,7 +21,8 @@ struct DiscoverView: View {
     @State private var rest: [Suggestion] = []
     /// Ready to be shown, the one in sight first.
     @State private var cards: [Card] = []
-    @State private var last: (card: Card, wanted: Bool)?
+    /// The last choice, with what was known of the tastes before it.
+    @State private var last: (card: Card, wanted: Bool, before: [String: Double])?
     @State private var mood: Mood?
     @State private var drag = CGSize.zero
     @State private var batch = 0
@@ -31,10 +32,14 @@ struct DiscoverView: View {
     @State private var problem = ""
     @State private var likings = Likings()
     @State private var leaving = false
+    @Namespace private var space
+    /// For which day and tastes the ones on screen were chosen.
+    @State private var dealt = ""
+    private var deal: String { "\(model.day)-\(model.tastesChanged)" }
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 0) { moods; if wide == .regular { HStack(spacing: 10) { ways.frame(width: 44, height: 40).foregroundStyle(Color.ink).background(Color.surface, in: Capsule()) }.padding(.horizontal, 20) } }
+            HStack(spacing: 0) { moods; if wide == .regular { HStack(spacing: 10) { ways.frame(width: 44, height: 40).foregroundStyle(Color.ink).background(Color.surface, in: Corners.pill) }.padding(.horizontal, 20) } }
             GeometryReader { g in
                 ZStack {
                     if let c = cards.first {
@@ -65,7 +70,8 @@ struct DiscoverView: View {
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) { if wide != .regular { ways } }
         }
-        .task(id: "\(model.day)-\(model.tastesChanged)") { await start() }
+        // Coming back from the page of a book, or from another tab, goes on where it was.
+        .task(id: deal) { if dealt == deal, !cards.isEmpty || over { await fill() } else { await start() } }
         .whenBack(!problem.isEmpty) { await start() }
     }
 
@@ -80,27 +86,39 @@ struct DiscoverView: View {
     private var moods: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip(tr("Todo"), on: mood == nil) { mood = nil }
-                ForEach(Mood.allCases) { m in chip(m.name, on: mood == m) { mood = mood == m ? nil : m } }
+                chip(tr("Todo"), on: mood == nil) { pick(nil) }
+                ForEach(Mood.allCases) { m in chip(m.name, on: mood == m) { pick(mood == m ? nil : m) } }
             }
             .padding(.horizontal, 20)
         }
         .onChange(of: mood) { _ in Task { await start() } }
     }
+    /// The mark slides from one to the other.
+    private func pick(_ m: Mood?) { withAnimation(still ? nil : Motion.place) { mood = m } }
     private func chip(_ name: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button { action(); Haptic.tap() } label: {
             Text(name).font(.subheadline.weight(on ? .semibold : .regular)).padding(.horizontal, 14).frame(minHeight: 40)
-                .foregroundStyle(on ? Color.onInk : Color.ink).background(on ? Color.ink : Color.surface, in: Capsule()).contentShape(Capsule())
+                .foregroundStyle(on ? Color.onInk : Color.ink)
+                .background { ZStack { Corners.pill.fill(Color.surface); if on { Corners.pill.fill(Color.ink).matchedGeometryEffect(id: "elegido", in: space) } } }
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(Pressed()).accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func face(_ c: Card, _ size: CGSize) -> some View {
         let shape = RoundedRectangle(cornerRadius: Appearance.shared.corners.block, style: .continuous)
         return ScrollView {
+            if c.summary.isEmpty { poster(c, size) } else { page(c, size) }
+        }
+        .frame(width: min(size.width, 560), height: size.height)
+        .background(Color.surface, in: shape).clipShape(shape)
+        .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
+    }
+    private func tone(_ c: Card) -> Color { c.kind.map { Color(rgb: $0.tone) } ?? Cover.tone(c.book.id) }
+    private func page(_ c: Card, _ size: CGSize) -> some View {
             VStack(spacing: 12) {
-                Cover(book: c.book, width: min(180, size.width * 0.44, max(90, size.height * 0.27))).padding(.vertical, 22).frame(maxWidth: .infinity)
-                    .background { ZStack { c.kind.map { Color(rgb: $0.tone) } ?? Cover.tone(c.book.id); Scenery(kind: c.kind?.scene ?? .waves) }.padding(.horizontal, -20) }
+                Cover(book: c.book, width: min(size.height > 700 ? 220 : 180, size.width * 0.44, max(90, size.height * 0.27))).padding(.vertical, 22).frame(maxWidth: .infinity)
+                    .background { ZStack { tone(c); Scenery(kind: c.kind?.scene ?? .waves) }.padding(.horizontal, -20) }
                 VStack(spacing: 4) {
                     Text(c.book.title).font(.title(.title2)).foregroundStyle(Color.ink)
                     if !c.book.authors.isEmpty { Text(c.book.authors.joined(separator: ", ")).font(.subheadline).foregroundStyle(Color.quiet) }
@@ -108,15 +126,26 @@ struct DiscoverView: View {
                 .multilineTextAlignment(.center)
                 Text(facts(c)).font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.center)
                 if !c.suggestion.reason.isEmpty { Text(c.suggestion.reason).font(.footnote.weight(.semibold)).foregroundStyle(Color.leaf).multilineTextAlignment(.center) }
-                if !c.summary.isEmpty {
                     Text(c.summary).font(.system(.body, design: .serif)).lineSpacing(4).foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
-                } else { Text(tr("Este libro no tiene resumen.")).font(.footnote).foregroundStyle(Color.quiet).padding(.top, 4) }
             }
             .padding(.horizontal, 20).padding(.bottom, 24)
+    }
+    /// Without a summary there is little to say, and the landscape takes the whole card instead of leaving it half empty.
+    private func poster(_ c: Card, _ size: CGSize) -> some View {
+        VStack(spacing: 14) {
+            Cover(book: c.book, width: min(260, size.width * 0.5, max(90, size.height * 0.36))).padding(.bottom, 10)
+            VStack(spacing: 4) {
+                Text(c.book.title).font(.title(.title2))
+                if !c.book.authors.isEmpty { Text(c.book.authors.joined(separator: ", ")).font(.subheadline) }
+            }
+            Text(facts(c)).font(.footnote)
+            if !c.suggestion.reason.isEmpty { Text(c.suggestion.reason).font(.footnote.weight(.semibold)) }
+            Text(tr("Este libro no tiene resumen.")).font(.footnote).opacity(0.85)
         }
-        .frame(width: min(size.width, 560), height: size.height)
-        .background(Color.surface, in: shape).clipShape(shape)
-        .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
+        .foregroundStyle(.white).multilineTextAlignment(.center)
+        .padding(24).frame(maxWidth: .infinity, minHeight: size.height)
+        // A little darker than usual: here the words lie over the drawing.
+        .background { ZStack { tone(c); Color.black.opacity(0.18); Scenery(kind: c.kind?.scene ?? .waves) } }
     }
     private func facts(_ c: Card) -> String {
         let kinds = c.kinds.map(\.name).sorted()
@@ -126,8 +155,8 @@ struct DiscoverView: View {
     @ViewBuilder private var verdict: some View {
         if abs(drag.width) > 30 {
             let yes = drag.width > 0
-            Label(yes ? tr("Me interesa") : tr("Pasar"), systemImage: yes ? "bookmark.fill" : "xmark").font(.headline).foregroundStyle(Color.onInk)
-                .padding(.horizontal, 18).padding(.vertical, 10).background(yes ? Color.leaf : Color.ink, in: Capsule())
+            Label(yes ? tr("Me interesa") : tr("Pasar"), systemImage: yes ? "bookmark.fill" : "xmark").font(.headline).foregroundStyle(yes ? Color.onLeaf : Color.onInk)
+                .padding(.horizontal, 18).padding(.vertical, 10).background(yes ? Color.leaf : Color.ink, in: Corners.pill)
                 .padding(.top, 16).opacity(min(1, Double(abs(drag.width) - 30) / 60)).accessibilityHidden(true)
         }
     }
@@ -168,6 +197,7 @@ struct DiscoverView: View {
         leaving = true
         Haptic.tap()
         withAnimation(.easeIn(duration: still ? 0 : 0.18)) { drag = CGSize(width: wanted ? 700 : -700, height: drag.height) }
+        let before = likings.lean
         likings.learn(c.kinds, wanted: wanted)
         let learned = likings
         Task {
@@ -175,14 +205,15 @@ struct DiscoverView: View {
             await model.store?.setLikings(learned)
             if !still { try? await Task.sleep(for: .milliseconds(190)) }
             if cards.first?.id == c.id { cards.removeFirst() }
-            last = (c, wanted); drag = .zero; leaving = false
+            last = (c, wanted, before); drag = .zero; leaving = false
             await fill()
         }
     }
     private func undo() {
-        guard let (c, wanted) = last else { return }
+        guard let (c, wanted, before) = last else { return }
         last = nil
-        likings.learn(c.kinds, wanted: wanted, back: true)
+        // As it was, and not one step back: what had reached its limit did not move.
+        likings.lean = before
         let learned = likings
         withAnimation(.easeOut(duration: 0.2)) { cards.insert(c, at: 0) }
         Haptic.tap()
@@ -206,7 +237,7 @@ struct DiscoverView: View {
             let suited = await api.suggestions(from: h, day: day, hidden: hidden, tastes: tastes)
             let deck = await Suggestions.deck(suited: suited, from: h, tastes: tastes, hidden: hidden, day: day) { try await api.books($0, page: $1) }
             guard mine == batch, !Task.isCancelled else { return }
-            rest = deck
+            rest = deck; dealt = deal
             await fill()
         } catch { if mine == batch, !Task.isCancelled { problem = model.message(error) } }
     }
@@ -219,7 +250,11 @@ struct DiscoverView: View {
         var spare: [Card] = [], misses = 0
         while mine == batch, cards.count < 3, !rest.isEmpty {
             let s = rest.removeFirst()
-            guard let c = await prepare(s), mine == batch else { continue }
+            let ready = await prepare(s)
+            guard mine == batch else { return }
+            // The person went to another screen: what came may be half of it. It is asked again on coming back.
+            if Task.isCancelled { rest = [s] + spare.map(\.suggestion) + rest; filling = false; return }
+            guard let c = ready else { continue }
             if likings.avoids(c.kinds) { continue }
             if let wantsMood {
                 switch wantsMood.fits(c.kinds, pages: c.facts?.pages) {
@@ -232,7 +267,7 @@ struct DiscoverView: View {
         }
         guard mine == batch else { return }
         // Of these nothing is known. Better than nothing at all.
-        if cards.isEmpty { cards = Array(spare.prefix(3)) }
+        if cards.isEmpty { cards = Array(spare.prefix(3)); rest = spare.dropFirst(3).map(\.suggestion) }
         over = cards.isEmpty
         filling = false
     }

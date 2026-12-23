@@ -8,6 +8,8 @@ struct AppearanceView: View {
     @State private var picked = Color.gray
     @State private var icon: String? = UIApplication.shared.alternateIconName
     @State private var iconProblem = false
+    /// The ring around what is chosen goes from one to the other.
+    @Namespace private var ring
 
     private static var accents: [(name: String, rgb: Int)] { [
         (tr("Teja"), 0xB4532A), (tr("Mostaza"), 0xC08A1E), (tr("Oliva"), 0x6B7A3A), (tr("Pino"), 0x2F6B47), (tr("Azul"), 0x2C6E9F), (tr("Violeta"), 0x6550A3), (tr("Frambuesa"), 0xA8325A),
@@ -17,7 +19,7 @@ struct AppearanceView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text(tr("Plantillas")).font(.headline)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 14)], spacing: 18) { ForEach(Skin.all) { s in template(s) } }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 14)], spacing: 18) { ForEach(Skin.all) { s in template(s) } }.settles(on: look.skin.id)
                 Text(tr("A tu gusto")).font(.headline)
                 VStack(alignment: .leading, spacing: 18) {
                     accentRow
@@ -41,11 +43,12 @@ struct AppearanceView: View {
         let chosen = look.skin.id == s.id
         return Button { look.choose(s); Haptic.tap() } label: {
             VStack(spacing: 8) {
-                Sketch(skin: s).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(chosen ? Color.ink : Color.gray.opacity(0.25), lineWidth: chosen ? 2.5 : 1))
+                Sketch(skin: s).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.gray.opacity(0.25), lineWidth: 1))
+                    .overlay { if chosen { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.ink, lineWidth: 2.5).matchedGeometryEffect(id: "plantilla", in: ring) } }
                 Text(s.name).font(.system(.footnote, design: s.face.design).weight(chosen ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
             }
         }
-        .buttonStyle(.plain).accessibilityLabel(tr("Plantilla \(s.name)")).accessibilityAddTraits(chosen ? .isSelected : [])
+        .buttonStyle(Pressed()).accessibilityLabel(tr("Plantilla \(s.name)")).accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     private var accentRow: some View {
@@ -55,7 +58,7 @@ struct AppearanceView: View {
                 dot(tr("El de la plantilla"), look.skin.light[Skin.Part.leaf.rawValue], chosen: look.accent == nil, mark: "a") { look.accent = nil }
                 ForEach(Self.accents, id: \.rgb) { a in dot(a.name, a.rgb, chosen: look.accent == a.rgb, mark: nil) { look.accent = a.rgb } }
                 ColorPicker(tr("Otro color"), selection: $picked, supportsOpacity: false).labelsHidden().frame(width: 44, height: 44).accessibilityLabel(tr("Otro color"))
-            }
+            }.settles(on: look.accent)
         }
         .onAppear { if let a = look.accent { picked = Color(rgb: a) } }
         // The picker says every colour the finger goes by: only the one it stays on counts.
@@ -70,10 +73,10 @@ struct AppearanceView: View {
         Button { action(); Haptic.tap() } label: {
             Circle().fill(Color(rgb: rgb)).frame(width: 30, height: 30)
                 .overlay { if let mark { Text(mark).font(.footnote.weight(.bold)).foregroundStyle(Color(rgb: Tone.over(rgb))) } }
-                .padding(4).overlay(Circle().strokeBorder(chosen ? Color.ink : Color.clear, lineWidth: 2.5))
+                .padding(4).overlay { if chosen { Circle().strokeBorder(Color.ink, lineWidth: 2.5).matchedGeometryEffect(id: "acento", in: ring) } }
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel(tr("Acento: \(name)")).accessibilityAddTraits(chosen ? .isSelected : [])
+        .buttonStyle(Pressed()).accessibilityLabel(tr("Acento: \(name)")).accessibilityAddTraits(chosen ? .isSelected : [])
     }
     private static func number(_ c: Color) -> Int {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -103,14 +106,14 @@ struct AppearanceView: View {
                     let chosen = icon == i.file
                     Button { change(to: i.file) } label: {
                         VStack(spacing: 6) {
-                            sketch(i).padding(3).overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(chosen ? Color.ink : Color.clear, lineWidth: 2.5))
+                            sketch(i).padding(3).overlay { if chosen { RoundedRectangle(cornerRadius: 17).strokeBorder(Color.ink, lineWidth: 2.5).matchedGeometryEffect(id: "icono", in: ring) } }
                             Text(i.name).font(.caption).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.plain).accessibilityLabel(tr("Icono \(i.name)")).accessibilityAddTraits(chosen ? .isSelected : [])
+                    .buttonStyle(Pressed()).accessibilityLabel(tr("Icono \(i.name)")).accessibilityAddTraits(chosen ? .isSelected : [])
                 }
-            }
+            }.settles(on: icon)
         }
     }
     private func sketch(_ i: IconLook) -> some View {

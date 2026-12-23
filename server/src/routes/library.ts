@@ -12,7 +12,7 @@ import type { Ctx } from '../app'
 import { backup, backups } from '../db'
 import { describeBook } from '../describe'
 import { HttpError, ValidationError } from '../errors'
-import { bookFile, corrected, faultOf, HIDDEN, lookInside, ownCover, REPLACED, SENT, type Fields, type Inside } from '../library'
+import { bookFile, corrected, faultOf, first, HIDDEN, lookInside, note, pageOf, ownCover, REPLACED, SENT, type Fields, type Inside } from '../library'
 import { ftsQuery, summariesByIds, toSummary } from './catalog'
 
 const optional = (n: number) => z.string().trim().max(n).nullable().optional()
@@ -23,9 +23,12 @@ const Edit = z.object({
   series: optional(200), description: optional(20_000), language: optional(20), year: optional(10),
   hidden: z.boolean().optional(),
 })
+const Batch = Edit.omit({ title: true, description: true }).extend({ ids: z.array(z.string().max(64)).min(1).max(500) }).strict().refine(b => Object.keys(b).length > 1)
 const ReviewBody = z.object({ stars: z.number().int().min(0).max(5), text: z.string().trim().max(5000) }).refine(b => b.stars > 0 || b.text)
 const ReportBody = z.object({ id: z.string().min(1).max(64), bookId: z.string().min(1).max(64), kind: z.enum(['broken', 'wrong', 'details', 'cover', 'other']), note: z.string().trim().max(1000).optional() })
 const Answer = z.object({ status: z.enum(['pending', 'done', 'refused']), reply: z.string().max(500).optional() })
+/** Where the books sent go until someone says otherwise. */
+const UNSORTED = 'Subidos', MOST_BATCHES = 30
 const MANAGED_PAGE = 50, MOST_REPORTS = 50
 export const MOST_BYTES = 600 * 1_048_576
 const LEAVE_FREE = 1_073_741_824
@@ -35,8 +38,9 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
   // Files come as they are and go straight to the disk, whatever they measure.
   app.addContentTypeParser('application/octet-stream', (_req, payload, done) => done(null, payload))
 
-  const log = (req: FastifyRequest, action: string, detail: string) =>
-    db.prepare('insert into admin_log(user_id, action, detail, at) values (?,?,?,?)').run(req.user.id, action, detail, Date.now())
+  const log = (req: FastifyRequest, action: string, detail: string) => note(db, req.user.id, action, detail)
+  // What was on its way when the server stopped is of no use to anyone.
+  rmSync(join(dataDir, 'llegando'), { recursive: true, force: true })
   const row = (id: string, all = false) => {
     const r = db.prepare(`select * from books where id = ?${all ? '' : ' and missing = 0'}`).get(id) as any
     if (!r) throw new HttpError(404, 'Ese libro no existe')
@@ -97,6 +101,7 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
   app.patch('/admin/reports/:id', admin, async req => {
     const body = Answer.parse(req.body)
     if (!db.prepare('update reports set status = ?, reply = ?, updated_at = ? where id = ?').run(body.status, body.reply || null, Date.now(), (req.params as any).id).changes) throw new HttpError(404, 'Ese aviso no existe')
+    log(req, 'Contestar aviso', db.prepare('select b.title from reports r join books b on b.id = r.book_id where r.id = ?').pluck().get((req.params as any).id) as string ?? '')
     return { ok: true }
   })
 
@@ -109,23 +114,31 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
   const managed = (r: any): ManagedBook => ({
     ...toSummary(r), sizeBytes: r.size_bytes, ...(r.description ? { description: r.description } : {}), ...(r.language ? { language: r.language } : {}), ...(r.year ? { year: r.year } : {}),
     state: r.missing === 0 ? 'visible' : r.missing === HIDDEN ? 'hidden' : 'missing', edited: !!r.e_fields && r.e_fields !== '{}', sent: r.path.startsWith(SENT), newFile: !!r.e_file,
-    hasCover: !!r.has_cover || !!ownCover(dataDir, r.id), path: r.path.startsWith('@') ? basename(r.path) : r.path, reports: r.n_reports, readers: r.n_readers, ...(r.f_reason ? { fault: r.f_reason } : {}),
+    hasCover: !!r.has_cover || !!r.own_cover, path: r.path.startsWith('@') ? basename(r.path) : r.path, reports: r.n_reports, readers: r.n_readers, ...(r.f_reason ? { fault: r.f_reason } : {}),
   })
   const one = (id: string) => managed(db.prepare(`${MANAGED} where b.id = ?`).get(id) ?? row(id, true))
   const FILTERS: Record<string, string> = {
     all: 'b.missing <> 1', hidden: `b.missing = ${HIDDEN}`, missing: 'b.missing = 1', edited: "e.fields is not null and e.fields <> '{}'", sent: `b.path like '${SENT}%'`,
-    faults: 'f.book_id is not null and b.missing <> 1', nocover: 'b.has_cover = 0 and b.cover_v = 0 and b.missing = 0', noauthor: "b.authors = '[]' and b.missing = 0",
+    faults: 'f.book_id is not null and b.missing <> 1', nocover: 'b.has_cover = 0 and b.own_cover = 0 and b.missing = 0', noauthor: "b.authors = '[]' and b.missing = 0",
+    noabout: "coalesce(b.description, '') = '' and b.missing = 0", noyear: "coalesce(b.year, '') = '' and b.missing = 0", nocategory: `b.category in ('', '${UNSORTED}') and b.missing = 0`,
+    unread: 'b.missing = 0 and not exists (select 1 from progress p where p.book_id = b.id and (p.progress > 0 or p.finished = 1))',
     repeated: "b.missing = 0 and exists (select 1 from books o where o.missing = 0 and o.id <> b.id and o.title = b.title collate nocase and o.author_sort = b.author_sort collate nocase)",
   }
+  const TITLE = 'b.title collate nocase, b.id'
+  const ORDERS: Record<string, string> = { title: TITLE, added: 'b.added_at desc, b.id', size: 'b.size_bytes desc, b.id', readers: `(select count(*) from progress p where p.book_id = b.id and (p.progress > 0 or p.finished = 1)) desc, ${TITLE}` }
   app.get('/admin/books', admin, async req => {
-    const q = req.query as Record<string, string | undefined>, page = Math.max(0, Math.floor(Number(q.page)) || 0)
-    const where = [FILTERS[q.filter ?? 'all'] ?? FILTERS.all], args: unknown[] = []
+    const q = first(req.query), page = pageOf(q.page), filter = Object.hasOwn(FILTERS, q.filter ?? '') ? q.filter! : 'all'
+    const where = [FILTERS[filter]], args: unknown[] = []
+    if (q.category) { where.push('b.category = ?'); args.push(q.category) }
     const match = q.q ? ftsQuery(q.q) : null
     if (match) { where.push('b.rowid in (select rowid from books_fts where books_fts match ?)'); args.push(match) }
-    const cond = where.join(' and '), order = q.filter === 'repeated' ? 'b.title collate nocase, b.id' : q.filter === 'sent' || q.sort === 'added' ? 'b.added_at desc, b.id' : 'b.title collate nocase, b.id'
+    const cond = where.join(' and '), order = filter === 'repeated' ? TITLE : ORDERS[q.sort ?? ''] ?? (filter === 'sent' ? ORDERS.added : TITLE)
+    // Which filter it was: an app may ask for one that this server does not know yet.
     return {
+      filter,
       total: db.prepare(`select count(*) from books b left join edits e on e.book_id = b.id left join faults f on f.book_id = b.id where ${cond}`).pluck().get(...args), page,
-      items: (db.prepare(`${MANAGED} where ${cond} order by ${order} limit ? offset ?`).all(...args, MANAGED_PAGE, page * MANAGED_PAGE) as any[]).map(managed),
+      items: (db.prepare(`with p as (select b.id, row_number() over (order by ${order}) as n from books b left join edits e on e.book_id = b.id left join faults f on f.book_id = b.id
+        where ${cond} order by n limit ? offset ?) ${MANAGED} join p on p.id = b.id order by p.n`).all(...args, MANAGED_PAGE, page * MANAGED_PAGE) as any[]).map(managed),
     }
   })
   app.get('/admin/books/:id', admin, async req => one((req.params as any).id))
@@ -142,29 +155,81 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
   }
   /** Remembers how the book was, the first time it is touched. */
   const begin = (r: any) => {
+    // With the words it was found by, which may be more than those of its title.
+    const words = db.prepare('select title from books_fts where rowid = (select rowid from books where id = ?)').pluck().get(r.id) as string | undefined
+    if (words) r = { ...r, search_title: words }
     db.prepare("insert into edits(book_id, original, updated_at) values (?,?,?) on conflict(book_id) do update set updated_at = excluded.updated_at").run(r.id, JSON.stringify(r), Date.now())
     return db.prepare('select * from edits where book_id = ?').get(r.id) as any
   }
 
-  app.patch('/admin/books/:id', admin, async req => {
-    const { hidden, ...body } = Edit.parse(req.body), r = row((req.params as any).id, true)
+  /** Corrects a book and says how it is called afterwards. Inside a transaction. */
+  const correct = (r: any, { hidden, ...body }: z.infer<typeof Edit>): string => {
     const fields: Fields = Object.fromEntries(Object.entries(body).map(([k, v]) => [k, v === '' ? null : v]))
+    const e = begin(r), before = JSON.parse(e.original)
+    if (Object.keys(fields).length) {
+      const all = { ...JSON.parse(e.fields), ...fields }, columns = corrected(before, all)
+      db.prepare('update edits set fields = ? where book_id = ?').run(JSON.stringify(all), r.id)
+      put(r.id, columns)
+      index(r.id, (columns.search_title as string) ?? before.search_title ?? r.title)
+    }
+    if (hidden !== undefined && r.missing !== 1) {
+      db.prepare('update edits set hidden = ? where book_id = ?').run(hidden ? 1 : 0, r.id)
+      db.prepare('update books set missing = ? where id = ?').run(hidden ? HIDDEN : 0, r.id)
+    }
+    return fields.title ?? r.title
+  }
+  app.patch('/admin/books/:id', admin, async req => {
+    const body = Edit.parse(req.body), r = row((req.params as any).id, true)
     db.transaction(() => {
-      const e = begin(r), before = JSON.parse(e.original)
-      if (Object.keys(fields).length) {
-        const all = { ...JSON.parse(e.fields), ...fields }, columns = corrected(before, all)
-        db.prepare('update edits set fields = ? where book_id = ?').run(JSON.stringify(all), r.id)
-        put(r.id, columns)
-        index(r.id, (columns.search_title as string) ?? before.search_title ?? r.title)
-        log(req, 'Editar', all.title ?? r.title)
-      }
-      if (hidden !== undefined && r.missing !== 1) {
-        db.prepare('update edits set hidden = ? where book_id = ?').run(hidden ? 1 : 0, r.id)
-        db.prepare('update books set missing = ? where id = ?').run(hidden ? HIDDEN : 0, r.id)
-        log(req, hidden ? 'Retirar' : 'Publicar', fields.title ?? r.title)
-      }
+      const title = correct(r, body)
+      if (Object.keys(body).some(k => k !== 'hidden')) log(req, 'Editar', title)
+      if (body.hidden !== undefined && r.missing !== 1) log(req, body.hidden ? 'Retirar' : 'Publicar', title)
     })()
     return one(r.id)
+  })
+  /** The same correction for several. All or none. */
+  app.post('/admin/books/batch', admin, async req => {
+    const { ids, ...body } = Batch.parse(req.body), all = [...new Set(ids)]
+    let undo = 0
+    db.transaction(() => {
+      const before = all.map(id => {
+        const r = row(id, true), e = db.prepare('select fields from edits where book_id = ?').pluck().get(id) as string | undefined
+        correct(r, body)
+        return { id, fields: JSON.parse(e ?? '{}'), missing: r.missing }
+      })
+      undo = Number(db.prepare('insert into batches(fields, before, at) values (?,?,?)').run(JSON.stringify(Object.keys(body)), JSON.stringify(before), Date.now()).lastInsertRowid)
+      db.prepare('delete from batches where id <= ?').run(undo - MOST_BATCHES)
+      log(req, 'Cambiar varios', String(all.length))
+    })()
+    return { done: all.length, undo }
+  })
+  /** Takes back only what that change touched: what has been corrected since stays. */
+  app.post('/admin/books/batch/:id/undo', admin, async req => {
+    const b = db.prepare('select * from batches where id = ?').get(Number((req.params as any).id)) as any
+    if (!b) throw new HttpError(404, 'Ese cambio ya no se puede deshacer')
+    const keys = JSON.parse(b.fields) as string[], was = JSON.parse(b.before) as { id: string; fields: Record<string, unknown>; missing: number }[]
+    let done = 0
+    db.transaction(() => {
+      for (const w of was) {
+        const r = db.prepare('select * from books where id = ?').get(w.id) as any, e = db.prepare('select * from edits where book_id = ?').get(w.id) as any
+        // Deleted since, or already left as it was.
+        if (!r || !e) continue
+        const all = JSON.parse(e.fields), first = JSON.parse(e.original)
+        for (const k of keys) if (k !== 'hidden') { if (k in w.fields) all[k] = w.fields[k]; else delete all[k] }
+        const columns = corrected(first, all)
+        put(r.id, { ...Object.fromEntries(COLUMNS.map(c => [c, first[c]])), ...columns })
+        index(r.id, (columns.search_title as string) ?? first.search_title ?? first.title)
+        db.prepare('update edits set fields = ?, updated_at = ? where book_id = ?').run(JSON.stringify(all), Date.now(), r.id)
+        if (keys.includes('hidden') && r.missing !== 1 && w.missing !== 1) {
+          db.prepare('update edits set hidden = ? where book_id = ?').run(w.missing === HIDDEN ? 1 : 0, r.id)
+          db.prepare('update books set missing = ? where id = ?').run(w.missing, r.id)
+        }
+        done++
+      }
+      db.prepare('delete from batches where id = ?').run(b.id)
+      log(req, 'Deshacer varios', String(done))
+    })()
+    return { done }
   })
   /** As it was before anyone touched it. */
   app.post('/admin/books/:id/restore', admin, async req => {
@@ -176,7 +241,7 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
       index(r.id, before.search_title ?? before.title)
       if (e.hidden && r.missing === HIDDEN) db.prepare('update books set missing = 0 where id = ?').run(r.id)
       db.prepare('delete from edits where book_id = ?').run(r.id)
-      db.prepare('update books set cover_v = cover_v + 1 where id = ?').run(r.id)
+      db.prepare(`update books set cover_v = cover_v + 1${r.path.startsWith(SENT) ? '' : ', own_cover = 0'} where id = ?`).run(r.id)
       db.prepare('delete from faults where book_id = ?').run(r.id)
       log(req, 'Dejar como estaba', before.title)
     })()
@@ -194,7 +259,7 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
     try { await sharp(picture).rotate().resize({ width: 1000, height: 1500, fit: 'inside', withoutEnlargement: true }).flatten({ background: '#fff' }).jpeg({ quality: 86 }).toFile(tmp) } catch { rmSync(tmp, { force: true }); throw new ValidationError('Esa imagen no se puede usar') }
     renameSync(tmp, file)
     forgetThumbs(id)
-    db.prepare('update books set cover_v = cover_v + 1 where id = ?').run(id)
+    db.prepare('update books set cover_v = cover_v + 1, own_cover = 1 where id = ?').run(id)
   }
   app.put('/admin/books/:id/cover', { ...admin, bodyLimit: 20 * 1_048_576 }, async req => {
     const r = row((req.params as any).id, true)
@@ -254,7 +319,7 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
     renameSync(tmp, bookFile(booksDir, dataDir, path))
     db.transaction(() => {
       db.prepare(`insert into books(id, path, category, title, authors, author_sort, series, description, language, year, format, size_bytes, has_cover, added_at, missing) values (?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)`)
-        .run(id, path, 'Subidos', named.title.slice(0, 400), JSON.stringify(named.authors), named.authors.join(' & '), named.series, inside?.description ?? null, inside?.language ?? null, inside?.year ?? null, format, size, now, HIDDEN)
+        .run(id, path, UNSORTED, named.title.slice(0, 400), JSON.stringify(named.authors), named.authors.join(' & '), named.series, inside?.description ?? null, inside?.language ?? null, inside?.year ?? null, format, size, now, HIDDEN)
       index(id, [...new Set([named.title, name])].join(' '))
       log(req, 'Subir', named.title)
     })()
@@ -320,21 +385,22 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
   })
   const copies = join(dataDir, 'backups')
   app.post('/admin/backup', admin, async req => { const name = await backup(db, copies); log(req, 'Copia de seguridad', name); return { name } })
-  app.get('/admin/log', admin, async () => db.prepare('select l.id, l.action, l.detail, l.at, u.username from admin_log l left join users u on u.id = l.user_id order by l.id desc limit 200').all())
+  app.get('/admin/log', admin, async req => db.prepare('select l.id, l.action, l.detail, l.at, u.username from admin_log l left join users u on u.id = l.user_id where l.id < ? order by l.id desc limit 200').all(Number(first(req.query).before) || Number.MAX_SAFE_INTEGER))
 
   app.get('/admin/overview', admin, async (req): Promise<Overview> => {
     const n = (sql: string, ...a: unknown[]) => (db.prepare(sql).pluck().get(...a) as number) ?? 0
     const count = (f: string) => n(`select count(*) from books b left join edits e on e.book_id = b.id left join faults f on f.book_id = b.id where ${FILTERS[f]}`)
     const week = Date.now() - 7 * 86_400_000, disk = await statfs(dataDir), last = backups(copies)[0]
     const popular = db.prepare('select r.book_id as id, count(distinct r.user_id) as readers, sum(r.seconds) as s from reading_sessions r join books b on b.id = r.book_id and b.missing = 0 where r.started_at > ? group by r.book_id order by readers desc, s desc limit 5').all(Date.now() - 30 * 86_400_000) as any[]
+    const days = db.prepare('select day, sum(seconds) as seconds, count(distinct user_id) as readers, count(distinct book_id) as books from reading_sessions where started_at > ? group by day order by day').all(Date.now() - 30 * 86_400_000) as Overview['days']
     const books = new Map(summariesByIds(db, req.user.id, popular.map(p => p.id)).map(b => [b.id, b]))
     return {
       books: n('select count(*) from books where missing = 0'), epub: n("select count(*) from books where missing = 0 and format = 'epub'"), pdf: n("select count(*) from books where missing = 0 and format = 'pdf'"),
-      hidden: count('hidden'), missing: count('missing'), noCover: count('nocover'), edited: count('edited'), sent: count('sent'), faults: count('faults'),
+      hidden: count('hidden'), missing: count('missing'), noCover: count('nocover'), edited: count('edited'), sent: count('sent'), faults: count('faults'), noAuthor: count('noauthor'), noAbout: count('noabout'), noYear: count('noyear'), noCategory: count('nocategory'), unread: count('unread'), repeated: count('repeated'),
       bytes: n('select sum(size_bytes) from books where missing <> 1'), freeBytes: disk.bavail * disk.bsize,
       users: n('select count(*) from users where active = 1'), activeUsers: n('select count(*) from users where last_seen_at > ?', week), secondsWeek: n('select sum(seconds) from reading_sessions where started_at > ?', week),
       requests: n("select count(*) from requests where status = 'pending'"), reports: n("select count(*) from reports where status = 'pending'"), reviews: n('select count(*) from reviews where removed = 0'),
-      ...(last ? { lastBackup: last.slice(5, 15) } : {}), check, popular: popular.flatMap(p => { const book = books.get(p.id); return book ? [{ book, readers: p.readers }] : [] }),
+      ...(last ? { lastBackup: last.slice(5, 15) } : {}), check, days, popular: popular.flatMap(p => { const book = books.get(p.id); return book ? [{ book, readers: p.readers }] : [] }),
     }
   })
 }

@@ -52,9 +52,13 @@ export interface Report { id: string; kind: ReportKind; note?: string; status: '
 export interface ManagedBook extends BookDetail { state: 'visible' | 'hidden' | 'missing'; edited: boolean; sent: boolean; newFile: boolean; hasCover: boolean; path: string; fault?: string; reports: number; readers: number }
 export interface Overview {
   books: number; epub: number; pdf: number; hidden: number; missing: number; noCover: number; edited: number; sent: number; faults: number
+  noAuthor: number; noAbout: number; noYear: number; noCategory: number; unread: number; repeated: number
   bytes: number; freeBytes: number; users: number; activeUsers: number; secondsWeek: number
   requests: number; reports: number; reviews: number
   lastBackup?: string; check: { running: boolean; done: number; total: number; at?: number }
+  /** What was read each of the last days, among everyone. Those without reading are not there. */
+  days: { day: string; seconds: number; readers: number; books: number }[]
   popular: { book: BookSummary; readers: number }[]
 }
+export interface Device { id: string; device?: string; createdAt: number; usedAt?: number; current: boolean }
 export interface Recommendation { id: string; from: string; book: BookSummary; note?: string; createdAt: number }

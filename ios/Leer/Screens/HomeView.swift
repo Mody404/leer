@@ -3,12 +3,13 @@ import SwiftUI
 
 /// The parts of the first screen that can be moved or hidden.
 enum HomePart: String, CaseIterable {
-    case current = "curso", goal = "meta", wished = "quiero", ideas = "parati", forgotten = "olvidados", surprise = "sorpresa", quote = "frase", mine = "tus-autores", new = "recientes"
+    case current = "curso", goal = "meta", wished = "quiero", series = "series", ideas = "parati", forgotten = "olvidados", surprise = "sorpresa", quote = "frase", mine = "tus-autores", new = "recientes"
     var name: String {
         switch self {
         case .current: return tr("También en curso")
         case .goal: return tr("Meta diaria")
         case .wished: return tr("Quiero leer")
+        case .series: return tr("Sigue tus series")
         case .ideas: return tr("Para ti")
         case .forgotten: return tr("Los dejaste a medias")
         case .surprise: return tr("Sorpréndeme con un libro")
@@ -36,6 +37,11 @@ struct HomeView: View {
     @State private var ideasFor = ""
     @State private var thinking = false
     @State private var forgotten: [Book] = []
+    /// What had changed when the forgotten ones were last looked for.
+    @State private var forgottenAt = -1
+    @State private var sequels: [Book] = []
+    /// How long the first book will still take, and which one that was.
+    @State private var forecast: (book: String, left: Forecast)?
     @State private var week: [DayAmount] = []
     @State private var streak = 0
     @State private var choosing = false
@@ -56,17 +62,15 @@ struct HomeView: View {
         return (pending.map { [$0] } ?? []) + known
     }
     private var others: [Book] { Array(current.dropFirst()) }
+    /// With room for both, the goal goes beside the book.
+    private var beside: Bool { wide == .regular && !letters.isAccessibilitySize && home != nil && !current.isEmpty && parts.contains(.goal) }
+    /// Between one block and the next. Each brings its own, so that one with nothing to show leaves no hole.
+    fileprivate static let gap: CGFloat = 26
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                // On an iPad the tabs are at the top, and these beside them would push some out of sight.
-                if wide == .regular { HStack(spacing: 10) { ways.labelStyle(.titleAndIcon).font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(minHeight: 40).foregroundStyle(Color.ink).background(Color.surface, in: Capsule()) } }
-                if !problem.isEmpty { Trouble(text: problem) { await load() } }
-                if home == nil && pending == nil && problem.isEmpty { placeholder }
-                if let first = current.first { hero(first) }
-                if home != nil, current.isEmpty { empty }
-                if !hintsSeen, home != nil { hints }
+            VStack(alignment: .leading, spacing: 0) {
+                Group { top }.padding(.bottom, Self.gap)
                 ForEach(parts, id: \.self) { p in part(p) }
                 if home != nil {
                     Button { arranging = true } label: { Label(tr("Elegir qué sale aquí"), systemImage: "slider.horizontal.3").font(.footnote).foregroundStyle(Color.quiet).frame(maxWidth: .infinity, minHeight: 44) }
@@ -80,13 +84,31 @@ struct HomeView: View {
             ToolbarItemGroup(placement: .navigationBarTrailing) { if wide != .regular { ways } }
         }
         .sheet(isPresented: $arranging) { ArrangeHome(saved: $saved) }
-        .refreshable { await load() }
+        .refreshable { await load(again: true) }
         .whenBack(!problem.isEmpty) { await load() }
         .task(id: model.changes) { await loadIfNeeded() }
         .onChange(of: goal) { _ in Task { await loadTime() } }
+        // A part just put back has nothing in it yet.
+        .onChange(of: saved) { _ in if home != nil { Task { await loadRest(again: false) } } }
+    }
+
+    @ViewBuilder private var top: some View {
+        // On an iPad these have room to say what they are.
+        if wide == .regular { HStack(spacing: 10) { ways.labelStyle(.titleAndIcon).font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(minHeight: 40).foregroundStyle(Color.ink).background(Color.surface, in: Corners.pill) } }
+        if !problem.isEmpty { Trouble(text: problem) { await load() } }
+        if home == nil && pending == nil && problem.isEmpty { placeholder }
+        if let first = current.first {
+            if beside { HStack(alignment: .top, spacing: 16) { hero(first); goalCard(tall: true).frame(width: 260) }.fixedSize(horizontal: false, vertical: true) } else { hero(first) }
+        }
+        if home != nil, current.isEmpty { empty }
+        if !hintsSeen, home != nil { hints }
     }
 
     @ViewBuilder private func part(_ p: HomePart) -> some View {
+        // These two only know by themselves whether they have anything to show.
+        if p == .quote { QuoteOfTheDay() } else if p == .mine { NewsOfMine(books: home?.recentlyAdded ?? []) } else { Group { block(p) }.padding(.bottom, Self.gap) }
+    }
+    @ViewBuilder private func block(_ p: HomePart) -> some View {
         switch p {
         case .current:
             if !others.isEmpty {
@@ -96,12 +118,26 @@ struct HomeView: View {
                     }
                 }
             }
-        case .goal: if home != nil { goalCard }
+        case .goal: if home != nil, !beside { goalCard(tall: false) }
         case .wished:
             if !model.wished.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     NavigationLink(value: Room.wished) { heading(tr("Quiero leer"), more: true) }
                     covers { ForEach(model.wished.prefix(15)) { b in NavigationLink(value: b) { Cover(book: b) }.bookMenu(b) } }
+                }
+            }
+        case .series:
+            if !sequels.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    NavigationLink(value: Room.auto(.sequels)) { heading(tr("Sigue tus series"), more: true) }
+                    covers {
+                        ForEach(sequels) { b in
+                            NavigationLink(value: b) {
+                                VStack(alignment: .leading, spacing: 8) { Cover(book: b); Text(b.series ?? "").font(.caption).foregroundStyle(Color.quiet).lineLimit(2).multilineTextAlignment(.leading).frame(width: 104, alignment: .leading) }
+                            }
+                            .bookMenu(b) { leaveOut(b) }
+                        }
+                    }
                 }
             }
         case .ideas: ideasRow
@@ -124,8 +160,7 @@ struct HomeView: View {
                 Button { surprise() } label: { Label(choosing ? tr("Buscando…") : tr("Sorpréndeme con un libro"), systemImage: "shuffle").frame(maxWidth: .infinity) }
                     .buttonStyle(Filled(secondary: true)).disabled(choosing)
             }
-        case .quote: QuoteOfTheDay()
-        case .mine: NewsOfMine(books: home?.recentlyAdded ?? [])
+        case .quote, .mine: EmptyView()
         case .new:
             if let new = home?.recentlyAdded, !new.isEmpty {
                 row(tr("Recién llegados")) { ForEach(new) { b in NavigationLink(value: b) { Cover(book: b) }.bookMenu(b) } }
@@ -172,49 +207,50 @@ struct HomeView: View {
         // With very large letters the words need the whole width.
         let layout: AnyLayout = letters.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 18)) : AnyLayout(HStackLayout(alignment: .top, spacing: 18))
         return layout {
-            NavigationLink(value: b) { Cover(book: b, width: wide == .regular ? 150 : 116) }.bookMenu(b)
+            NavigationLink(value: b) { Cover(book: b, width: wide == .regular ? 150 : 116) }.buttonStyle(Pressed()).bookMenu(b)
             VStack(alignment: .leading, spacing: 6) {
                 Text(b.title).font(.title(.title3)).lineLimit(3)
                 Text(b.authors.joined(separator: ", ")).font(.subheadline).foregroundStyle(Color.quiet).lineLimit(2)
                 Spacer(minLength: 6)
-                HStack(spacing: 10) { Meter(value: progress(b)); Text(Format.percent(progress(b))).font(.footnote).monospacedDigit().foregroundStyle(Color.quiet) }
+                HStack(spacing: 10) { Meter(value: progress(b)); Text(Format.percent(progress(b))).font(.footnote).monospacedDigit().foregroundStyle(Color.quiet).rolls(on: progress(b)) }
+                if let f = forecast, f.book == b.id { Text(f.left.time).font(.footnote).foregroundStyle(Color.quiet) }
                 Button { model.read(b) } label: { Label(tr("Continuar"), systemImage: "book.fill") }.buttonStyle(Filled()).padding(.top, 6)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
         .card()
-        .frame(maxWidth: 680, alignment: .leading)
     }
 
     private var today: Int { week.last?.seconds ?? 0 }
 
-    private var goalCard: some View {
+    private func goalCard(tall: Bool) -> some View {
         let reached = today >= goal * 60
+        let column = tall || letters.isAccessibilitySize
+        let layout: AnyLayout = column ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) : AnyLayout(HStackLayout(alignment: .center, spacing: 18))
         return Menu {
             Picker(tr("Meta diaria"), selection: $goal) { ForEach([10, 15, 20, 30, 45, 60, 90, 120], id: \.self) { Text(tr("\($0) minutos al día")).tag($0) } }
         } label: {
-            goalLayout {
+            layout {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         if reached { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.leaf) }
                         Text(reached ? tr("Meta de hoy cumplida") : tr("Hoy en este dispositivo")).foregroundStyle(Color.ink)
                     }
                     .font(.subheadline.weight(.medium))
-                    Text(tr("\(today / 60) de \(goal) minutos")).font(.footnote).foregroundStyle(Color.quiet)
+                    Text(tr("\(today / 60) de \(goal) minutos")).font(.footnote).foregroundStyle(Color.quiet).rolls(on: [today / 60, goal])
                     if streak > 0 { Text(streakText).font(.footnote).foregroundStyle(Color.quiet) }
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                WeekChart(days: week, goal: goal * 60).frame(width: 128, height: 58)
+                WeekChart(days: week, goal: goal * 60).frame(maxWidth: tall ? .infinity : 128).frame(height: tall ? 92 : 58)
             }
-            .card()
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: 680, alignment: .leading)
+        // As tall as the book beside it, wherever the menu decides to end.
+        .frame(maxHeight: tall ? .infinity : nil, alignment: .top)
+        .card()
         .accessibilityLabel(goalSpoken)
         .accessibilityHint(tr("Cambia la meta"))
-    }
-    private var goalLayout: AnyLayout {
-        letters.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) : AnyLayout(HStackLayout(alignment: .center, spacing: 18))
     }
     private var goalSpoken: String {
         let now = tr("Meta diaria: \(today / 60) de \(goal) minutos")
@@ -248,15 +284,9 @@ struct HomeView: View {
         }
     }
 
-    private func heading(_ title: String, more: Bool) -> some View {
-        HStack(spacing: 6) {
-            Text(title).font(.headline).foregroundStyle(Color.ink)
-            if more { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet).accessibilityHidden(true) }
-        }
-        .accessibilityAddTraits(.isHeader)
-    }
+    private func heading(_ title: String, more: Bool) -> some View { Heading(title: title, more: more) }
     private func covers(@ViewBuilder _ content: () -> some View) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) { LazyHStack(alignment: .top, spacing: 16) { content() }.padding(.horizontal, 20).padding(.bottom, 14) }
+        ScrollView(.horizontal, showsIndicators: false) { LazyHStack(alignment: .top, spacing: 16) { content() }.buttonStyle(Pressed()).padding(.horizontal, 20).padding(.bottom, 14) }
             .padding(.horizontal, -20)
     }
     private func row(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
@@ -267,8 +297,16 @@ struct HomeView: View {
 
     /// Coming back from a book's page is no reason to ask for everything again.
     private func loadIfNeeded() async {
-        if let seen, seen.changes == model.changes, Date().timeIntervalSince(seen.at) < 300, home != nil, problem.isEmpty { await loadTime(); await think(again: false); return }
+        if let seen, seen.changes == model.changes, Date().timeIntervalSince(seen.at) < 300, home != nil, problem.isEmpty { await loadTime(); await loadRest(again: false); return }
         await load()
+    }
+    /// The first thing is what costs least to answer; looking through all the books begun goes last. What was left half done when the
+    /// person went to another screen is taken up again on coming back.
+    private func loadRest(again: Bool) async {
+        if again { forgottenAt = -1 }
+        await think(again: false)
+        await followSeries(again: again)
+        await findForgotten()
     }
 
     private func loadTime() async {
@@ -282,9 +320,14 @@ struct HomeView: View {
         var ended: Set<String> = []
         for b in home?.continueReading ?? [] where waiting[b.id] != nil { if await store.position(b.id)?.finished == true { ended.insert(b.id) } }
         unsent = waiting; pending = last; gone = ended
+        await foresee()
+    }
+    private func foresee() async {
+        guard let b = current.first, let store = model.store, let seconds = BookClock.load(user: model.user?.id ?? 0, book: b.id)?.total else { forecast = nil; return }
+        forecast = Forecast(progress: progress(b), seconds: Double(seconds), lately: await store.dailySeconds(last: 7, until: Day.today()), today: Day.today()).map { (b.id, $0) }
     }
 
-    private func load() async {
+    private func load(again: Bool = false) async {
         guard let api = model.api else { return }
         let changes = model.changes
         // What was there last time, while the news arrive.
@@ -296,20 +339,28 @@ struct HomeView: View {
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.2)) { home = h; problem = "" }
             seen = (changes, Date())
-            await findForgotten(api)
+            // At once: a moment later someone else may have signed in, and the file would be theirs.
             try? JSONEncoder().encode(h).write(to: model.file("inicio"), options: .atomic)
-            await think(again: false)
+            await loadTime()
+            await loadRest(again: again)
         } catch is CancellationError {} catch let e as URLError where e.code == .cancelled {} catch {
             problem = model.message(error)
         }
     }
 
-    private func findForgotten(_ api: API) async {
-        guard parts.contains(.forgotten) else { return }
-        var q = Query(); q.status = .inProgress
-        guard let all = try? await everything(q, upTo: 300, books: { try await api.books($0, page: $1) }) else { return }
-        // Read here and not sent yet is not forgotten.
-        forgotten = Array(Forgotten.find(in: all).filter { unsent[$0.id] == nil && $0.id != pending?.id }.prefix(12))
+    private func findForgotten() async {
+        let now = model.changes
+        guard parts.contains(.forgotten), forgottenAt != now, let all = try? await model.begun(), !Task.isCancelled else { return }
+        forgotten = Array(Forgotten.find(in: all).filter { $0.id != pending?.id }.prefix(12))
+        forgottenAt = now
+    }
+    private func followSeries(again: Bool) async {
+        guard parts.contains(.series), let found = try? await model.sequels(again: again), !Task.isCancelled, found != sequels else { return }
+        withAnimation(.easeOut(duration: 0.2)) { sequels = found }
+    }
+    private func leaveOut(_ b: Book) {
+        withAnimation(.easeOut(duration: 0.2)) { sequels.removeAll { $0.id == b.id } }
+        model.leaveOut(b)
     }
 
     /// Suggestions cost the server a good few questions: they are asked for once a day, or when what is being read changes.
@@ -383,7 +434,7 @@ private struct WeekChart: View {
                                 .frame(height: max(3, g.size.height * CGFloat(Double(d.seconds) / top)))
                         }
                     }
-                    .frame(height: g.size.height, alignment: .bottom)
+                    .frame(height: g.size.height, alignment: .bottom).springs(on: goal)
                     Path { p in p.move(to: CGPoint(x: 0, y: line)); p.addLine(to: CGPoint(x: g.size.width, y: line)) }
                         .stroke(Color.quiet.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
                 }
@@ -402,11 +453,11 @@ struct ArrangeHome: View {
     var body: some View {
         let now = Arrangement(saved, all: HomePart.ids)
         NavigationStack {
-            List {
+            PageList {
                 Section {
                     ForEach(now.parts) { p in
                         let shown = Binding<Bool>(get: { p.shown }, set: { set(p.id, $0) })
-                        Toggle(HomePart(rawValue: p.id)?.name ?? p.id, isOn: shown).tint(Color.leaf)
+                        Toggle(HomePart(rawValue: p.id)?.name ?? p.id, isOn: shown).tint(Color.leaf).toggleStyle(.switch) // the one that surely answers while the lines can be dragged
                     }
                     .onMove { from, to in
                         var a = now
@@ -481,6 +532,7 @@ private struct QuoteOfTheDay: View {
     var body: some View {
         VStack(spacing: 0) {
             if let mark, let book {
+                // The lines of a sentence are easier to follow when they are not as long as an iPad.
                 VStack(alignment: .leading, spacing: 10) {
                     Button { model.read(book, at: mark.location) } label: {
                         VStack(alignment: .leading, spacing: 10) {
@@ -496,12 +548,13 @@ private struct QuoteOfTheDay: View {
                     }
                     .buttonStyle(.plain).foregroundStyle(Color.quiet).padding(.leading, -12).padding(.bottom, -8)
                 }
-                .card().frame(maxWidth: 680, alignment: .leading)
+                .frame(maxWidth: 640, alignment: .leading).card().padding(.bottom, HomeView.gap)
             }
         }
         .task(id: "\(model.changes)-\(turn)") {
             let all = await model.store?.highlights() ?? []
-            guard let m = Quote.ofTheDay(all, day: Day.today(), after: turn), let b = await model.book(m.bookId) else { if !Task.isCancelled, all.isEmpty { mark = nil }; return }
+            guard let m = Quote.ofTheDay(all, day: Day.today(), after: turn) else { if !Task.isCancelled { mark = nil }; return }
+            guard let b = await model.book(m.bookId) else { return }
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.2)) { mark = m; book = b }
             picture = QuoteCard.picture(text: m.text ?? "", book: b, dark: scheme == .dark)
@@ -515,12 +568,13 @@ private struct NewsOfMine: View {
     @EnvironmentObject private var model: AppModel
     @State private var shown: [Book] = []
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 0) {
             if !shown.isEmpty {
-                Text(tr("Novedades de tus autores")).font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                Heading(title: tr("Novedades de tus autores")).padding(.bottom, 12)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 16) { ForEach(shown) { b in NavigationLink(value: b) { Cover(book: b) }.buttonStyle(.plain).bookMenu(b) } }.padding(.bottom, 10)
+                    LazyHStack(alignment: .top, spacing: 16) { ForEach(shown) { b in NavigationLink(value: b) { Cover(book: b) }.buttonStyle(Pressed()).bookMenu(b) } }.padding(.horizontal, 20).padding(.bottom, 14)
                 }
+                .padding(.horizontal, -20).padding(.bottom, HomeView.gap)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

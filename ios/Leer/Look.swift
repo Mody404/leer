@@ -58,6 +58,8 @@ enum Corners: String, CaseIterable { case square, soft, round
         }
     }
     var block: CGFloat { self == .square ? 0 : self == .soft ? 18 : 24 }
+    /// For buttons and labels: round ends, unless nothing is round.
+    static var pill: AnyShape { Appearance.shared.corners == .square ? AnyShape(Rectangle()) : AnyShape(Capsule()) }
 }
 
 /// How the person wants the app to look, on this device.
@@ -147,15 +149,16 @@ extension Font {
 struct Filled: ButtonStyle {
     var secondary = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var still
     func makeBody(configuration: Configuration) -> some View {
-        let square = Appearance.shared.corners == .square
-        let shape: AnyShape = square ? AnyShape(Rectangle()) : AnyShape(Capsule())
-        return configuration.label
+        configuration.label
             .font(.callout.weight(.semibold))
             .padding(.horizontal, 18).padding(.vertical, 8).frame(minHeight: 48)
-            .background(secondary ? Color.surface : Color.ink, in: shape)
+            .background(secondary ? Color.surface : Color.ink, in: Corners.pill)
             .foregroundStyle(secondary ? Color.ink : Color.onInk)
-            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.75 : 1)
+            .scaleEffect(configuration.isPressed && !still ? 0.96 : 1)
+            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.8 : 1)
+            .animation(still ? nil : Motion.touch, value: configuration.isPressed)
     }
 }
 
@@ -163,6 +166,8 @@ struct Filled: ButtonStyle {
 struct Cover: View {
     let book: Book
     var width: CGFloat = 104
+    /// Told of the picture once there is one.
+    var arrived: ((UIImage) -> Void)?
     @State private var image: UIImage?
     @State private var imageOf = ""
     @Environment(\.accessibilityReduceMotion) private var still
@@ -205,10 +210,11 @@ struct Cover: View {
     private func load() async {
         Covers.shared.hear(book)
         if imageOf != book.id { image = nil; imageOf = book.id }
-        if let ready = Covers.shared.cached(book.id, width: size) { image = ready; return }
+        if let ready = Covers.shared.cached(book.id, width: size) { image = ready; arrived?(ready); return }
         let found = await Covers.shared.cover(book.id, width: size)
         guard !Task.isCancelled else { return }
         withAnimation(still ? nil : .easeOut(duration: 0.2)) { image = found }
+        if let found { arrived?(found) }
     }
 }
 
@@ -218,7 +224,19 @@ struct Meter: View {
         GeometryReader { g in
             Capsule().fill(Color.soft).overlay(alignment: .leading) { Capsule().fill(Color.leaf).frame(width: g.size.width * min(1, max(0, value))) }
         }
-        .frame(height: 4).accessibilityHidden(true)
+        .frame(height: 4).springs(on: value).accessibilityHidden(true)
+    }
+}
+
+/// The name of a row of books, and whether it leads to more of them.
+struct Heading: View {
+    let title: String
+    var more = false
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title).font(.headline).foregroundStyle(Color.ink).multilineTextAlignment(.leading).accessibilityAddTraits(.isHeader)
+            if more { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet).accessibilityHidden(true) }
+        }
     }
 }
 
@@ -267,7 +285,6 @@ extension Blank where Action == EmptyView {
     init(icon: String, title: String, text: String = "") { self.init(icon: icon, title: title, text: text) { EmptyView() } }
 }
 
-/// Something did not work, and the way to try again.
 /// Tries again what had failed when the app comes back to the screen.
 private struct WhenBack: ViewModifier {
     let failed: Bool
@@ -281,6 +298,7 @@ extension View {
     func whenBack(_ failed: Bool, _ load: @escaping () async -> Void) -> some View { modifier(WhenBack(failed: failed, load: load)) }
 }
 
+/// Something did not work, and the way to try again.
 struct Trouble: View {
     let text: String
     let retry: () async -> Void
@@ -306,7 +324,7 @@ struct Chip: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) { ChipLabel(text: text, icon: icon, removes: removes) }
-            .buttonStyle(.plain)
+            .buttonStyle(Pressed())
             .accessibilityLabel(removes ? tr("Quitar el filtro \(text)") : text)
     }
 }
@@ -315,8 +333,6 @@ struct ChipLabel: View {
     var icon: String?
     var removes = false
     var body: some View {
-        let square = Appearance.shared.corners == .square
-        let shape: AnyShape = square ? AnyShape(Rectangle()) : AnyShape(Capsule())
         HStack(spacing: 6) {
             if let icon { Image(systemName: icon).imageScale(.small) }
             Text(text).lineLimit(1)
@@ -325,7 +341,7 @@ struct ChipLabel: View {
         .font(.subheadline.weight(.medium))
         .foregroundStyle(removes ? Color.onInk : Color.ink)
         .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 38)
-        .background(removes ? Color.ink : Color.surface, in: shape)
+        .background(removes ? Color.ink : Color.surface, in: Corners.pill)
         .contentShape(Rectangle())
     }
 }
@@ -362,9 +378,19 @@ private struct Card: ViewModifier {
     }
 }
 
+/// A form, or a list, on the paper of the app and not on the grey of the system.
+struct PageForm<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View { Form { Group { content() }.listRowBackground(Color.surface) }.scrollContentBackground(.hidden).background(Color.page) }
+}
+struct PageList<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View { List { Group { content() }.listRowBackground(Color.surface) }.scrollContentBackground(.hidden).background(Color.page) }
+}
+
 /// Screens that do not depend on a book.
 enum Room: Hashable {
-    case genres, writers, wished, notebook, words, lists, liked, list(String), year, achievements, profile, requests, asking(String), notices, duel
+    case genres, writers, wished, notebook, words, lists, liked, list(String), auto(AutoList), year, achievements, profile, requests, asking(String), notices, duel
     @MainActor @ViewBuilder var view: some View {
         switch self {
         case .genres: GenresView()
@@ -375,6 +401,7 @@ enum Room: Hashable {
         case .lists: ListsView()
         case .liked: LikedView()
         case .list(let id): ListView(id: id)
+        case .auto(let list): AutoListView(list: list)
         case .year: YearView()
         case .achievements: AchievementsView()
         case .duel: DuelView()

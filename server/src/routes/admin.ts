@@ -4,7 +4,8 @@ import type { AdminUser } from '../../../shared/api'
 import type { Ctx } from '../app'
 import { checkPassword, createUser, setPassword } from '../auth'
 import { HttpError } from '../errors'
-import { scanLibrary } from '../scan'
+import { note } from '../library'
+import { scanSoon } from '../scan'
 
 const Create = z.object({ username: z.string(), password: z.string(), role: z.enum(['admin', 'user']) })
 const Patch = z.object({ active: z.boolean().optional(), password: z.string().optional(), role: z.enum(['admin', 'user']).optional() })
@@ -30,6 +31,7 @@ export default function adminRoutes(app: FastifyInstance, { db, auth, booksDir, 
   app.post('/admin/users', pre, async req => {
     const body = Create.parse(req.body)
     const user = await createUser(db, body)
+    note(db, req.user.id, 'Crear usuario', user.username)
     return one(user.id)
   })
 
@@ -43,15 +45,20 @@ export default function adminRoutes(app: FastifyInstance, { db, auth, booksDir, 
     if (body.active !== undefined) db.prepare('update users set active = ? where id = ?').run(body.active ? 1 : 0, id)
     if (body.password !== undefined) await setPassword(db, id, body.password)
     if (body.password !== undefined || body.active === false) for (const t of ['sessions', 'codes']) db.prepare(`delete from ${t} where user_id = ?`).run(id)
+    if (body.role && body.role !== user.role) note(db, req.user.id, body.role === 'admin' ? 'Hacer administrador' : 'Quitar administración', user.username)
+    if (body.active !== undefined && body.active !== user.active) note(db, req.user.id, body.active ? 'Activar usuario' : 'Desactivar usuario', user.username)
+    if (body.password !== undefined) note(db, req.user.id, 'Cambiar contraseña', user.username)
     return one(id)
   })
 
   app.delete('/admin/users/:id', pre, async req => {
     const id = Number((req.params as any).id)
-    if (isLastAdmin(one(id))) throw new HttpError(400, LAST_ADMIN)
+    const user = one(id)
+    if (isLastAdmin(user)) throw new HttpError(400, LAST_ADMIN)
     db.prepare('delete from users where id = ?').run(id)
+    note(db, req.user.id, 'Borrar usuario', user.username)
     return { ok: true }
   })
 
-  app.post('/admin/rescan', pre, async () => scanLibrary(db, booksDir, dataDir))
+  app.post('/admin/rescan', pre, async () => scanSoon(db, booksDir, dataDir))
 }

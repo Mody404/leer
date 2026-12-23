@@ -11,6 +11,8 @@ struct ProfileView: View {
     @State private var change: TasteChange?
     @State private var picture: Image?
     @State private var problem = ""
+    /// What had changed when it was last worked out: it takes some thirty questions.
+    @State private var seen = -1
 
     var body: some View {
         ScrollView {
@@ -26,7 +28,7 @@ struct ProfileView: View {
         .toolbar { if let picture { ShareLink(item: picture, preview: SharePreview(tr("Tu perfil de lector"), image: picture)) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel(tr("Compartir tu perfil")) } }
         .refreshable { await load() }
         .whenBack(!problem.isEmpty) { await load() }
-        .task(id: model.changes) { await load() }
+        .task(id: model.changes) { if seen != model.changes { await load() } }
     }
 
     @ViewBuilder private func content(_ p: ReaderProfile) -> some View {
@@ -130,10 +132,11 @@ struct ProfileView: View {
 
     private func load() async {
         guard let api = model.api, let store = model.store else { return }
-        let day = Day.today(), tastes = await store.tastes(), hidden = await store.hiddenSuggestions()
+        let changes = model.changes, day = Day.today(), tastes = await store.tastes(), hidden = await store.hiddenSuggestions()
         do {
             let h = try await api.history(day: day)
             guard !Task.isCancelled else { return }
+            seen = -1
             profile = ReaderProfile(finished: h.finished, reading: h.reading, tastes: tastes); problem = ""
             async let compared: Void = compare(api)
             if let p = profile { await draw(p, h) }
@@ -144,6 +147,7 @@ struct ProfileView: View {
             guard !Task.isCancelled else { return }
             // One in both places would be the same book twice.
             chosen = Array(found.0.prefix(8)); different = found.1.filter { s in !chosen.contains { $0.id == s.id } }; picking = false
+            seen = changes
         } catch { if !Task.isCancelled, profile == nil { problem = model.message(error) } }
     }
 }

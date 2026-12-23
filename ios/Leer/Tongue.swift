@@ -28,12 +28,13 @@ import SwiftUI
 struct TongueView: View {
     @ObservedObject private var tongue = Tongue.shared
     var body: some View {
-        List {
+        PageList {
             Section {
                 row(tr("El del dispositivo"), nil)
                 ForEach(Language.known, id: \.self) { c in row(Tongue.name(c), c) }
             } footer: { Text(tr("Cambia los textos de la app. Los libros siguen en su idioma.")) }
         }
+        .settles(on: tongue.code)
         .navigationTitle(tr("Idioma de la app"))
     }
     private func row(_ name: String, _ code: String?) -> some View {

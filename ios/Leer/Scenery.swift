@@ -2,7 +2,7 @@ import LeerCore
 import SwiftUI
 
 /// Simple landscapes drawn over a colour, always in white and faint, so that what is written on top can be read.
-enum Landscape: CaseIterable { case waves, hills, windows, moon, leaves, plain }
+enum Landscape: CaseIterable { case waves, hills, windows, moon, leaves, books, plain }
 
 struct Scenery: View {
     let kind: Landscape
@@ -45,6 +45,16 @@ struct Scenery: View {
                     p.addQuadCurve(to: CGPoint(x: x + 4, y: h - tall), control: CGPoint(x: x - bend, y: h - tall * 0.55))
                     p.addQuadCurve(to: CGPoint(x: x, y: h), control: CGPoint(x: x + bend, y: h - tall * 0.45)); g.fill(p, with: faint)
                 }
+            case .books:
+                // A few on a shelf, the last one leaning on the rest.
+                let unit: Double = short * 0.09
+                var x: Double = w - unit * 9.4
+                for (wide, tall) in [(1.2, 5.2), (0.9, 4.3), (1.5, 6.0), (1.0, 4.8), (1.3, 5.5)] as [(Double, Double)] {
+                    g.fill(Path(CGRect(x: x, y: h - tall * unit, width: wide * unit, height: tall * unit)), with: faint)
+                    x += (wide + 0.18) * unit
+                }
+                var last = Path(); last.addLines([CGPoint(x: x + unit * 0.7, y: h), CGPoint(x: x + unit * 1.7, y: h), CGPoint(x: x + unit * 0.9, y: h - unit * 4.7), CGPoint(x: x - unit * 0.1, y: h - unit * 4.5)]); last.closeSubpath()
+                g.fill(last, with: faint)
             case .plain: break
             }
         }
@@ -87,7 +97,7 @@ extension Genre {
         case .fantasia, .historica, .viajes, .clasicos, .historia: return .hills
         case .cienciaFiccion, .terror, .infantil: return .moon
         case .crecimiento, .poesia, .cocina, .ciencia: return .leaves
-        default: return .plain
+        case .narrativa, .ensayo, .biografia, .humor: return .books
         }
     }
 }
@@ -109,7 +119,7 @@ struct Pressed: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var still
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.scaleEffect(configuration.isPressed && !still ? 0.96 : 1).opacity(configuration.isPressed ? 0.88 : 1)
-            .animation(still ? nil : .spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+            .animation(still ? nil : Motion.touch, value: configuration.isPressed)
     }
 }
 

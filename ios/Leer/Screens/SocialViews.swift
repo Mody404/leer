@@ -17,7 +17,7 @@ struct RequestsView: View {
     private var text: String { typed.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        List {
+        PageList {
             if unsupported { Blank(icon: "tray", title: tr("Tu servidor aún no admite peticiones"), text: tr("Hay que actualizarlo.")).listRowBackground(Color.clear) } else {
                 Section {
                     HStack(spacing: 8) {
@@ -39,8 +39,7 @@ struct RequestsView: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden).background(Color.page)
-        .animation(.easeOut(duration: 0.2), value: found).animation(.easeOut(duration: 0.2), value: mine)
+        .settles(on: found).settles(on: mine)
         .navigationTitle(tr("Pedir un libro"))
         .task { await load(); if mine.isEmpty { writing = true } }
         .refreshable { await load() }
@@ -137,12 +136,13 @@ struct AllRequestsView: View {
     @State private var refusing: BookRequest?
     @State private var reply = ""
     var body: some View {
-        List {
+        PageList {
             if !problem.isEmpty { Trouble(text: problem) { await load() } }
             section(tr("Pendientes"), all.filter { $0.status == .pending })
             section(tr("Contestadas"), all.filter { $0.status != .pending })
         }
         .overlay { if ready, all.isEmpty { Blank(icon: "tray", title: tr("Nadie ha pedido nada")) } }
+        .settles(on: all)
         .navigationTitle(tr("Peticiones"))
         .task { await load() }.refreshable { await load() }
         .alert(tr("¿Por qué no?"), isPresented: Binding<Bool>(get: { refusing != nil }, set: { if !$0 { refusing = nil } })) {
@@ -184,7 +184,7 @@ struct RecommendSheet: View {
     @State private var problem = ""
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section { BookLine(book: book) }
                 if ready, people.isEmpty { Text(tr("No hay nadie más en tu servidor.")).foregroundStyle(Color.quiet) }
                 if !people.isEmpty {
@@ -196,12 +196,13 @@ struct RecommendSheet: View {
                     }
                     Section { TextField(tr("Dile por qué, si quieres"), text: $note, axis: .vertical).lineLimit(1...5) }
                 }
-                if !problem.isEmpty { Text(problem).foregroundStyle(.red) }
+                if !problem.isEmpty { Wrong(text: problem) }
             }
+            .settles(on: chosen).settles(on: people).settles(on: problem)
             .navigationTitle(tr("Recomendar")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("Cancelar")) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button(tr("Enviar")) { send() }.disabled(chosen == nil || sending) }
+                ToolbarItem(placement: .confirmationAction) { Button { send() } label: { DoingLabel(text: tr("Enviar"), state: sending ? .going : .nothing) }.disabled(chosen == nil || sending) }
             }
         }
         .presentationDetents([.medium, .large])
@@ -228,14 +229,13 @@ struct NoticesView: View {
     @Environment(\.openURL) private var openURL
     private static let icons: [Notice.Kind: String] = [.recommendation: "person.2", .request: "tray.and.arrow.down", .report: "checkmark.bubble", .author: "person", .series: "square.stack"]
     var body: some View {
-        List {
+        PageList {
             Section {
-                Toggle(tr("Avisarme con la app cerrada"), isOn: Binding<Bool>(get: { on }, set: { turn($0) })).tint(Color.leaf)
+                Toggle(tr("Avisarme con la app cerrada"), isOn: Binding<Bool>(get: { on }, set: { turn($0) })).toggleStyle(.soft)
             } footer: {
                 if refused { Button(tr("Leer no tiene permiso para avisar. Abrir los Ajustes")) { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.font(.footnote.weight(.semibold)) }
                 else { Text(tr("Lo mira el propio dispositivo de vez en cuando, así que puede tardar unas horas.")) }
             }
-            .listRowBackground(Color.surface)
             Section {
                 ForEach(notifier.box.list) { n in
                     let row = HStack(alignment: .top, spacing: 14) {
@@ -249,10 +249,9 @@ struct NoticesView: View {
                         .swipeActions { Button(tr("Quitar"), role: .destructive) { remove(n) } }
                 }
             }
-            .listRowBackground(Color.surface)
         }
-        .scrollContentBackground(.hidden).background(Color.page)
         .overlay { if notifier.box.list.isEmpty { Blank(icon: "bell", title: tr("Nada nuevo"), text: tr("Aquí verás los libros nuevos de tus autores y series, lo que te recomienden y lo que pediste.")) } }
+        .settles(on: notifier.box.list).settles(on: refused)
         .navigationTitle(tr("Avisos"))
         .refreshable { await model.lookForNews() }
         .onAppear { unread = Set(notifier.box.list.filter { !$0.read }.map(\.id)); notifier.readAll() }

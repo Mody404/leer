@@ -16,7 +16,7 @@ struct NotebookView: View {
         var name: String { ["recent": tr("Los últimos primero"), "place": tr("En el orden en que se subrayaron"), "title": tr("Por título del libro")][rawValue]! }
     }
 
-    private var filtered: Bool { color != nil || style != nil || !typed.isEmpty }
+    private var wanted: String { typed.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var shown: [Entry] {
         let some: [Entry] = groups.compactMap { g in
             let m = g.marks.filter(fits)
@@ -27,7 +27,7 @@ struct NotebookView: View {
     private func fits(_ m: Mark) -> Bool {
         if let color, m.color != color { return false }
         if let style, m.style != style { return false }
-        return typed.isEmpty || "\(m.text ?? "") \(m.note ?? "")".localizedStandardContains(typed)
+        return wanted.isEmpty || "\(m.text ?? "") \(m.note ?? "")".localizedStandardContains(wanted)
     }
     private var usedStyles: [HighlightStyle] {
         let used = Set(groups.flatMap { $0.marks.map(\.style) })
@@ -36,15 +36,16 @@ struct NotebookView: View {
 
     var body: some View {
         List {
-            NavigationLink(value: Room.words) { Label(tr("Mis palabras"), systemImage: "character.book.closed").foregroundStyle(Color.ink) }.listRowBackground(Color.surface)
-            if !groups.isEmpty { filters.listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden) }
-            if !ready { ForEach(0..<6, id: \.self) { _ in Ghost(height: 56).padding(.vertical, 4) }.listRowBackground(Color.surface) }
+            Section { NavigationLink(value: Room.words) { Label(tr("Mis palabras"), systemImage: "character.book.closed").foregroundStyle(Color.ink) } }.listRowBackground(Color.surface)
+            // In a section of their own: in the same one they were stuck to the row above.
+            if !groups.isEmpty { Section { filters.listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden) } }
+            if !ready { Section { ForEach(0..<6, id: \.self) { _ in Ghost(height: 56).padding(.vertical, 4) } }.listRowBackground(Color.surface) }
             ForEach(shown) { g in section(g) }
         }
         .scrollContentBackground(.hidden).background(Color.page)
         .overlay {
             if ready && groups.isEmpty { Blank(icon: "highlighter", title: tr("Aún no has subrayado nada"), text: tr("Mantén el dedo sobre el texto de un libro y elige Subrayar.")).allowsHitTesting(false) }
-            else if ready && shown.isEmpty { Blank(icon: "magnifyingglass", title: typed.isEmpty ? tr("Nada con esos filtros") : tr("Nada con «\(typed)»")).allowsHitTesting(false) }
+            else if ready && shown.isEmpty { Blank(icon: "magnifyingglass", title: wanted.isEmpty ? tr("Nada con esos filtros") : tr("Nada con «\(wanted)»")).allowsHitTesting(false) }
         }
         .searchable(text: $typed, prompt: tr("Buscar en tus subrayados"))
         .navigationTitle(tr("Tus subrayados"))
@@ -57,6 +58,8 @@ struct NotebookView: View {
                 .accessibilityLabel(tr("Ordenar y exportar"))
             }
         }
+        // The titles that could not be had without connection.
+        .whenBack(groups.contains { !$0.named }) { await load() }
         .task(id: model.changes) { await load() }
     }
 

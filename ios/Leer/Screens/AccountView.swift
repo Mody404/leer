@@ -25,11 +25,12 @@ struct AccountView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     LabeledContent(tr("Usuario"), value: model.user?.username ?? "")
                     LabeledContent(tr("Servidor"), value: model.lastServer)
                     NavigationLink(value: Office.link) { Label(tr("Vincular otro dispositivo"), systemImage: "qrcode") }
+                    NavigationLink(value: Office.devices) { Label(tr("Dispositivos con tu cuenta"), systemImage: "laptopcomputer.and.iphone") }
                     NavigationLink(value: Office.password) { Label(tr("Cambiar la contraseña"), systemImage: "key") }
                     if model.user?.role == .admin { NavigationLink(value: Office.admin) { Label(tr("Administración"), systemImage: "slider.horizontal.3") } }
                 }
@@ -38,15 +39,18 @@ struct AccountView: View {
                     NavigationLink(value: Office.tongue) { Label(tr("Idioma de la app"), systemImage: "globe") }
                     NavigationLink(value: Office.notices) { Label(tr("Avisos"), systemImage: "bell") }
                     NavigationLink(value: Office.backup) { Label(tr("Copia de seguridad"), systemImage: "arrow.down.doc") }
-                    NavigationLink(value: Office.gestures) { Label(tr("Cómo se usa"), systemImage: "hand.tap") }
-                    NavigationLink(value: Office.news) { Label(tr("Novedades"), systemImage: "sparkles") }
                 }
                 Section {
-                    Toggle(tr("Datos de los libros en internet"), isOn: $online).tint(Color.leaf)
+                    NavigationLink(value: Office.gestures) { Label(tr("Cómo se usa"), systemImage: "hand.tap") }
+                    NavigationLink(value: Office.news) { Label(tr("Novedades"), systemImage: "sparkles") }
+                    NavigationLink(value: Office.diagnosis) { Label(tr("Diagnóstico"), systemImage: "stethoscope") }
+                }
+                Section {
+                    Toggle(tr("Datos de los libros en internet"), isOn: $online).toggleStyle(.soft)
                 } footer: { Text(tr("Al abrir la ficha de un libro o verlo en Descubrir, busca su valoración, su resumen y su autor en Apple Books, Open Library y Wikipedia. Se les envía el título y el autor, nunca quién eres ni lo que lees.")) }
                 Section {
-                    Toggle(tr("Recordatorio diario"), isOn: Binding<Bool>(get: { reminder }, set: { turn($0) })).tint(Color.leaf)
-                    if reminder { DatePicker(tr("Hora"), selection: hour, displayedComponents: .hourAndMinute) }
+                    Toggle(tr("Recordatorio diario"), isOn: Binding<Bool>(get: { reminder }, set: { turn($0) })).toggleStyle(.soft)
+                    if reminder { DatePicker(tr("Hora"), selection: hour, displayedComponents: .hourAndMinute).transition(.opacity) }
                 } footer: {
                     if refused {
                         VStack(alignment: .leading, spacing: 6) {
@@ -56,9 +60,10 @@ struct AccountView: View {
                     } else { Text(tr("Un aviso al día para leer un rato. Lo pone el propio dispositivo.")) }
                 }
                 Section {
-                    Button(leaving ? tr("Cerrando la sesión…") : tr("Cerrar sesión"), role: .destructive) { leaving = true; Task { await model.signOut() } }.disabled(leaving)
+                    Button(role: .destructive) { leaving = true; Task { await model.signOut() } } label: { DoingLabel(text: tr("Cerrar sesión"), state: leaving ? .going : .nothing, tint: .red) }.disabled(leaving)
                 } footer: { Text(tr("Tus descargas y tu progreso se quedan guardados en este dispositivo. Para usar otro servidor, cierra sesión y escribe su dirección al entrar.")) }
             }
+            .settles(on: reminder).settles(on: refused)
             .destinations()
             .navigationTitle(tr("Tu cuenta")).navigationBarTitleDisplayMode(.inline)
             .toolbar { Button(tr("Listo")) { dismiss() } }
@@ -89,28 +94,29 @@ struct PasswordView: View {
     @State private var current = ""
     @State private var next = ""
     @State private var answer = ""
-    @State private var changing = false
+    @State private var state = Doing.nothing
+    @State private var wrong = false
 
     var body: some View {
-        Form {
+        PageForm {
             Section {
                 SecureField(tr("Contraseña actual"), text: $current).textContentType(.password)
                 SecureField(tr("Contraseña nueva"), text: $next).textContentType(.newPassword)
-            } footer: { Text(tr("8 o más caracteres.")) }
+            } footer: { Text(tr("8 o más caracteres. Se cierra la sesión en tus demás dispositivos.")) }
             Section {
-                Button(tr("Cambiar")) { change() }.disabled(changing || current.isEmpty || next.count < 8)
-                if !answer.isEmpty { Text(answer).font(.subheadline).foregroundStyle(Color.quiet) }
+                Button { change() } label: { DoingLabel(text: tr("Cambiar"), state: state) }.disabled(state != .nothing || current.isEmpty || next.count < 8)
+                if wrong { Wrong(text: answer) } else if !answer.isEmpty { Text(answer).font(.subheadline).foregroundStyle(Color.quiet).transition(.opacity) }
             }
         }
+        .settles(on: answer)
         .navigationTitle(tr("Cambiar la contraseña")).navigationBarTitleDisplayMode(.inline)
     }
 
     private func change() {
-        changing = true
+        state = .going
         Task {
-            defer { changing = false }
-            do { try await model.api?.changePassword(current: current, next: next); answer = tr("Contraseña cambiada"); current = ""; next = ""; Haptic.done() }
-            catch { answer = (error as? APIError)?.message ?? tr("Sin conexión. Inténtalo de nuevo.") }
+            do { try await model.api?.changePassword(current: current, next: next); answer = tr("Contraseña cambiada"); current = ""; next = ""; wrong = false; Haptic.done(); state = .done; try? await Task.sleep(for: .seconds(1)); state = .nothing }
+            catch { state = .nothing; wrong = true; answer = (error as? APIError)?.message ?? tr("Sin conexión. Inténtalo de nuevo.") }
         }
     }
 }

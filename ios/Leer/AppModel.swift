@@ -63,7 +63,8 @@ final class AppModel: ObservableObject {
     private var opens: [(book: Book, wasFinished: Bool)] = []
     /// Which book each change was about; nil when it could be any.
     private var touchedBooks: [(change: Int, book: String?)] = []
-    private var known: [String: Book] = [:]
+    private var known = BookRecords()
+    private var said = 0
     private var sending = false
 
     private struct Saved: Codable { var server: URL; var user: User; var token: String }
@@ -71,8 +72,11 @@ final class AppModel: ObservableObject {
 
     init() {
         try? FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
-        if let data = Secret.read(), let s = try? JSONDecoder().decode(Saved.self, from: data) { enter(s, resuming: true) }
+        let d = UIDevice.current
+        API.device = "\(d.model), \(d.systemName) \(d.systemVersion)"
+        resume()
     }
+    private func resume() { if let data = Secret.read(), let s = try? JSONDecoder().decode(Saved.self, from: data) { enter(s, resuming: true) } }
 
     var lastServer: String { UserDefaults.standard.string(forKey: "server") ?? "" }
     var owner: String { server.map { Server.owner(server: $0, userId: user?.id ?? 0) } ?? "nadie" }
@@ -115,13 +119,11 @@ final class AppModel: ObservableObject {
         for r in routes.values { r.path = NavigationPath() }
         inherit(resuming)
         searches = UserDefaults.standard.stringArray(forKey: "busquedas-\(owner)") ?? []
-        known = (try? JSONDecoder().decode([String: Book].self, from: Data(contentsOf: file("fichas")))) ?? [:]
+        Scribe.shared.finish() // the same person may have just gone out
+        known = (try? Data(contentsOf: file("fichas"))).map { BookRecords($0) } ?? BookRecords()
         Task {
-            let wishes = await store.wished()
+            await showOwn(store)
             guard self.store === store else { return }
-            wished = wishes
-            await readThumbs()
-            lists = await store.lists()
             if await store.likings() == nil { await shareOwn() } // answered on another device, perhaps
             guard self.store === store else { return }
             if await store.likings() == nil, !UserDefaults.standard.bool(forKey: askedKey), !UserDefaults.standard.bool(forKey: "sin-preguntas") { askingTastes = true }
@@ -164,7 +166,7 @@ final class AppModel: ObservableObject {
     }
     private func forget() {
         Secret.write(nil)
-        account = false; askingTastes = false; openAt = nil; opens = []; wished = []; thumbs = [:]; known = [:]
+        account = false; askingTastes = false; openAt = nil; opens = []; wished = []; thumbs = [:]; known = BookRecords()
         lists = []; newListWith = nil; asking = nil; recommending = nil; reporting = nil; reading = nil
         Notifier.shared.leave()
         user = nil; api = nil; store = nil; sync = nil
@@ -180,6 +182,8 @@ final class AppModel: ObservableObject {
 
     /// The app is on screen again.
     func arrived() async {
+        // Woken in the background before the device was first unlocked, the session could not be read.
+        if user == nil, !expired { resume() }
         newDay()
         returned += 1
         await sync?.now()
@@ -194,10 +198,20 @@ final class AppModel: ObservableObject {
     /// Lists, stars, words and tastes, the same on every device. A server from before does not know how: nothing is lost.
     func shareOwn() async {
         guard let api, let store, (try? await Sync.own(store, api)) == true, self.store === store else { return }
-        wished = await store.wished(); lists = await store.lists(); await readThumbs()
+        await showOwn(store)
+        guard self.store === store else { return }
         tastesChanged += 1
         reload()
     }
+
+    /// Everything is read before any of it is shown: meanwhile someone else may have come in.
+    private func showOwn(_ store: Store) async {
+        let w = await store.wished(), l = await store.lists(), t = await store.tastes()
+        guard self.store === store else { return }
+        wished = w; lists = l; show(t)
+    }
+    private func show(_ t: Tastes) { thumbs = Dictionary(t.liked.map { ($0.id, true) } + t.disliked.map { ($0.id, false) }) { $1 } }
+    private func showLists(_ store: Store) async { let l = await store.lists(); if self.store === store { lists = l } }
 
     /// Turns an error into something to show. An expired session goes back to signing in.
     func message(_ error: Error) -> String {
@@ -211,8 +225,10 @@ final class AppModel: ObservableObject {
 
     func say(_ text: String) {
         notice = text
+        said += 1
+        let mine = said // the same words may be said again before the first ones go
         UIAccessibility.post(notification: .announcement, argument: text)
-        Task { try? await Task.sleep(for: .seconds(3)); if notice == text { notice = nil } }
+        Task { try? await Task.sleep(for: .seconds(3)); if said == mine { notice = nil } }
     }
 
     // MARK: Changes
@@ -311,7 +327,7 @@ final class AppModel: ObservableObject {
     /// Several at once, with a single trip to the server at the end.
     func markFinished(_ books: [Book]) async {
         guard let sync, let store else { return }
-        notice = tr("Marcando…")
+        said += 1; notice = tr("Marcando…")
         // Eight at a time: each may wait a while for a server that does not answer.
         var places: [String: String] = [:], rest = books[...]
         while !rest.isEmpty {
@@ -359,7 +375,7 @@ final class AppModel: ObservableObject {
         Task {
             let l = await store.createList(name)
             for b in books { await store.setInList(l.id, b, true) }
-            lists = await store.lists()
+            await showLists(store)
             Haptic.done(); say(tr("Lista «\(name)» creada"))
         }
     }
@@ -367,18 +383,18 @@ final class AppModel: ObservableObject {
         guard let store else { return }
         Task {
             for b in books { await store.setInList(list.id, b, on) }
-            lists = await store.lists()
+            await showLists(store)
             Haptic.done(); say(on ? tr("Añadido a «\(list.name)»") : tr("Quitado de «\(list.name)»"))
         }
     }
     func renameList(_ id: String, _ name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, let store else { return }
-        Task { await store.renameList(id, name); lists = await store.lists() }
+        Task { await store.renameList(id, name); await showLists(store) }
     }
     func deleteList(_ id: String) {
         guard let store else { return }
-        Task { await store.deleteList(id); lists = await store.lists() }
+        Task { await store.deleteList(id); await showLists(store) }
     }
 
     // MARK: Going places
@@ -397,7 +413,7 @@ final class AppModel: ObservableObject {
         let n = try await store.restore(data)
         var goals = 0
         for (year, goal) in BackupGoals.read(data) where self.goal(of: year) == 0 { setGoal(goal, of: year); goals += 1 }
-        wished = await store.wished(); lists = await store.lists(); await readThumbs()
+        await showOwn(store)
         reload()
         return n + goals
     }
@@ -444,8 +460,9 @@ final class AppModel: ObservableObject {
         Task { [store] in await store?.setLiked(book, next); note(book.id) }
     }
     func readThumbs() async {
-        let t = await store?.tastes() ?? Tastes()
-        thumbs = Dictionary(t.liked.map { ($0.id, true) } + t.disliked.map { ($0.id, false) }) { $1 }
+        guard let store else { return }
+        let t = await store.tastes()
+        if self.store === store { show(t) }
     }
 
     // MARK: Downloading
@@ -463,6 +480,7 @@ final class AppModel: ObservableObject {
     }
     func keepSeries(_ books: [Book], name: String, done: String = tr("Serie descargada")) {
         Task {
+            if let b = downloads.batch { say(tr("Espera a que acabe de descargarse «\(b.name)»")); return }
             do { try await downloads.keepAll(books, name: name); Haptic.done(); say(done) } catch { complain(error) }
         }
     }
@@ -487,9 +505,9 @@ final class AppModel: ObservableObject {
     }
     func remember(_ book: Book) {
         downloads.update(book)
-        guard user != nil, known[book.id] != book else { return }
-        known[book.id] = book
-        try? JSONEncoder().encode(known).write(to: file("fichas"), options: .atomic)
+        guard user != nil, known.put(book) else { return }
+        let all = known
+        Scribe.shared.write(to: file("fichas")) { all.data() }
     }
 
     /// The app is going to the background: ask for the time it takes to send what is pending.

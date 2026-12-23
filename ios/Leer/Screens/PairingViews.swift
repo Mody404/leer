@@ -53,7 +53,7 @@ private struct CodeCard: View {
             .frame(maxWidth: 440).padding(24).frame(maxWidth: .infinity)
         }
         .background(Color.page)
-        .animation(.easeOut(duration: 0.25), value: code)
+        .settles(on: code)
         .task { if code == nil { await load() } }
     }
     private func load() async {
@@ -107,7 +107,7 @@ struct JoinView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 if let invited {
                     Section { Text(tr("Tu invitación vale. Elige cómo quieres entrar a partir de ahora.")) }
                     Section {
@@ -125,15 +125,16 @@ struct JoinView: View {
                         Button { go(Pairing(server: server, code: code)) } label: { working(tr("Entrar")) }.disabled(busy || server.isEmpty || !Pairing.fits(code))
                     }
                 }
-                if !problem.isEmpty { Label(problem, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
+                if !problem.isEmpty { Wrong(text: problem) }
             }
+            .settles(on: problem).settles(on: invited)
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .navigationTitle(invited == nil ? tr("Entrar con un código") : tr("Tu cuenta nueva")).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("Cancelar")) { dismiss() } } }
         }
         .task { if let given { go(given) } }
     }
-    @ViewBuilder private func working(_ text: String) -> some View { if busy { ProgressView() } else { Text(text) } }
+    private func working(_ text: String) -> some View { DoingLabel(text: text, state: busy ? .going : .nothing) }
 
     private func go(_ p: Pairing, _ user: String? = nil, _ pass: String? = nil) {
         guard !busy else { return }
@@ -142,10 +143,9 @@ struct JoinView: View {
             defer { busy = false }
             do {
                 if try await model.signIn(with: p, username: user, password: pass) { entered(model.user?.username ?? ""); Haptic.done(); dismiss() }
-                else { withAnimation { invited = p } }
-            } catch ServerError.invalid { problem = tr("Esa dirección no es válida. Escríbela así: libros.ejemplo.com") }
-            catch ServerError.noServer { problem = tr("No se encuentra un servidor de Leer en esa dirección. Compruébala, y que tengas conexión.") }
-            catch let e as APIError { problem = e.status == 404 ? tr("Ese servidor aún no admite códigos.") : e.message }
+                else { invited = p }
+            } catch let e as ServerError { problem = e.text }
+            catch let e as APIError { problem = e.status == 404 ? tr("Ese servidor es de una versión anterior y no admite códigos. Entra con tu nombre y tu contraseña.") : e.message }
             catch { problem = tr("Sin conexión. Comprueba la red e inténtalo de nuevo.") }
         }
     }

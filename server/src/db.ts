@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, unlinkSync } from 'node:fs'
+import { mkdirSync, readdirSync, renameSync, rmSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 
@@ -161,6 +161,21 @@ create table admin_log (
   detail text not null,
   at integer not null
 );
+`, `
+alter table books add column own_cover integer not null default 0;
+update books set own_cover = 1 where cover_v > 0;
+create index books_title on books(title collate nocase, id);
+create index progress_book on progress(book_id);
+create index reports_book on reports(book_id);
+create index reading_sessions_started on reading_sessions(started_at);
+alter table sessions add column device text;
+alter table sessions add column used_at integer;
+create table batches (
+  id integer primary key,
+  fields text not null,
+  before text not null,
+  at integer not null
+);
 `]
 
 export function openDb(path: string): Database.Database {
@@ -184,7 +199,9 @@ export const backups = (folder: string): string[] => { try { return readdirSync(
 export async function backup(db: Database.Database, folder: string): Promise<string> {
   mkdirSync(folder, { recursive: true })
   const name = `leer-${new Date().toISOString().slice(0, 10)}.sqlite`
-  await db.backup(join(folder, name))
+  // Beside the one there may be: a copy that stops halfway must not pass for a good one, nor take its place.
+  const file = join(folder, name), fresh = `${file}.nueva`
+  try { await db.backup(fresh); renameSync(fresh, file) } catch (e) { try { rmSync(fresh, { force: true }) } catch { /* it was not ours */ } throw e }
   for (const f of backups(folder).slice(KEEP)) unlinkSync(join(folder, f))
   return name
 }

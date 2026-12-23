@@ -151,6 +151,12 @@ public struct PaceMeter: Sendable {
         defer { positions = 0; seconds = 0 }
         return (positions, seconds)
     }
+    /// When that much would be read, going on without a stop. nil while the pace is not known, or when it is too far off to mean anything.
+    public static func end(positions: Double, secondsPerPosition: Double?, from now: Date = Date()) -> Date? {
+        guard let s = secondsPerPosition, positions > 0 else { return nil }
+        let left = positions * s
+        return left.isFinite && left < 6 * 3600 ? now.addingTimeInterval(left) : nil
+    }
     public static func minutes(positions: Double, secondsPerPosition: Double?) -> Int {
         Int((max(0, positions) * (secondsPerPosition ?? usual) / 60 - 0.0001).rounded(.up))
     }

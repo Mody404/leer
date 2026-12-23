@@ -21,8 +21,20 @@ final class Downloads: ObservableObject {
     private var api: API?
     private var kept = AppModel.folder
     private var passing = FileManager.default.temporaryDirectory
-    private var jobs: [String: Task<URL, Error>] = [:]
+    private final class Job {
+        var task: Task<URL, Error>!
+        let onlyWifi: Bool
+        init(onlyWifi: Bool) { self.onlyWifi = onlyWifi }
+    }
+    private var jobs: [String: Job] = [:]
+    /// What had arrived of a download cut short, to go on from there. Only good for the same way of asking.
+    private var halves: [String: (data: Data, onlyWifi: Bool, apart: Bool)] = [:]
+    /// The book of the batch that is on its way, unless the person also asked for it by itself.
+    private var batchBook: String?
+    private var asked: Set<String> = []
     private var batchStopped = false
+    /// Changes when someone comes in or goes out.
+    private var turn = 0
     /// The size the library gave for a book when its file was last fetched anew.
     private var fetchedAt: [String: Double] = [:]
     private var catchingUp = false
@@ -80,11 +92,14 @@ final class Downloads: ObservableObject {
     /// Keeps a book on the device. `again` fetches it even if it is here: the file there was stays until the new one has arrived whole.
     func keep(_ book: Book, again: Bool = false, onlyWifi: Bool = false) async throws {
         if !again, has(book.id), find(book.id, in: kept) != nil { return }
+        let alone = !onlyWifi && batchBook != book.id
+        if alone { asked.insert(book.id) }
+        defer { if alone { asked.remove(book.id) } }
         if !coming.contains(where: { $0.id == book.id }) { coming.append(book) }
         defer { coming.removeAll { $0.id == book.id } }
-        let place = kept
+        let now = turn
         let from = try await again ? fetch(book, onlyWifi: onlyWifi, apart: true) : file(for: book, onlyWifi: onlyWifi)
-        guard place == kept, api != nil else { throw CancellationError() } // signed out, or someone else in, meanwhile
+        guard now == turn else { throw CancellationError() } // signed out, or someone else in, meanwhile
         let to = kept.appendingPathComponent(Self.name(book.id)).appendingPathExtension(from.pathExtension)
         if again {
             if FileManager.default.fileExists(atPath: to.path) { _ = try FileManager.default.replaceItemAt(to, withItemAt: from) } else { try FileManager.default.moveItem(at: from, to: to) }
@@ -97,7 +112,10 @@ final class Downloads: ObservableObject {
         } else if from != to {
             // A second name for the same file, not a move: the reader may have it open under the first one.
             try? FileManager.default.removeItem(at: to)
-            do { try FileManager.default.linkItem(at: from, to: to) } catch { try FileManager.default.copyItem(at: from, to: to) }
+            do { try FileManager.default.linkItem(at: from, to: to) } catch {
+                // Half a copy, with the device full, would be taken for the book.
+                do { try FileManager.default.copyItem(at: from, to: to) } catch { try? FileManager.default.removeItem(at: to); throw error }
+            }
         }
         let attributes = try? FileManager.default.attributesOfItem(atPath: to.path)
         let bytes: Double = (attributes?[.size] as? NSNumber)?.doubleValue ?? book.sizeBytes ?? 0
@@ -176,12 +194,19 @@ final class Downloads: ObservableObject {
     /// Only the copy that was made to read it: the next time it is fetched again.
     func forget(_ id: String) { if let f = find(id, in: passing) { try? FileManager.default.removeItem(at: f) } }
 
-    func cancel(_ id: String) { jobs[id]?.cancel() }
+    /// Out of the way at once: asked for again right after, it has to start anew.
+    func cancel(_ id: String) {
+        halves[id] = nil; busy[id] = nil
+        jobs.removeValue(forKey: id)?.task.cancel()
+    }
     /// Nobody is signed in: what was on its way has no one to go to.
     func leave() { cancelAll(); api = nil; items = [] }
     private func cancelAll() {
-        batchStopped = true
-        for job in jobs.values { job.cancel() }
+        turn += 1
+        batchStopped = true; batchBook = nil; batch = nil
+        let all = jobs
+        jobs = [:]; busy = [:]; coming = []; halves = [:]; asked = []
+        for job in all.values { job.task.cancel() }
     }
 
     // MARK: Several at once
@@ -192,18 +217,22 @@ final class Downloads: ObservableObject {
         let missing = books.filter { !has($0.id) }
         batchStopped = false
         batch = Batch(name: name, done: 0, total: missing.count)
-        defer { batch = nil }
+        let now = turn
+        defer { if now == turn { batch = nil; batchBook = nil } }
         var refused: APIError?
         for b in missing {
-            if batchStopped { throw CancellationError() }
-            do { try await keep(b) } catch let e as APIError where e.isFinal { refused = e } catch is CancellationError { if batchStopped { throw CancellationError() } }
+            if batchStopped || now != turn { throw CancellationError() }
+            if !asked.contains(b.id) { batchBook = b.id }
+            do { try await keep(b) } catch let e as APIError where e.isFinal { refused = e } catch is CancellationError { if batchStopped || now != turn { throw CancellationError() } }
+            batchBook = nil
             batch?.done += 1
         }
         if let refused { throw refused }
     }
     func cancelBatch() {
         batchStopped = true
-        for b in coming { cancel(b.id) }
+        // The others on their way were asked for one by one.
+        if let id = batchBook, !asked.contains(id) { cancel(id) }
     }
 
     // MARK: On its own
@@ -223,11 +252,12 @@ final class Downloads: ObservableObject {
         catchingUp = true
         defer { catchingUp = false }
         for b in queue() {
-            let place = kept
+            let now = turn
             do { try await keep(b, onlyWifi: onlyWifi) } catch let e as APIError where e.isFinal {
             } catch is CancellationError {
             } catch { return }
-            guard place == kept else { return }
+            // Stopped because the person went out: it stays in the queue.
+            guard now == turn else { return }
             setQueue(queue().filter { $0.id != b.id })
         }
     }
@@ -245,27 +275,49 @@ final class Downloads: ObservableObject {
     /// `apart`: beside whatever there is of the book, not over it.
     private func fetch(_ book: Book, onlyWifi: Bool, apart: Bool) async throws -> URL {
         let id = book.id
-        if let job = jobs[id] { return try await job.value }
+        // One that waits for a wifi is of no use to someone who wants it now.
+        if let job = jobs[id], onlyWifi || !job.onlyWifi { return try await wait(for: job, id) }
         guard let api else { throw URLError(.userAuthenticationRequired) }
         var request = api.fileRequest(id)
         if onlyWifi { request.allowsCellularAccess = false; request.allowsExpensiveNetworkAccess = false }
         let base = passing.appendingPathComponent(Self.name(id) + (apart ? ".nuevo" : "")), asked = request
         busy[id] = 0
-        let job = Task<URL, Error> {
+        let half = halves.removeValue(forKey: id).flatMap { $0.onlyWifi == onlyWifi && $0.apart == apart ? $0.data : nil }
+        let job = Job(onlyWifi: onlyWifi), before = jobs[id]
+        job.task = Task<URL, Error> {
             // Leaving the app for a moment should not lose what is half way.
             let time = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
             defer {
-                jobs[id] = nil; busy[id] = nil
+                if jobs[id] === job { jobs[id] = nil; busy[id] = nil }
                 if time != .invalid { UIApplication.shared.endBackgroundTask(time) }
             }
-            do {
-                return try await Fetch.run(asked, to: base) { [weak self] fraction in
-                    Task { @MainActor [weak self] in self?.advance(id, fraction) }
-                }
-            } catch let e as URLError where e.code == .cancelled { throw CancellationError() }
+            var rest = half, tries = 0
+            while true {
+                do {
+                    return try await Fetch.run(asked, from: rest, to: base) { [weak self] fraction in
+                        Task { @MainActor [weak self] in if self?.jobs[id] === job { self?.advance(id, fraction) } }
+                    }
+                } catch let e as URLError {
+                    if e.code == .cancelled || Task.isCancelled { throw CancellationError() }
+                    let had = rest != nil
+                    rest = e.downloadTaskResumeData; tries += 1
+                    // The network went for a moment: goes on from there. What had arrived may also be of no more use.
+                    if tries < 3, rest != nil || had { try await Task.sleep(for: .seconds(tries)); continue }
+                    if let rest, jobs[id] === job { halves[id] = (rest, onlyWifi, apart) }
+                    throw e
+                } catch let e as APIError where rest != nil && e.status != 401 { rest = nil } // from the beginning
+            }
         }
         jobs[id] = job
-        return try await job.value
+        before?.task.cancel()
+        return try await wait(for: job, id)
+    }
+    private func wait(for job: Job, _ id: String) async throws -> URL {
+        do { return try await job.task.value } catch is CancellationError {
+            // Another took its place, for someone in more of a hurry.
+            if let next = jobs[id], next !== job { return try await wait(for: next, id) }
+            throw CancellationError()
+        }
     }
     private func advance(_ id: String, _ fraction: Double) { if let now = busy[id], fraction > now { busy[id] = fraction } }
 
@@ -361,13 +413,13 @@ private final class Fetch: NSObject, URLSessionDownloadDelegate, @unchecked Send
 
     private init(base: URL, progress: @escaping @Sendable (Double) -> Void) { self.base = base; self.progress = progress }
 
-    static func run(_ request: URLRequest, to base: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+    static func run(_ request: URLRequest, from half: Data?, to base: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let me = Fetch(base: base, progress: progress)
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 60
         let session = URLSession(configuration: config, delegate: me, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
-        let task = session.downloadTask(with: request)
+        let task = half.map { session.downloadTask(withResumeData: $0) } ?? session.downloadTask(with: request)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { c in
                 me.done = c

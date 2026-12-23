@@ -28,25 +28,18 @@ struct ListsView: View {
     @State private var deleting: BookList?
 
     var body: some View {
-        List {
-            if model.thumbs.values.contains(true) {
-                Section { NavigationLink(value: Room.liked) { Label(tr("Me gusta"), systemImage: "hand.thumbsup.fill").foregroundStyle(Color.ink).frame(minHeight: 44) } }.listRowBackground(Color.surface)
-            }
+        PageList {
             Section {
+                if model.thumbs.values.contains(true) { NavigationLink(value: Room.liked) { made(tr("Me gusta"), tr("Los que marcaste con el pulgar arriba"), "hand.thumbsup") } }
+                ForEach(AutoList.allCases, id: \.self) { l in NavigationLink(value: Room.auto(l)) { made(l.name, l.text, l.icon) } }
+            } header: { Text(tr("Se hacen solas")) }
+            Section {
+                if model.lists.isEmpty { none.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
                 ForEach(model.lists) { l in
                     NavigationLink(value: Room.list(l.id)) { row(l) }
                         .swipeActions { Button(tr("Borrar"), role: .destructive) { deleting = l } }
                 }
-            } footer: { if !model.lists.isEmpty { Text(tr("Tus listas están en todos tus dispositivos.")) } }
-            .listRowBackground(Color.surface)
-        }
-        .scrollContentBackground(.hidden).background(Color.page)
-        .overlay {
-            if model.lists.isEmpty, !model.thumbs.values.contains(true) {
-                Blank(icon: "text.badge.plus", title: tr("Aún no tienes listas"), text: tr("Para agrupar libros a tu manera: los del verano, los del club de lectura… Las tendrás en todos tus dispositivos.")) {
-                    Button(tr("Crear una lista")) { model.newListWith = [] }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
-                }
-            }
+            } header: { if !model.lists.isEmpty { Text(tr("Las tuyas")) } } footer: { if !model.lists.isEmpty { Text(tr("Tus listas están en todos tus dispositivos.")) } }
         }
         .navigationTitle(tr("Mis listas"))
         .toolbar { Button { model.newListWith = [] } label: { Image(systemName: "plus") }.accessibilityLabel(tr("Lista nueva")) }
@@ -55,6 +48,21 @@ struct ListsView: View {
         } message: { _ in Text(tr("Los libros siguen en la biblioteca.")) }
     }
 
+    private var none: some View {
+        Blank(icon: "text.badge.plus", title: tr("Aún no tienes listas"), text: tr("Para agrupar libros a tu manera: los del verano, los del club de lectura… Las tendrás en todos tus dispositivos.")) {
+            Button(tr("Crear una lista")) { model.newListWith = [] }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
+        }
+    }
+    private func made(_ name: String, _ text: String, _ icon: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).foregroundStyle(Color.leaf).frame(width: 28).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.callout.weight(.medium)).foregroundStyle(Color.ink)
+                Text(text).font(.footnote).foregroundStyle(Color.quiet)
+            }
+        }
+        .frame(minHeight: 48)
+    }
     private func row(_ l: BookList) -> some View {
         HStack(spacing: 14) {
             HStack(spacing: -26) { ForEach(l.books.prefix(3)) { b in Cover(book: b, width: 38) } }.frame(width: 64, alignment: .leading).accessibilityHidden(true)
@@ -71,12 +79,13 @@ struct ListsView: View {
 struct LikedView: View {
     @EnvironmentObject private var model: AppModel
     @State private var books: [Book] = []
+    @State private var ready = false
     var body: some View {
         List { ForEach(books) { b in NavigationLink(value: b) { BookLine(book: b) }.bookMenu(b).listRowBackground(Color.surface) } }
             .scrollContentBackground(.hidden).background(Color.page)
-            .overlay { if books.isEmpty { Blank(icon: "hand.thumbsup", title: tr("Aún no hay nada aquí"), text: tr("Toca «Me gusta» en la ficha de un libro.")) } }
+            .overlay { if ready, books.isEmpty { Blank(icon: "hand.thumbsup", title: tr("Aún no hay nada aquí"), text: tr("Toca «Me gusta» en la ficha de un libro.")) } }
             .navigationTitle(tr("Me gusta"))
-            .task(id: model.changes) { books = await model.withProgress(await model.store?.tastes().liked ?? []) }
+            .task(id: model.changes) { books = await model.withProgress(await model.store?.tastes().liked ?? []); ready = true }
     }
 }
 

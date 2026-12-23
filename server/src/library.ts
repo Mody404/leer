@@ -1,5 +1,6 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs'
 import { join, posix } from 'node:path'
+import type Database from 'better-sqlite3'
 import { cleanText, displayAuthor } from './describe'
 import { Zip } from './zip'
 
@@ -13,6 +14,13 @@ export function ownCover(dataDir: string, id: string): string | null {
   const file = join(dataDir, 'portadas', `${id}.jpg`)
   return existsSync(file) ? file : null
 }
+
+/** One line in the list of who did what. */
+export const note = (db: Database.Database, user: number, action: string, detail: string) =>
+  db.prepare('insert into admin_log(user_id, action, detail, at) values (?,?,?,?)').run(user, action, detail, Date.now())
+/** What comes in an address, once: the same name twice arrives as a list. */
+export const first = (q: unknown): Record<string, string | undefined> => Object.fromEntries(Object.entries(q as Record<string, string | string[]>).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]))
+export const pageOf = (p: string | undefined) => Math.min(1e6, Math.max(0, Math.floor(Number(p)) || 0))
 
 export interface Fields { title?: string; authors?: string[]; series?: string | null; category?: string; description?: string | null; language?: string | null; year?: string | null }
 /** The columns those corrections change. */

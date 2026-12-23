@@ -14,6 +14,8 @@ final class Voice: NSObject, ObservableObject {
 
     @Published private(set) var playing = false { didSet { if playing != oldValue { showOutside() } } }
     @Published var sleep = Sleep.off { didSet { armTimer() } }
+    /// Minutes until it falls silent.
+    @Published private(set) var left: Int?
     /// The voices of this device for the language of the book, the best first.
     let options: [Option]
     /// Whether this device has one of the good ones for this language. They are free, but have to be fetched in its Settings.
@@ -29,6 +31,8 @@ final class Voice: NSObject, ObservableObject {
     var onEnd: ((Locator) -> Void)?
     /// The person asks for the next chapter, or the one before.
     var onChapter: ((Bool) -> Void)?
+    /// Something that is the same all through a chapter.
+    var chapterOf: ((Locator) -> String)?
     /// How far into the book it is, from 0 to 1.
     private(set) var place: Double?
 
@@ -161,10 +165,18 @@ final class Voice: NSObject, ObservableObject {
 
     private func armTimer() {
         timer?.cancel()
-        guard case .minutes(let n) = sleep else { return }
+        guard case .minutes(let n) = sleep else { left = nil; return }
+        let end = Date().addingTimeInterval(Double(n) * 60)
+        left = n
         timer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(n * 60))
-            if !Task.isCancelled { self?.synthesizer.pause(); self?.sleep = .off }
+            // By the clock, and not by counting minutes: with the app asleep they would come out longer.
+            while case let rest = end.timeIntervalSinceNow, rest > 0 {
+                self?.left = Int((rest / 60).rounded(.up))
+                let minute = rest.truncatingRemainder(dividingBy: 60)
+                try? await Task.sleep(for: .seconds(minute < 0.5 ? min(rest, 60) : minute))
+                if Task.isCancelled { return }
+            }
+            self?.synthesizer.pause(); self?.sleep = .off
         }
     }
 
@@ -205,7 +217,7 @@ extension Voice: PublicationSpeechSynthesizerDelegate {
             finish()
         case .paused: playing = false
         case .playing(let u, let range):
-            let here = u.locator.href.string
+            let here = chapterOf?(u.locator) ?? u.locator.href.string
             if sleep == .chapter, let chapter, chapter != here { sleep = .off; self.chapter = here; synthesizer.pause(); return }
             chapter = here
             if sentence != u.locator {

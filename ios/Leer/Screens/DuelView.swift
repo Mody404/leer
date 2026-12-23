@@ -10,6 +10,8 @@ struct DuelView: View {
     @State private var problem = ""
     @State private var few = false
     @State private var turn = 0
+    /// The turn the duel on screen belongs to.
+    @State private var playing = -1
     /// The one just preferred, for the moment it takes to change the other.
     @State private var picked: String?
 
@@ -28,7 +30,8 @@ struct DuelView: View {
         }
         .background(Color.page)
         .navigationTitle(tr("Duelo de libros")).navigationBarTitleDisplayMode(.inline)
-        .task(id: turn) { await start() }
+        // Coming back from the page of a book is not another duel.
+        .task(id: turn) { if duel == nil || playing != turn { await start() } }
         .whenBack(!problem.isEmpty) { await start() }
     }
 
@@ -37,7 +40,7 @@ struct DuelView: View {
         return VStack(spacing: 22) {
             VStack(spacing: 8) {
                 Text(tr("¿Cuál leerías antes?")).font(.title(.title2)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-                Text(tr("\(d.round) de \(d.rounds)")).font(.footnote).foregroundStyle(Color.quiet)
+                Text(tr("\(d.round) de \(d.rounds)")).font(.footnote).foregroundStyle(Color.quiet).rolls(on: d.round)
                 Meter(value: Double(d.round - 1) / Double(d.rounds)).frame(width: 160).accessibilityHidden(true)
             }
             layout { side(d.left); side(other) }
@@ -62,7 +65,7 @@ struct DuelView: View {
         VStack(spacing: 18) {
             VStack(spacing: 12) {
                 Text(tr("Tu próxima lectura")).font(.subheadline).foregroundStyle(Color.quiet)
-                NavigationLink(value: w) { Cover(book: w, width: 170) }.buttonStyle(.plain)
+                NavigationLink(value: w) { Cover(book: w, width: 170) }.buttonStyle(Pressed())
                 Text(w.title).font(.title(.title2)).foregroundStyle(Color.ink)
                 if !w.authors.isEmpty { Text(w.authors.joined(separator: ", ")).font(.subheadline).foregroundStyle(Color.quiet) }
             }
@@ -109,6 +112,7 @@ struct DuelView: View {
         }
         guard !Task.isCancelled else { return }
         withAnimation(.easeOut(duration: 0.2)) { duel = Duel(all) }
+        playing = turn
         few = duel == nil
     }
 }

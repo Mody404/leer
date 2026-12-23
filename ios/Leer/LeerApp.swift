@@ -18,6 +18,7 @@ struct LeerApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .toggleStyle(.soft)
                 .environmentObject(model)
                 .environmentObject(model.downloads)
                 .environmentObject(look)
@@ -74,19 +75,21 @@ struct RootView: View {
         .overlay(alignment: .bottom) { notice }
         .animation(still ? nil : .easeOut(duration: 0.25), value: model.notice)
     }
+    /// What opens over everything does not take the looks of what is under it by itself.
+    private func over<V: View>(_ v: V) -> some View { v.environmentObject(model).environmentObject(model.downloads).environmentObject(look).tint(Color.ink).toggleStyle(.soft) }
     var body: some View {
         let _ = look.dressTitles()
         dressed
-        .sheet(isPresented: $model.account) { AccountView().tint(Color.ink) }
-        .background { Color.clear.sheet(item: $model.recommending) { b in RecommendSheet(book: b).environmentObject(model).environmentObject(model.downloads).tint(Color.ink) } }
-        .background { Color.clear.sheet(item: $model.reporting) { b in ReportSheet(book: b).environmentObject(model).environmentObject(model.downloads).tint(Color.ink) } }
+        .sheet(isPresented: $model.account) { over(AccountView()) }
+        .background { Color.clear.sheet(item: $model.recommending) { b in over(RecommendSheet(book: b)) } }
+        .background { Color.clear.sheet(item: $model.reporting) { b in over(ReportSheet(book: b)) } }
         .onOpenURL { u in
             guard let p = Pairing(u.absoluteString) else { return }
             if model.user == nil { model.pairing = p } else { model.say(tr("Ya has entrado con una cuenta. Cierra la sesión para usar ese código.")) }
         }
         .onReceive(Notifier.shared.$opened) { id in follow(book: id) }
         .onChange(of: model.user?.id) { _ in follow(book: Notifier.shared.opened) }
-        .sheet(item: $model.asking) { b in OpinionSheet(book: b).tint(Color.ink) }
+        .sheet(item: $model.asking) { b in over(OpinionSheet(book: b)) }
         .alert(tr("Lista nueva"), isPresented: naming) {
             TextField(tr("Nombre"), text: $listName)
             Button(tr("Crear")) { model.createList(listName, with: listBooks) }
@@ -98,7 +101,7 @@ struct RootView: View {
         // Hung apart: two on the same view would leave only one working.
         .background { Color.clear.fullScreenCover(isPresented: $model.askingTastes) { TastesView { model.tastesAnswered($0) }.environmentObject(model).tint(Color.ink) } }
         .fullScreenCover(item: $model.reading) { book in
-            ReaderView(book: book).environmentObject(model).environmentObject(model.downloads)
+            ReaderView(book: book).environmentObject(model).environmentObject(model.downloads).toggleStyle(.soft)
         }
         .onAppear { follow(shortcuts.asked) }
         .onChange(of: shortcuts.asked) { asked in follow(asked) }
@@ -109,7 +112,7 @@ struct RootView: View {
             Text(text)
                 .font(.subheadline.weight(.medium)).foregroundStyle(Color.onInk).multilineTextAlignment(.center)
                 .padding(.horizontal, 18).padding(.vertical, 12)
-                .background(Color.ink, in: RoundedRectangle(cornerRadius: 22))
+                .background(Color.ink, in: RoundedRectangle(cornerRadius: look.corners == .square ? 0 : 22))
                 .padding(.horizontal, 24).padding(.bottom, 78)
                 .allowsHitTesting(false)
                 .transition(.opacity)
@@ -144,7 +147,8 @@ struct RootView: View {
 }
 
 extension AppModel {
-    func search() { tab = .library; wantsSearch = true }
+    /// The search box is at the start of the library: whatever is on top of it goes.
+    func search() { account = false; routes[.library]?.path = NavigationPath(); tab = .library; wantsSearch = true }
 }
 
 private struct Tabs: View {
@@ -154,7 +158,7 @@ private struct Tabs: View {
         TabView(selection: $model.tab) {
             Tab(route: route(.reading), wide: wide) { HomeView() }.tabItem { Label(tr("Leyendo"), systemImage: "book") }.tag(AppTab.reading)
             Tab(route: route(.discover), wide: wide) { DiscoverView() }.tabItem { Label(tr("Descubrir"), systemImage: "rectangle.stack") }.tag(AppTab.discover)
-            Tab(route: route(.library), wide: wide) { LibraryView(query: .init(), title: tr("Biblioteca"), isRoot: true) }.tabItem { Label(tr("Biblioteca"), systemImage: "books.vertical") }.tag(AppTab.library)
+            Tab(route: route(.library), wide: wide) { LibraryView(query: LibraryView.kept, title: tr("Biblioteca"), isRoot: true) }.tabItem { Label(tr("Biblioteca"), systemImage: "books.vertical") }.tag(AppTab.library)
             Tab(route: route(.downloads), wide: wide) { DownloadsView() }.tabItem { Label(tr("Descargas"), systemImage: "arrow.down.circle") }.tag(AppTab.downloads)
             Tab(route: route(.recap), wide: wide) { RecapView() }.tabItem { Label(tr("Recap"), systemImage: "chart.bar") }.tag(AppTab.recap)
         }

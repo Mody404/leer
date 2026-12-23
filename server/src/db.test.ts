@@ -21,7 +21,7 @@ describe('openDb', () => {
     a.close()
     const b = openDb(file)
     expect(b.prepare('select count(*) c from users').get()).toEqual({ c: 1 })
-    expect(b.pragma('user_version', { simple: true })).toBe(5)
+    expect(b.pragma('user_version', { simple: true })).toBe(6)
   })
 
   test('deleting a user deletes their sessions', () => {

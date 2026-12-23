@@ -1,11 +1,11 @@
 import { createReadStream, statSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type Database from 'better-sqlite3'
 import { PAGE_SIZE, type BookDetail, type BookSummary, type Category, type Home, type Page } from '../../../shared/api'
 import type { Ctx } from '../app'
 import { HttpError } from '../errors'
-import { bookFile, HIDDEN, ownCover } from '../library'
+import { bookFile, first, HIDDEN, ownCover, pageOf } from '../library'
 import { findCover } from '../scan'
 import { thumbnail } from '../thumbs'
 
@@ -64,8 +64,7 @@ export default function catalogRoutes(app: FastifyInstance, { db, auth, booksDir
     db.prepare('select category as name, count(*) as count from books where missing = 0 group by category order by category').all() as Category[])
 
   app.get('/books', pre, async (req): Promise<Page<BookSummary>> => {
-    const q = req.query as Record<string, string | undefined>
-    const page = Math.max(0, Math.floor(Number(q.page)) || 0)
+    const q = first(req.query), page = pageOf(q.page)
     const where = ['b.missing = 0']
     const args: unknown[] = []
     if (q.status === 'in-progress') where.push(`${STARTED} and p.finished = 0`)
@@ -98,10 +97,15 @@ export default function catalogRoutes(app: FastifyInstance, { db, auth, booksDir
     return toDetail(row)
   })
 
+  /** The cover in the library's folder, also when the book has been given another file. */
+  const beside = (row: any) => {
+    const path = row.path.startsWith('@') ? db.prepare("select json_extract(original, '$.path') from edits where book_id = ?").pluck().get(row.id) as string | undefined : row.path
+    return path && !path.startsWith('@') ? findCover(dirname(join(booksDir, path))) : null
+  }
   app.get('/books/:id/cover', pre, async (req, reply) => {
     const row = visible(req)
     const width = (req.query as { w?: string }).w === '480' ? 480 : 240
-    const buf = await thumbnail(dataDir, row.id, width, () => ownCover(dataDir, row.id) ?? (row.has_cover && !row.path.startsWith('@') ? findCover(dirname(bookFile(booksDir, dataDir, row.path))) : null))
+    const buf = await thumbnail(dataDir, row.id, width, () => ownCover(dataDir, row.id) ?? (row.has_cover ? beside(row) : null))
     if (!buf) throw new HttpError(404, 'Sin portada')
     return reply.header('content-type', 'image/jpeg').header('cache-control', 'private, max-age=604800').send(buf)
   })
@@ -109,11 +113,14 @@ export default function catalogRoutes(app: FastifyInstance, { db, auth, booksDir
   app.get('/books/:id/file', pre, async (req, reply) => {
     const row = visible(req)
     const file = bookFile(booksDir, dataDir, row.path)
-    let size: number
-    try { size = statSync(file).size } catch { throw new HttpError(404, 'El archivo de este libro no está disponible') }
+    let size: number, tag: string
+    try { const s = statSync(file); size = s.size; tag = `"${size.toString(36)}-${Math.round(s.mtimeMs).toString(36)}-${s.ino.toString(36)}"` } catch { throw new HttpError(404, 'El archivo de este libro no está disponible') }
     reply.header('content-type', row.format === 'epub' ? 'application/epub+zip' : 'application/pdf')
-      .header('accept-ranges', 'bytes').header('cache-control', 'private, no-store')
-    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
+      .header('accept-ranges', 'bytes').header('cache-control', 'private, no-store').header('etag', tag)
+    if ((req.headers['if-none-match'] ?? '').split(',').some(t => t.trim() === tag)) return reply.status(304).send()
+    // The rest of a file is of use only to whoever has the beginning of that very one.
+    const same = !req.headers['if-range'] || req.headers['if-range'] === tag
+    const m = same ? /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '') : null
     if (m && (m[1] || m[2])) {
       let start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]))
       let end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1

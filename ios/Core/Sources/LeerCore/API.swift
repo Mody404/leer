@@ -61,6 +61,8 @@ public struct API: SyncAPI {
     public let token: String?
     private let session: URLSession
     private let clock = ServerClock()
+    /// What this app runs on, for its owner to tell their open sessions apart. Set once, at the start.
+    public nonisolated(unsafe) static var device: String?
     public var clockOffset: Int64? { clock.offset }
 
     public init(server: URL, token: String?, session: URLSession = .shared) {
@@ -78,6 +80,7 @@ public struct API: SyncAPI {
         var r = URLRequest(url: c.url!, timeoutInterval: 20)
         r.httpMethod = method
         if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let d = Self.device?.addingPercentEncoding(withAllowedCharacters: .alphanumerics) { r.setValue(d, forHTTPHeaderField: "X-Leer-Device") }
         if let body { r.httpBody = body; r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         return r
     }
@@ -129,7 +132,7 @@ public struct API: SyncAPI {
     /// Makes sure a Leer server answers there, before any password is sent to it.
     public func check() async throws {
         struct Health: Decodable { var ok: Bool }
-        guard let h: Health = try? await get("/health"), h.ok else { throw ServerError.noServer }
+        do { let h: Health = try await get("/health"); if !h.ok { throw ServerError.notLeer } } catch let e as ServerError { throw e } catch let e as APIError where e.status >= 500 { throw ServerError.noServer } catch { throw ServerError.from(error) }
     }
     public struct Login: Codable, Sendable { public var token: String; public var user: User }
     public func login(username: String, password: String) async throws -> Login {
