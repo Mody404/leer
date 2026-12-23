@@ -37,6 +37,13 @@ string str(const json& j, const char* key, const string& def = "");
 double num(const json& j, const char* key, double def = 0);
 bool yes(const json& j, const char* key);
 json parse(const string& s);
+/// What is under a name, or the other when it is missing or is not of its kind: what comes from outside is never trusted.
+inline json of(const json& j, const string& k, const json& d) { if (!j.is_object()) return d; auto i = j.find(k); return i != j.end() && (i->type() == d.type() || (i->is_number() && d.is_number()) || (d.is_null() && !i->is_discarded())) ? *i : d; }
+inline bool of(const json& j, const string& k, bool d) { if (!j.is_object()) return d; auto i = j.find(k); return i != j.end() && i->is_boolean() ? i->get<bool>() : d; }
+inline double of(const json& j, const string& k, double d) { return num(j, k.c_str(), d); }
+inline int of(const json& j, const string& k, int d) { return int(num(j, k.c_str(), d)); }
+inline string of(const json& j, const string& k, const char* d) { return str(j, k.c_str(), d); }
+inline string firstAuthor(const json& b) { json a = of(b, "authors", json::array()); return !a.empty() && a[0].is_string() ? a[0].get<string>() : ""; }
 
 // ---- Languages. Spanish is the key of everything.
 void setLanguage(const string& code);
@@ -75,7 +82,7 @@ void onMain(function<void()> f);
 /// What has to live until the work it asked for is back: the page on screen.
 extern function<std::shared_ptr<void>()> keeper;
 #ifndef APP_VERSION
-#define APP_VERSION "1.1"
+#define APP_VERSION "1.2"
 #endif
 
 struct Asset { const unsigned char* data; size_t size; };

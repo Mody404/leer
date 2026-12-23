@@ -10,7 +10,7 @@ typedef function<void()> Act;
 /// Draws from top to bottom and remembers what is touched where. The same code measures first and draws later.
 struct Ui {
     struct Zone { Rect r; Act tap, hold; };
-    Canvas& c; int x, y, w; vector<Zone> zones; bool dry = false; bool onSurface = false;
+    Canvas& c; int x, y, w; vector<Zone> zones; bool dry = false; bool onSurface = false; int firstRow = -1, lastRow = -1;   // where the rows of a card begin and end: they bring their own air
     /// What is outside is neither drawn nor touched.
     Rect view;
     Ui(Canvas& c, Rect r) : c(c), x(r.x), y(r.y), w(r.w), view(r) {}

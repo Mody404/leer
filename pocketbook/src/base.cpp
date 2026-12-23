@@ -124,12 +124,16 @@ string lately(double ms) { string d = dayOf(int64_t(ms)), t = today(); if (d == 
 // ---- Threads
 // Never taken down: the threads are still waiting on them when the app closes, and taking them down would wait for the threads.
 static std::mutex& mx = *new std::mutex; static std::condition_variable& cv = *new std::condition_variable; static auto& todo = *new std::deque<function<function<void()>()>>; static auto& back = *new std::deque<function<void()>>; static int going = 0;
-void onMain(function<void()> f) { std::lock_guard<std::mutex> l(mx); back.push_back(std::move(f)); }
 function<std::shared_ptr<void>()> keeper;
+// Whom the answer being seen to is for: what it asks in turn is for the same one, whatever is on screen by then.
+static const std::thread::id home = std::this_thread::get_id(); static std::shared_ptr<void>& owner = *new std::shared_ptr<void>;
+static std::shared_ptr<void> whose() { if (std::this_thread::get_id() != home) return nullptr; return owner ? owner : keeper ? keeper() : nullptr; }
+static function<void()> kept(std::shared_ptr<void> who, function<void()> f) { if (!who) return f; return [who, f] { struct Back { std::shared_ptr<void> was = owner; ~Back() { owner = was; } } b; owner = who; f(); }; }
+void onMain(function<void()> f) { f = kept(whose(), std::move(f)); std::lock_guard<std::mutex> l(mx); back.push_back(std::move(f)); }
 void later(function<function<void()>()> f) {
     // Whoever asked stays until the answer is seen to, and goes away on the main thread like everything on screen.
-    struct Job { function<function<void()>()> f; std::shared_ptr<void> who; function<void()> r; }; auto j = std::make_shared<Job>(); j->f = std::move(f); if (keeper) j->who = keeper();
-    function<function<void()>()> w = [j]() -> function<void()> { try { j->r = j->f(); } catch (std::exception& e) { fprintf(stderr, "trabajo: %s\n", e.what()); } return [j] { if (j->r) j->r(); }; }; j.reset();
+    struct Job { function<function<void()>()> f; std::shared_ptr<void> who; function<void()> r; }; auto j = std::make_shared<Job>(); j->f = std::move(f); j->who = whose();
+    function<function<void()>()> w = [j]() -> function<void()> { try { j->r = j->f(); } catch (std::exception& e) { fprintf(stderr, "trabajo: %s\n", e.what()); } return [j] { if (j->r) kept(j->who, j->r)(); }; }; j.reset();
     static bool started = false;
     { std::lock_guard<std::mutex> l(mx); todo.push_back(std::move(w)); going++; }
     if (!started) { started = true; for (int i = 0; i < 3; i++) std::thread([] {

@@ -15,15 +15,20 @@ for i, (n, p) in enumerate(files): s += f'.balign 8\n.global a{i}\na{i}:\n.incbi
 (out / 'datos.S').write_text(s + '.section .note.GNU-stack,"",%progbits\n'); (out / 'datos.cpp').write_text(c + '}\nstatic const struct { const char* n; const unsigned char *a, *b; } all[] = {\n' + t + '};\nAsset asset(const string& n) { for (auto& x : all) if (n == x.n) return {x.a, size_t(x.b - x.a - 1)}; return {nullptr, 0}; }\n')
 mu = T / 'src' / ('mupdf-arm' if arm else 'mupdf-1.26.10-source'); lib = T / ('out-arm' if arm else 'out-host')
 cxx = [str(T / 'bin/arm-c++')] if arm else ['g++']; cc = [str(T / 'bin/arm-cc')] if arm else ['gcc']
-flags = ['-std=c++17', '-O2', '-g0' if arm else '-g', '-Wall', '-Wno-misleading-indentation', '-Wno-unused-function', f'-I{T}/inc', f'-I{here}/src', f'-I{mu}/include', f'-I{mu}/thirdparty/freetype/include', f'-I{lib}/include', '-DCURL_STATICLIB', '-ffunction-sections', '-fdata-sections'] + ([] if arm else ['-fsanitize=address,undefined', '-fno-sanitize-recover=undefined'] if '--vigila' in sys.argv else [])
+flags = ['-std=c++17', '-O1' if '--vigila' in sys.argv else '-O2', '-g0' if arm else '-g', '-Wall', '-Wno-misleading-indentation', '-Wno-unused-function', f'-I{T}/inc', f'-I{here}/src', f'-I{mu}/include', f'-I{mu}/thirdparty/freetype/include', f'-I{lib}/include', '-DCURL_STATICLIB', '-ffunction-sections', '-fdata-sections'] + ([] if arm else ['-fsanitize=address,undefined', '-fno-sanitize-recover=undefined'] if '--vigila' in sys.argv else [])
 src = [p for p in sorted((here / 'src').glob('*.cpp')) if p.name != ('sim.cpp' if arm else 'pocketbook.cpp')] + [out / 'datos.cpp']
 heads = max(p.stat().st_mtime for p in list((here / 'src').glob('*.h')) + [here / 'construye.py'])
+# The headers are most of the work: here they are read once.
+if not arm:
+    pre = out / ('pre.v' if '--vigila' in sys.argv else 'pre'); pre.mkdir(exist_ok=True); g = pre / 'model.h.gch'
+    if not g.exists() or g.stat().st_mtime < heads: subprocess.run(cxx + flags + ['-x', 'c++-header', str(here / 'src/screens.h'), '-o', str(pre / 'pre.h.gch')], check=True); (pre / 'pre.h').write_text('#include "screens.h"\n'); g.write_text('')
+    flags += ['-include', str(pre / 'pre.h')]
 def one(p):
     o = out / (p.stem + ('.v' if '--vigila' in sys.argv else '') + '.o')
     if o.exists() and o.stat().st_mtime > max(p.stat().st_mtime, heads): return o, None
     r = subprocess.run(cxx + flags + ['-c', str(p), '-o', str(o)], capture_output=True, text=True); return o, (r.stdout + r.stderr, r.returncode)
 bad = False; objs = []
-with cf.ThreadPoolExecutor(6) as ex:
+with cf.ThreadPoolExecutor(10) as ex:
     for o, r in ex.map(one, src):
         objs.append(str(o))
         if r and (r[0].strip() or r[1]): print(r[0][:3500]); bad |= r[1] != 0

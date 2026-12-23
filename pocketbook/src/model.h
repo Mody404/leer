@@ -1,13 +1,13 @@
 #pragma once
 #include "ui.h"
-struct Reply { int status = 0; string body; int64_t date = 0; bool ok() const { return status >= 200 && status < 300; } json j() const { return parse(body); } string message() const; };
+struct Reply { int status = 0; string body; int64_t date = 0; bool ok() const { return status >= 200 && status < 300; } /* something empty when it is not what it should be */ json j() const { json v = parse(body); return v.is_discarded() || v.is_null() ? json::object() : v; } string message() const; };
 /// What this device knows and keeps, and how it gets in step with the server.
 struct Model {
     json conf, own, base, places, marks, up, sessions, days, kept, notices; int64_t shift = 0; int changes = 0;
     void load(); void save(const char* what);
     // The server
     bool signedIn() { return !str(conf, "token").empty(); }
-    json user() { return conf.value("user", json::object()); } bool admin() { return str(user(), "role") == "admin"; }
+    json user() { return of(conf, "user", json::object()); } bool admin() { return str(user(), "role") == "admin"; }
     string server() { return str(conf, "server"); }
     Reply call(const string& method, const string& path, const json& body = json(), const string& toFile = "", function<bool(double)> step = nullptr, const string& fromFile = "");
     void ask(const string& method, const string& path, const json& body, function<void(Reply)> then);
@@ -17,7 +17,7 @@ struct Model {
     void signOut();
     // Reading
     double progress(const json& book); bool finished(const json& book);
-    json place(const string& id) { return places.value(id, json::object()); }
+    json place(const string& id) { return of(places, id, json::object()); }
     void setPlace(const string& id, const string& location, double p, bool done);
     void openPlace(const string& id, function<void(json now, json before)> then);
     void mark(const json& m); void unmark(const string& book, const string& id); void fetchMarks(const string& book, function<void()> then);
@@ -27,7 +27,7 @@ struct Model {
     void sync(); void syncOwn(function<void()> then = nullptr);
     // What the person says of the books
     bool wished(const string& id); void wish(const json& book, bool on);
-    json opinion(const string& id) { return own["opinions"].value(id, json::object()); } void say(const json& book, json o);
+    json opinion(const string& id) { return of(own["opinions"], id, json::object()); } void say(const json& book, json o);
     void hide(const string& id); bool hidden(const string& id);
     void changedOwn();
     // The files
@@ -40,7 +40,7 @@ struct Model {
     /// The next of a series before it is needed, what is put in "Quiero leer", and away with what is read.
     void byItself(); void ended(const json& book); double room();
     /// How far each book has been read, wherever one goes afterwards.
-    double farthest(const string& id) { return num(conf.value("lejos", json::object()), id.c_str()); }
+    double farthest(const string& id) { return num(of(conf, "lejos", json::object()), id.c_str()); }
     json plan(const string& id); void setPlan(const string& id, const string& until);
     // Several people on one device
     struct Person { string server, name, token; json user; }; vector<Person> people(); void change(int person); void forget(int person); void remember();

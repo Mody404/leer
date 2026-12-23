@@ -16,9 +16,9 @@ int Ui::text(const string& s, Style st, int most, int al) {
     return wide;
 }
 void Ui::card(const function<void()>& f, double pad) {
-    int p = pt(pad), h = height([&] { inset(p, p, f); }) + 2 * p; Rect r{x, y, w, h};
+    int p = pt(pad), a = p, b = p, fr = firstRow, lr = lastRow; firstRow = lastRow = -1; int h = height([&] { int y0 = y; inset(p, p, f); if (firstRow == y0) a = std::min(p, pt(6)); if (lastRow == y) b = std::min(p, pt(6)); }) + a + b; Rect r{x, y, w, h};
     if (seen(r)) c.round(r, pt(18), Tone::surface);
-    bool s = onSurface; onSurface = true; y += p; inset(p, p, f); y = r.b(); onSurface = s;
+    bool s = onSurface; onSurface = true; y += a; inset(p, p, f); y = r.b(); onSurface = s; firstRow = fr; lastRow = lr;
 }
 void Ui::inset(int l, int r, const function<void()>& f) { x += l; w -= l + r; f(); x -= l; w += l + r; }
 void Ui::columns(const vector<int>& ws, int g, const vector<function<void()>>& ps, int al) {
@@ -59,24 +59,23 @@ void Ui::segmented(const vector<string>& ns, int at, function<void(int)> pick) {
     y += r.h;
 }
 void Ui::toggle(const string& s, bool on, Act tap, const string& under) {
-    int y0 = y, k = pt(50); auto in = [&] { inset(0, k + pt(12), [&] { text(s, Type::body); if (!under.empty()) text(under, Type::foot); }); }; y += std::max(pt(9), (pt(46) - height(in)) / 2); in(); y += pt(9); int h = std::max(y - y0, pt(46)); y = y0 + h;
+    int y0 = y, k = pt(50); auto in = [&] { inset(0, k + pt(12), [&] { text(s, Type::body); if (!under.empty()) text(under, Type::foot); }); }; y += std::max(pt(9), (pt(46) - height(in)) / 2); in(); y += pt(9); int h = std::max(y - y0, pt(46)); y = y0 + h; if (firstRow < 0) firstRow = y0; lastRow = y;
     Rect t{x + w - k, y0 + (h - pt(28)) / 2, k, pt(28)}; if (seen(t)) { c.round(t, t.h / 2, on ? Tone::ink : Tone::line); int d = t.h - pt(6); c.round({on ? t.r() - d - pt(3) : t.x + pt(3), t.y + pt(3), d, d}, d / 2, Tone::surface); }
     zone({x, y0, w, h}, tap);
 }
 void Ui::row(const string& ic, const string& s, const string& under, Act tap, const string& v, bool chev) {
-    int y0 = y, l = ic.empty() ? 0 : pt(36), rr = (chev && tap ? pt(22) : 0), vw = v.empty() ? 0 : std::min(w / 2, textWidth(v, Face::sans, pt(15)) + pt(12)); auto in = [&] { inset(l, rr + vw, [&] { text(s, Type::body, 3); if (!under.empty()) text(under, Type::foot, 4); }); }; y += std::max(pt(11), (pt(50) - height(in)) / 2); in(); y += pt(11); int h = std::max(y - y0, pt(50)); y = y0 + h; Rect r{x, y0, w, h};
+    int y0 = y, l = ic.empty() ? 0 : pt(36), rr = (chev && tap ? pt(22) : 0), vw = v.empty() ? 0 : std::min(w / 2, textWidth(v, Face::sans, pt(15)) + pt(12)); auto in = [&] { inset(l, rr + vw, [&] { text(s, Type::body, 3); if (!under.empty()) text(under, Type::foot, 4); }); }; y += std::max(pt(11), (pt(50) - height(in)) / 2); in(); y += pt(11); int h = std::max(y - y0, pt(50)); y = y0 + h; if (firstRow < 0) firstRow = y0; lastRow = y; Rect r{x, y0, w, h};
     if (seen(r)) { if (l) c.mask(x, y0 + (h - pt(22)) / 2, icon(ic, pt(22)), Tone::leaf); if (vw) { auto t = wrap(v, Face::sans, pt(15), vw, 1)[0]; textAt(r.r() - rr - textWidth(t, Face::sans, pt(15)), y0 + (h - pt(20)) / 2, t, Type::sub); } if (rr) c.mask(r.r() - pt(18), y0 + (h - pt(18)) / 2, icon("chevron-right", pt(18), 2.4), 0x88); }
     zone(r, tap);
 }
 void Ui::stepper(const string& s, const string& v, Act less, Act more) {
     int h = pt(52), b = pt(44), vw = pt(76), y0 = y; Rect r{x, y0, w, h}; if (seen(r)) { auto l = wrap(s, Face::sans, pt(17), w - 2 * b - vw - pt(8), 1); textAt(x, y0 + (h - pt(23)) / 2, l[0], Type::body); int n = textWidth(v, Face::medium, pt(16)); textAt(r.r() - b - vw + (vw - n) / 2, y0 + (h - pt(22)) / 2, v, Type::callout); }
-    iconAt({r.r() - 2 * b - vw, y0 + pt(4), b, b}, "minus", less, true, true); iconAt({r.r() - b, y0 + pt(4), b, b}, "plus", more, true, true); y += h;
+    iconAt({r.r() - 2 * b - vw, y0 + pt(4), b, b}, "minus", less, true, true); iconAt({r.r() - b, y0 + pt(4), b, b}, "plus", more, true, true); y += h; if (firstRow < 0) firstRow = y0; lastRow = y;
 }
 void Ui::slider(const string& s, double v, function<void(double)> set, const string& val) {
     int y0 = y; textAt(x, y, s, Type::body); if (!val.empty()) textAt(x + w - textWidth(val, Face::sans, pt(15)), y + pt(2), val, Type::sub); y += pt(26); Rect r{x, y, w, pt(40)};
     if (seen(r)) { int m = r.y + r.h / 2, d = pt(24), at = r.x + int((r.w - d) * std::min(1.0, std::max(0.0, v))); c.round({r.x, m - pt(3), r.w, pt(6)}, pt(3), Tone::line); c.round({r.x, m - pt(3), at - r.x + d / 2, pt(6)}, pt(3), Tone::ink); c.round({at, m - d / 2, d, d}, d / 2, Tone::ink); }
-    // In twentieths: each is a place to touch.
-    for (int i = 0; i < 20; i++) zone({r.x + r.w * i / 20, r.y, r.w / 20 + 1, r.h}, [=] { set(i / 19.0); }); y += r.h; (void)y0;
+    int half = pt(12); zone(r, [=] { extern int lastX; set(std::min(1.0, std::max(0.0, double(lastX - r.x - half) / std::max(1, r.w - 2 * half)))); }); y += r.h; (void)y0;
 }
 void Ui::meter(Rect r, double v) { if (!seen(r)) return; c.round(r, r.h / 2, Tone::line); if (v > 0) c.round({r.x, r.y, std::max(r.h, int(r.w * std::min(1.0, v))), r.h}, r.h / 2, Tone::leaf); }
 void Ui::line(int l) { Rect r{x + l, y, w - l, std::max(1, pt(.8))}; if (seen(r)) c.fill(r, Tone::soft); y += r.h; }
@@ -167,7 +166,7 @@ bool typing(const string* s) { return kb.into == s; }
 void stopTyping() { if (kb.into) { kb.into = nullptr; redraw(); } }
 }
 void appPaint() { if (!cv) cv = std::make_unique<Canvas>(plat->w, plat->h); how = Ink::full; dirty = true; appTick(); }
-void appTick() {
+static void appTick_() {
     // Those left behind go once nobody is in the middle of one of them.
     gone.clear(); if (!keeper) keeper = [] { return std::shared_ptr<void>(app::current()); };
     attend(); if (auto p = app::current()) p->tick(); if (!said.empty() && nowMs() - saidAt > 3500) { said.clear(); app::redraw(); }
@@ -177,20 +176,24 @@ void appTick() {
     plat->show(cv->px.data(), 0, 0, cv->w, cv->h, h);
 }
 int lastX, lastY;
-void appDown(int x, int y) { lastX = x; lastY = y; pressed = true; moved = held = false; dx = lx = x; dy = ly = y; }
-void appMove(int x, int y) { if (!pressed) return; lx = x; ly = y; if (std::hypot(x - dx, y - dy) > pt(14)) moved = true; if (held && app::current()) app::current()->drag(dx, dy, x, y); }
-void appHold(int x, int y) { if (!pressed || moved || held) return; held = true; for (size_t i = zones.size(); i--;) if (zones[i].r.has(x, y)) { auto z = zones[i]; if (z.hold) { z.hold(); return; } break; } }
-void appUp(int x, int y) {
-    if (!pressed) return; appMove(x, y); pressed = false; if (held) { if (app::current()) app::current()->drop(x, y); return; }
+static void appDown_(int x, int y) { lastX = x; lastY = y; pressed = true; moved = held = false; dx = lx = x; dy = ly = y; }
+static void appMove_(int x, int y) { if (!pressed) return; lx = x; ly = y; if (std::hypot(x - dx, y - dy) > pt(14)) moved = true; if (held && app::current()) app::current()->drag(dx, dy, x, y); }
+static void appHold_(int x, int y) { if (!pressed || moved || held) return; held = true; for (size_t i = zones.size(); i--;) if (zones[i].r.has(x, y)) { auto z = zones[i]; if (z.hold) { z.hold(); return; } break; } }
+static void appUp_(int x, int y) {
+    if (!pressed) return; appMove_(x, y); pressed = false; if (held) { if (app::current()) app::current()->drop(x, y); return; }
     if (!moved) { for (size_t i = zones.size(); i--;) if (zones[i].r.has(dx, dy)) { auto z = zones[i]; if (z.tap) { z.tap(); return; } } app::stopTyping(); return; }
     int mx = x - dx, my = y - dy; if (mn.on || qu.on) return; Page p = app::current(); if (!p) return;
     if (p->whole()) { p->swipe(mx, my); return; }
     if (std::abs(my) > std::abs(mx)) scrollBy(-my); else if (mx > pt(60) && dx < pt(60)) app::leave(); else p->swipe(mx, my);
 }
-void appKey(Key k, bool h) {
+static void appKey_(Key k, bool h) {
     if (mn.on || qu.on) { if (k == Key::back || k == Key::menu) { mn.on = qu.on = false; app::redraw(); } return; }
     Page p = app::current(); if (!p || p->key(k)) return;
     if (k == Key::next) scrollBy(bodyR.h * 85 / 100); else if (k == Key::prev) scrollBy(-bodyR.h * 85 / 100); else if (k == Key::back) { if (over.empty() && stacks[now].size() < 2) { if (now) app::tab(0); else if (h) plat->quit(); } else app::leave(); } else if (k == Key::home) { if (over.empty() && stacks[now].size() < 2 && !now) plat->quit(); else { over.clear(); app::tab(0); } }
 }
 void typeIn(const string& s) { if (kb.into) { *kb.into += s; if (kb.each) kb.each(); app::redraw(Ink::quick); } }
 void typeEnd() { if (kb.into) { auto d = kb.done; app::stopTyping(); if (d) d(); } }
+// Whatever goes wrong in a screen stays there: the app never closes for it.
+template <class F> static void safely(const char* what, F f) { try { f(); } catch (std::exception& e) { fprintf(stderr, "%s: %s\n", what, e.what()); } }
+void appDown(int x, int y) { safely("dedo", [&] { appDown_(x, y); }); } void appMove(int x, int y) { safely("dedo", [&] { appMove_(x, y); }); } void appHold(int x, int y) { safely("dedo", [&] { appHold_(x, y); }); } void appUp(int x, int y) { safely("dedo", [&] { appUp_(x, y); }); }
+void appKey(Key k, bool h) { safely("tecla", [&] { appKey_(k, h); }); } void appTick() { safely("pantalla", [] { appTick_(); }); }

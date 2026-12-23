@@ -35,3 +35,5 @@ Este programa enlaza MuPDF, así que lo de esta carpeta se publica con la licenc
 - Letras Literata, Inter, Nunito y Atkinson Hyperlegible: SIL Open Font License 1.1.
 - Iconos Lucide: ISC.
 - Patrones de guiones de hyph-utf8: MIT, BSD, LPPL y otras, según el idioma; cada una está en su archivo de origen.
+
+El simulador también sabe tocar al azar, para buscar cierres: `echo "mono 7 900" | leer-sim-vigila` (semilla y número de toques). `LEER_PANTALLA=1072x1448` prueba otro tamaño de pantalla.
