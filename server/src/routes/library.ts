@@ -395,7 +395,7 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
     db.transaction(() => {
       const n = db.prepare('select rowid from books where id = ?').pluck().get(r.id)
       db.prepare('delete from books_fts where rowid = ?').run(n)
-      for (const t of ['edits', 'faults', 'finds', 'reviews', 'reports', 'recommendations']) db.prepare(`delete from ${t} where book_id = ?`).run(r.id)
+      for (const t of ['edits', 'faults', 'finds', 'inside', 'reviews', 'reports', 'recommendations']) db.prepare(`delete from ${t} where book_id = ?`).run(r.id)
       db.prepare('delete from books where id = ?').run(r.id)
       log(req, 'Borrar', r.title)
     })()

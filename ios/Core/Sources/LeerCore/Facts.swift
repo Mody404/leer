@@ -43,13 +43,21 @@ public struct Facts: Codable, Equatable, Sendable {
 
     // MARK: Asking
 
+    /// Without what follows a colon, a dash or a bracket: catalogues often leave it out.
+    static func short(_ title: String) -> String? {
+        guard let r = title.range(of: #"\s*[:(\[]|\s[-–—]\s|\.\s"#, options: .regularExpression) else { return nil }
+        let t = title[..<r.lowerBound].trimmingCharacters(in: .whitespaces)
+        return t.count >= 4 ? t : nil
+    }
+    /// The shop of the country where its language is spoken knows it best.
+    static func shop(_ book: Book) -> String { ["en": "us", "de": "de", "fr": "fr", "it": "it", "pt": "pt"][book.language?.prefix(2).lowercased() ?? ""] ?? "es" }
     static func questions(_ book: Book) -> (apple: URL, openLibrary: URL, wikipedia: URL)? {
         guard let author = book.authors.first, !book.title.isEmpty else { return nil }
         func url(_ base: String, _ q: [(String, String)]) -> URL {
             var free = CharacterSet.urlQueryAllowed; free.remove(charactersIn: "&+=?;")
             return URL(string: base + "?" + q.map { "\($0)=\($1.addingPercentEncoding(withAllowedCharacters: free) ?? "")" }.joined(separator: "&"))!
         }
-        return (url("https://itunes.apple.com/search", [("term", "\(book.title) \(author)"), ("media", "ebook"), ("country", "es"), ("limit", "8")]),
+        return (url("https://itunes.apple.com/search", [("term", "\(book.title) \(author)"), ("media", "ebook"), ("country", shop(book)), ("limit", "8")]),
                 url("https://openlibrary.org/search.json", [("title", book.title), ("author", author), ("limit", "8"), ("fields", "key,title,author_name,ratings_average,ratings_count,first_publish_year,number_of_pages_median")]),
                 url("https://es.wikipedia.org/w/api.php", [("action", "query"), ("generator", "search"), ("gsrsearch", "\(book.title) \(author)"), ("gsrlimit", "5"), ("prop", "extracts|description|info|pageimages"), ("piprop", "thumbnail"), ("pithumbsize", "240"), ("pilimit", "5"), ("inprop", "url"),
                                                           ("exintro", "1"), ("explaintext", "1"), ("exchars", "900"), ("exlimit", "5"), ("format", "json"), ("formatversion", "2")]))
@@ -63,7 +71,14 @@ public struct Facts: Codable, Equatable, Sendable {
         async let a = try? get(q.apple), o = try? get(q.openLibrary), w = try? get(q.wikipedia)
         let (apple, open, wiki) = await (a, o, w)
         f.whole = apple != nil && open != nil && wiki != nil
-        if let r = apple.flatMap({ Facts.apple($0, for: book) }) {
+        var known = apple.flatMap { Facts.apple($0, for: book) }
+        if apple != nil, known?.text == nil, let less = short(book.title) {
+            var b = book; b.title = less
+            if let again = questions(b)?.apple {
+                if let d = try? await get(again) { known = Facts.apple(d, for: book) ?? known } else { f.whole = false }
+            }
+        }
+        if let r = known {
             if let s = r.score { f.scores.append(s) }
             f.summary = r.text; f.summaryLink = r.link; f.genres = r.genres
         }

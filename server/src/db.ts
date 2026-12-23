@@ -204,6 +204,14 @@ create table if not exists finds (
   at integer not null
 );
 create table if not exists apart (sort_title text not null, sort_author text not null, primary key (sort_title, sort_author));
+`, `
+-- What each epub says of itself, by its file: it is opened once.
+create table if not exists inside (
+  book_id text primary key,
+  path text not null,
+  size integer not null,
+  description text
+);
 `]
 
 export function openDb(path: string): Database.Database {

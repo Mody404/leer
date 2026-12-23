@@ -373,12 +373,13 @@ struct PageList<Content: View>: View {
 
 /// Screens that do not depend on a book.
 enum Room: Hashable {
-    case genres, writers, gaps, wished, notebook, words, lists, liked, list(String), auto(AutoList), year, achievements, profile, requests, asking(String), notices, duel
+    case genres, writers, gaps, reportPick, wished, notebook, words, lists, liked, list(String), auto(AutoList), year, achievements, profile, requests, asking(String), notices, duel
     @MainActor @ViewBuilder var view: some View {
         switch self {
         case .genres: GenresView()
         case .writers: WritersView()
         case .gaps: GapsView()
+        case .reportPick: ReportPickView()
         case .wished: WishedView()
         case .notebook: NotebookView()
         case .words: WordsView()

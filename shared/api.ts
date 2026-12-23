@@ -10,6 +10,8 @@ export interface BookSummary {
   coverV?: number
   /** When this person last read it. */
   readAt?: number
+  /** There is a summary of it. */
+  about?: true
 }
 export interface BookDetail extends BookSummary { description?: string; language?: string; year?: string; sizeBytes: number }
 /** `can`: what this server does with a list that earlier ones did not. */

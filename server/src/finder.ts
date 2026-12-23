@@ -29,13 +29,21 @@ export function plain(html: string): string {
 }
 const json = async (get: Get, url: string) => { const b = await get(url, 4_194_304); try { return JSON.parse(b.toString('utf8')) } catch { throw new Busy() } }
 
+/** Without what follows a colon, a dash or a bracket: catalogues often leave it out. */
+const short = (t: string) => t.split(/\s*[:(\[]|\s[-–—]\s|\.\s/)[0].trim()
 export async function find(b: Lacking, get: Get): Promise<Found | null> {
+  const f = await ask(b, b.title, get), less = short(b.title)
+  if (f?.description || less === b.title || less.length < 4) return f
+  const g = await ask(b, less, get)
+  return g || f ? { ...f, ...g, source: [...new Set([f?.source, g?.source].filter(Boolean))].join(' y ') } : null
+}
+async function ask(b: Lacking, title: string, get: Get): Promise<Found | null> {
   const author = b.authors[0]
   if (!author || !b.title) return null
   const q = (o: Record<string, string>) => new URLSearchParams(o).toString()
   const [apple, open] = await Promise.all([
-    json(get, `https://itunes.apple.com/search?${q({ term: `${b.title} ${author}`, media: 'ebook', country: COUNTRY[b.language ?? ''] ?? 'es', limit: '8' })}`),
-    json(get, `https://openlibrary.org/search.json?${q({ title: b.title, author, limit: '8', fields: 'title,author_name,first_publish_year,cover_i,ratings_count' })}`),
+    json(get, `https://itunes.apple.com/search?${q({ term: `${title} ${author}`, media: 'ebook', country: COUNTRY[b.language ?? ''] ?? 'es', limit: '8' })}`),
+    json(get, `https://openlibrary.org/search.json?${q({ title, author, limit: '8', fields: 'title,author_name,first_publish_year,cover_i,ratings_count' })}`),
   ])
   const list = (x: unknown): any[] => (Array.isArray(x) ? x : [])
   // Several editions: the one most people know.

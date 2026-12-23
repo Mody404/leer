@@ -1,27 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { crc32, deflateRawSync } from 'node:zlib'
 import sharp from 'sharp'
 import { faultOf, lookInside } from './library'
 import { scanLibrary } from './scan'
-import { API, makeKit, seedBook, seedProgress, type Kit } from './testkit'
+import { API, makeKit, seedBook, seedProgress, zip, type Kit } from './testkit'
 
-export function zip(files: [string, string | Buffer][]): Buffer {
-  const parts: Buffer[] = [], central: Buffer[] = []
-  let at = 0
-  for (const [name, content] of files) {
-    const n = Buffer.from(name), raw = Buffer.from(content as any), d = deflateRawSync(raw), h = Buffer.alloc(26)
-    h.writeUInt16LE(20, 0); h.writeUInt16LE(8, 4); h.writeUInt32LE(crc32(raw), 10); h.writeUInt32LE(d.length, 14); h.writeUInt32LE(raw.length, 18); h.writeUInt16LE(n.length, 22)
-    parts.push(Buffer.from('PK\x03\x04', 'latin1'), h, n, d)
-    const c = Buffer.alloc(14); c.writeUInt32LE(at, 10)
-    central.push(Buffer.from('PK\x01\x02\x14\x00', 'latin1'), h, c, n)
-    at += 30 + n.length + d.length
-  }
-  const dir = Buffer.concat(central), end = Buffer.alloc(18)
-  end.writeUInt16LE(files.length, 4); end.writeUInt16LE(files.length, 6); end.writeUInt32LE(dir.length, 8); end.writeUInt32LE(at, 12)
-  return Buffer.concat([...parts, dir, Buffer.from('PK\x05\x06', 'latin1'), end])
-}
 const CONTAINER = '<container><rootfiles><rootfile full-path="OPS/b.opf" media-type="x"/></rootfiles></container>'
 const epub = (title: string, o: { cover?: Buffer; chapter?: boolean; author?: string } = {}) => zip([
   ['mimetype', 'application/epub+zip'], ['META-INF/container.xml', CONTAINER],

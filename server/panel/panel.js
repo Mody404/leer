@@ -215,7 +215,7 @@ async function complete({ body, still, again }) {
   fill(body, top, all, list, end)
   function status() {
     const fresh = s.waiting > items.length && !items.length
-    fill(top, h('p', 'Busca en Apple Books y Open Library las portadas, los resúmenes y los años que faltan. Solo se les envían el título y el autor. Nada cambia en tus libros hasta que lo apruebes.'),
+    fill(top, h('p', 'Busca en Apple Books y Open Library las portadas, los resúmenes y los años que faltan. Solo se les envían el título y el autor. Nada cambia en tus libros hasta que lo apruebes; mientras tanto, la app ya enseña el resumen encontrado. El que un epub lleva dentro se usa solo, sin buscar.'),
       s.running ? [h('progress', { max: s.total || 1, value: s.done, 'aria-label': 'Progreso' }), h('p.quiet.small.num', { role: 'status' }, `${n(s.done)} de ${n(s.total)}, con algo para ${n(s.found)}. Quedan ${lasts(s.total - s.done)}. Puedes cerrar esta página.`)]
         : s.problem ? h('p.bad', { role: 'alert' }, s.problem) : s.toAsk ? h('p.quiet.small', `${some(s.toAsk, 'libro', 'libros')} por mirar: tardaría ${lasts(s.toAsk)}.`) : h('p.quiet.small', 'Ya se han mirado todos los libros a los que les falta algo.'),
       (s.running || s.toAsk || fresh) && h('div.row.wrap', s.running ? button('Parar', async () => { s = { ...s, ...await post('/admin/finds/stop') }; setTimeout(tick, 1200) }) : s.toAsk ? button('Buscar lo que falta', async () => { s = { ...s, ...await post('/admin/finds/look') }; status(); setTimeout(tick, 1500) }, { kind: 'main', icon: 'wand' }) : null,

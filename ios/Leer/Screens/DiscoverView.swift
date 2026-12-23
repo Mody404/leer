@@ -21,6 +21,11 @@ struct DiscoverView: View {
     @State private var rest: [Suggestion] = []
     /// Ready to be shown, the one in sight first.
     @State private var cards: [Card] = []
+    /// Nothing is known of what they are about: they wait until the others run out.
+    @State private var silent: [Card] = []
+    /// What the finger on the card is doing. Once it is known it does not change until the finger leaves.
+    private enum Way { case side, down }
+    @State private var way: Way?
     /// The last choice, with what was known of the tastes before it.
     @State private var last: (card: Card, wanted: Bool, before: [String: Double])?
     @State private var mood: Mood?
@@ -34,14 +39,13 @@ struct DiscoverView: View {
     @State private var leaving = false
     /// A finger is on the card. The system may take the gesture away without saying that it ended.
     @GestureState private var held = false
-    @Namespace private var space
     /// For which day and tastes the ones on screen were chosen.
     @State private var dealt = ""
     private var deal: String { "\(model.day)-\(model.tastesChanged)" }
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 0) { moods; if wide == .regular { HStack(spacing: 10) { ways.buttonStyle(.framedIcon) }.padding(.horizontal, 20) } }
+            HStack(spacing: 10) { moods; if wide == .regular { Spacer(); ways.buttonStyle(.framedIcon) } }.padding(.horizontal, 20)
             GeometryReader { g in
                 ZStack {
                     if let c = cards.first {
@@ -51,7 +55,7 @@ struct DiscoverView: View {
                             .offset(x: drag.width, y: drag.height * 0.15).rotationEffect(.degrees(still ? 0 : Double(drag.width / 28)))
                             .simultaneousGesture(swipe(g.size.width)).id(c.id)
                             // After the end of the gesture has been told, if it is.
-                            .onChange(of: held) { h in if !h { Task { if !held, !leaving, drag != .zero { settle() } } } }
+                            .onChange(of: held) { h in if !h { Task { if !held { way = nil; if !leaving, drag != .zero { settle() } } } } }
                             .accessibilityElement(children: .contain)
                             .accessibilityAction(named: Text(tr("Me interesa"))) { choose(true) }
                             .accessibilityAction(named: Text(tr("Pasar"))) { choose(false) }
@@ -77,6 +81,14 @@ struct DiscoverView: View {
         // Coming back from the page of a book, or from another tab, goes on where it was.
         .task(id: deal) { if !cards.isEmpty || over, await stillGood() { dealt = deal; await fill() } else { await start() } }
         .whenBack(!problem.isEmpty) { await start() }
+        .task(id: cards.first?.id) {
+            guard online, let c = cards.first, c.facts == nil else { return }
+            // The ones that are only passed by are not asked about.
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            let f = await FactsBook.shared.facts(for: c.book)
+            if cards.first?.id == c.id { cards[0].facts = f }
+        }
     }
 
     // MARK: What is seen
@@ -87,26 +99,23 @@ struct DiscoverView: View {
         Button { model.askingTastes = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel(tr("Cambiar tus gustos"))
     }
 
+    /// Behind one button, and not in a row to slide: the finger that is after the card never ends up in it.
     private var moods: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                chip(tr("Todo"), on: mood == nil) { pick(nil) }
-                ForEach(Mood.allCases) { m in chip(m.name, on: mood == m) { pick(mood == m ? nil : m) } }
+        Menu {
+            Picker(tr("¿Qué te apetece?"), selection: $mood) {
+                Text(tr("Todo")).tag(Mood?.none)
+                ForEach(Mood.allCases) { m in Text(m.name).tag(Mood?.some(m)) }
             }
-            .padding(.horizontal, 20)
+        } label: {
+            HStack(spacing: 6) {
+                Text(mood?.name ?? tr("¿Qué te apetece?")).font(.subheadline.weight(.semibold))
+                Image(systemName: "chevron.down").font(.caption.weight(.semibold)).accessibilityHidden(true)
+            }
+            .foregroundStyle(mood == nil ? Color.ink : Color.onInk).padding(.horizontal, 18).frame(minHeight: 44)
+            .background(mood == nil ? Color.surface : Color.ink, in: Corners.pill).contentShape(Rectangle())
         }
-        .onChange(of: mood) { _ in Task { await start() } }
-    }
-    /// The mark slides from one to the other.
-    private func pick(_ m: Mood?) { withAnimation(still ? nil : Motion.place) { mood = m } }
-    private func chip(_ name: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button { action(); Haptic.tap() } label: {
-            Text(name).font(.subheadline.weight(on ? .semibold : .regular)).padding(.horizontal, 14).frame(minHeight: 40)
-                .foregroundStyle(on ? Color.onInk : Color.ink)
-                .background { ZStack { Corners.pill.fill(Color.surface); if on { Corners.pill.fill(Color.ink).matchedGeometryEffect(id: "elegido", in: space) } } }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(Pressed()).accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityLabel(tr("¿Qué te apetece?")).accessibilityValue(mood?.name ?? tr("Todo"))
+        .onChange(of: mood) { _ in Haptic.tap(); Task { await start() } }
     }
 
     private func face(_ c: Card, _ size: CGSize) -> some View {
@@ -114,6 +123,8 @@ struct DiscoverView: View {
         return ScrollView {
             if c.summary.isEmpty { poster(c, size) } else { page(c, size) }
         }
+        // While the card goes to a side, what it says stays still.
+        .scrollDisabled(way == .side)
         .frame(width: min(size.width, 560), height: size.height)
         .background(Color.surface, in: shape).clipShape(shape)
         .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
@@ -190,10 +201,12 @@ struct DiscoverView: View {
             .onChanged { d in
                 // The one before is still on its way out: this finger came too soon to be about the next.
                 guard !leaving else { return }
-                // Up and down is for reading the summary.
-                if drag != .zero || abs(d.translation.width) > abs(d.translation.height) * 1.3 { drag = d.translation }
+                // Up and down is for reading the summary, and a finger that began reading does not throw the card away.
+                if way == nil { way = abs(d.translation.width) > abs(d.translation.height) * 1.5 ? .side : .down }
+                if way == .side { drag = d.translation }
             }
             .onEnded { d in
+                defer { way = nil }
                 guard drag != .zero, !leaving else { return }
                 if abs(d.translation.width) > width * 0.28 || abs(d.predictedEndTranslation.width) > width * 0.8 { choose(d.translation.width > 0) }
                 else { settle() }
@@ -245,15 +258,15 @@ struct DiscoverView: View {
         now.lean = [:]; then.lean = [:]
         guard now == then else { return false }
         let hidden = await store.hiddenSuggestions()
-        cards.removeAll { hidden.contains($0.id) }; rest.removeAll { hidden.contains($0.id) }
-        return !(cards.isEmpty && rest.isEmpty)
+        cards.removeAll { hidden.contains($0.id) }; rest.removeAll { hidden.contains($0.id) }; silent.removeAll { hidden.contains($0.id) }
+        return !(cards.isEmpty && rest.isEmpty && silent.isEmpty)
     }
 
     private func start() async {
         guard let api = model.api, let store = model.store else { return }
         batch += 1
         let mine = batch
-        cards = []; rest = []; over = false; problem = ""; last = nil; filling = false
+        cards = []; rest = []; silent = []; over = false; problem = ""; last = nil; filling = false
         let day = "\(Day.today())-\(turn)", tastes = await store.tastes(), hidden = await store.hiddenSuggestions()
         likings = tastes.likings ?? Likings()
         do {
@@ -261,7 +274,8 @@ struct DiscoverView: View {
             let suited = await api.suggestions(from: h, day: day, hidden: hidden, tastes: tastes)
             let deck = await Suggestions.deck(suited: suited, from: h, tastes: tastes, hidden: hidden, day: day) { try await api.books($0, page: $1) }
             guard mine == batch, !Task.isCancelled else { return }
-            rest = deck; dealt = deal
+            // The ones the server has a summary of go first.
+            rest = deck.filter { $0.book.about == true } + deck.filter { $0.book.about != true }; dealt = deal
             await fill()
         } catch { if mine == batch, !Task.isCancelled { problem = model.message(error) } }
     }
@@ -271,8 +285,9 @@ struct DiscoverView: View {
         guard !filling else { return }
         filling = true
         let mine = batch, wantsMood = mood
-        var spare: [Card] = [], misses = 0
-        while mine == batch, cards.count < 3, !rest.isEmpty {
+        var spare: [Card] = [], misses = 0, bare = 0
+        // After a few in a row without a word about them, better show one than keep the person waiting.
+        while mine == batch, cards.count < 3, !rest.isEmpty, !(cards.isEmpty && bare >= 6) {
             let s = rest.removeFirst()
             let ready = await prepare(s)
             guard mine == batch else { return }
@@ -287,19 +302,20 @@ struct DiscoverView: View {
                 case nil: spare.append(c); misses += 1; if misses > 25 { rest = [] }; continue
                 }
             }
-            cards.append(c)
+            if c.summary.isEmpty { silent.append(c); bare += 1 } else { cards.append(c) }
         }
         guard mine == batch else { return }
+        if cards.isEmpty, !silent.isEmpty { cards = Array(silent.prefix(3)); silent.removeFirst(cards.count) }
         // Of these nothing is known. Better than nothing at all.
         if cards.isEmpty { cards = Array(spare.prefix(3)); rest = spare.dropFirst(3).map(\.suggestion) }
         over = cards.isEmpty
         filling = false
     }
     private func prepare(_ s: Suggestion) async -> Card? {
-        async let full = try? model.api?.book(s.id)
-        async let facts = online ? FactsBook.shared.facts(for: s.book) : nil
-        let book = await full ?? s.book, f = await facts
+        let book = (try? await model.api?.book(s.id)) ?? s.book
         var kinds = Genre.of(book.category)
+        // The catalogues let few questions through: only those that are needed to show the card. The rest, once it is in sight.
+        let f = online && (Note.text(book.description ?? "").count < 120 || kinds.isEmpty || mood == .short) ? await FactsBook.shared.facts(for: book) : nil
         if kinds.isEmpty { kinds = Genre.of(f?.genres ?? []) }
         if !kinds.isEmpty { await Learned.shared.note(book, kinds) }
         return Card(suggestion: s, book: book, facts: f, kinds: kinds)

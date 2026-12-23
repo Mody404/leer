@@ -32,6 +32,8 @@ public struct Book: Codable, Identifiable, Hashable, Sendable {
     public var sizeBytes: Double?
     /// Changes when the cover does.
     public var coverV: Int?
+    /// Whether the server can say what it is about. Earlier ones do not tell.
+    public var about: Bool?
     /// When it was last read, on any device.
     public var readAt: Double?
     public init(id: String, title: String, authors: [String] = [], category: String = "", format: BookFormat = .epub, addedAt: Double = 0) {

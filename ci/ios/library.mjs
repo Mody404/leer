@@ -29,12 +29,12 @@ function zip(files) {
 
 const xhtml = (title, body, css) => `<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="es" xml:lang="es"><head><title>${title}</title>${css ? '<link rel="stylesheet" type="text/css" href="estilo.css"/>' : ''}</head><body>${body}</body></html>`
 /** An epub 3 with its index. `chapters` are [title, html]; `extra` are files outside the reading order or at its end: [name, type, content, inOrder]. */
-function epub({ id, title, author, chapters, extra = [], css }) {
+function epub({ id, title, author, about, chapters, extra = [], css }) {
   const files = [...extra, ...(css ? [['estilo.css', 'text/css', css]] : [])]
   return zip([
     ['mimetype', 'application/epub+zip'],
     ['META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="b.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'],
-    ['b.opf', `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="i"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="i">${id}</dc:identifier><dc:title>${title}</dc:title><dc:language>es</dc:language><dc:creator>${author}</dc:creator><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${chapters.map((_, i) => `<item id="c${i}" href="c${i}.xhtml" media-type="application/xhtml+xml"/>`).join('')}${files.map(([name, type]) => `<item id="${name.split('.')[0]}" href="${name}" media-type="${type}"/>`).join('')}</manifest><spine>${chapters.map((_, i) => `<itemref idref="c${i}"/>`).join('')}${files.filter(f => f[3]).map(([name]) => `<itemref idref="${name.split('.')[0]}"/>`).join('')}</spine></package>`],
+    ['b.opf', `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="i"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="i">${id}</dc:identifier><dc:title>${title}</dc:title><dc:language>es</dc:language><dc:creator>${author}</dc:creator>${about ? `<dc:description>${about}</dc:description>` : ''}<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>${chapters.map((_, i) => `<item id="c${i}" href="c${i}.xhtml" media-type="application/xhtml+xml"/>`).join('')}${files.map(([name, type]) => `<item id="${name.split('.')[0]}" href="${name}" media-type="${type}"/>`).join('')}</manifest><spine>${chapters.map((_, i) => `<itemref idref="c${i}"/>`).join('')}${files.filter(f => f[3]).map(([name]) => `<itemref idref="${name.split('.')[0]}"/>`).join('')}</spine></package>`],
     ['nav.xhtml', `<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Índice</title></head><body><nav epub:type="toc"><ol>${chapters.map(([t], i) => `<li><a href="c${i}.xhtml">${t}</a></li>`).join('')}</ol></nav></body></html>`],
     ...chapters.map(([t, body], i) => [`c${i}.xhtml`, xhtml(t, `<h1>${t}</h1>${body}`, css)]),
     ...files.map(([name, , content]) => [name, content]),
@@ -52,7 +52,7 @@ const faro = epub({
     ['mapa.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200" width="300" height="200"><rect width="300" height="200" fill="#cdd8dc"/><path d="M0 140q80-60 150-20t150-40v120H0z" fill="#9baa90"/><circle cx="210" cy="70" r="9" fill="#1c1c1a"/></svg>'],
   ],
 })
-const costa = (title, n, author = 'Ana Ruiz') => epub({ id: `${author}-${n}`, title, author, chapters: NAMES.slice(0, 2).map(c => [`Capítulo ${c}`, paragraphs(12, c, () => 'Nadie en el pueblo recordaba una marea tan baja, ni las piedras que dejó a la vista.')]) })
+const costa = (title, n, author = 'Ana Ruiz') => epub({ id: `${author}-${n}`, title, author, about: `La marea deja a la vista algo que el pueblo llevaba años sin mirar. Tomo ${n} de una historia de mar, familia y secretos.`, chapters: NAMES.slice(0, 2).map(c => [`Capítulo ${c}`, paragraphs(12, c, () => 'Nadie en el pueblo recordaba una marea tan baja, ni las piedras que dejó a la vista.')]) })
 
 // Sentences of different lengths and long words, so that lines end in every possible way and many words are split.
 const SNOW = [
@@ -66,6 +66,7 @@ const SNOW = [
 ]
 const invierno = epub({
   id: 'invierno', title: 'El largo invierno', author: 'Luis Vega',
+  about: 'Un internado de montaña queda aislado por la nieve, y los alumnos mayores tienen que decidir quién sale a buscar ayuda.',
   // Without blank space between paragraphs, as printed novels do: every line is the same height.
   css: 'body{margin:0}h1{font-size:1.4em;margin:0 0 1em}p{margin:0;text-indent:1.4em;text-align:justify;-webkit-hyphens:auto;hyphens:auto}',
   chapters: NAMES.map((n, c) => [`Capítulo ${n}`, paragraphs(90, n, i => Array.from({ length: 2 + (i * 5 + c) % 6 }, (_, k) => SNOW[(i * 3 + k * 2 + c) % SNOW.length]).join(' '))]),

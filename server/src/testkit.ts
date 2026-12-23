@@ -1,4 +1,5 @@
 // Test-only helpers.
+import { crc32, deflateRawSync } from 'node:zlib'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -61,4 +62,20 @@ export function seedBook(db: Database.Database, b: SeedBook) {
 export function seedProgress(db: Database.Database, userId: number, bookId: string, progress: number, updatedAt: number, finished = false, finishedAt: number | null = null) {
   db.prepare('insert into progress(user_id, book_id, location, progress, updated_at, finished, finished_at) values (?,?,?,?,?,?,?)')
     .run(userId, bookId, 'loc', progress, updatedAt, finished ? 1 : 0, finished ? (finishedAt ?? updatedAt) : null)
+}
+
+export function zip(files: [string, string | Buffer][]): Buffer {
+  const parts: Buffer[] = [], central: Buffer[] = []
+  let at = 0
+  for (const [name, content] of files) {
+    const n = Buffer.from(name), raw = Buffer.from(content as any), d = deflateRawSync(raw), h = Buffer.alloc(26)
+    h.writeUInt16LE(20, 0); h.writeUInt16LE(8, 4); h.writeUInt32LE(crc32(raw), 10); h.writeUInt32LE(d.length, 14); h.writeUInt32LE(raw.length, 18); h.writeUInt16LE(n.length, 22)
+    parts.push(Buffer.from('PK\x03\x04', 'latin1'), h, n, d)
+    const c = Buffer.alloc(14); c.writeUInt32LE(at, 10)
+    central.push(Buffer.from('PK\x01\x02\x14\x00', 'latin1'), h, c, n)
+    at += 30 + n.length + d.length
+  }
+  const dir = Buffer.concat(central), end = Buffer.alloc(18)
+  end.writeUInt16LE(files.length, 4); end.writeUInt16LE(files.length, 6); end.writeUInt32LE(dir.length, 8); end.writeUInt32LE(at, 12)
+  return Buffer.concat([...parts, dir, Buffer.from('PK\x05\x06', 'latin1'), end])
 }

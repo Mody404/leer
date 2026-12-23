@@ -181,6 +181,7 @@ private struct BookActionList: View {
             }
             Menu { ThumbMenu(book: book) } label: { Label(tr("Qué te parece"), systemImage: "hand.thumbsup") }
             Button { model.recommending = book } label: { Label(tr("Recomendar a alguien"), systemImage: "paperplane") }
+            Button { model.reporting = book } label: { Label(tr("Avisar de un problema"), systemImage: "exclamationmark.bubble") }
         }
         if has || notForMe != nil {
             Section {

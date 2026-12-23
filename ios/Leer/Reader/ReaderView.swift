@@ -195,6 +195,7 @@ private struct Reading: View {
         case .mark(let m): MarkSheet(model: model, mark: m)
         case .note(let m): NoteSheet(model: model, mark: m)
         case .footnote(let t): FootnoteSheet(text: t)
+        case .report: ReportSheet(book: model.book, place: [model.chapter, "\(Int((model.progress * 100).rounded())) %"].filter { !$0.isEmpty }.joined(separator: ", "))
         }
     }
 

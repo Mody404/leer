@@ -20,6 +20,7 @@ export function toSummary(r: any): BookSummary {
   }
   if (r.series) s.series = r.series
   if (r.cover_v) s.coverV = r.cover_v
+  if (r.description) s.about = true
   if (r.p_user != null) {
     s.progress = r.p_progress
     s.finished = !!r.p_finished
@@ -95,8 +96,10 @@ export default function catalogRoutes(app: FastifyInstance, { db, auth, booksDir
 
   app.get('/books/:id', pre, async (req): Promise<BookDetail> => {
     const { id } = req.params as { id: string }
-    const row = db.prepare(`${SELECT} where b.id = ? and b.missing ${seen(req)}`).get(req.user.id, id)
+    const row = db.prepare(`${SELECT} where b.id = ? and b.missing ${seen(req)}`).get(req.user.id, id) as any
     if (!row) throw new HttpError(404, 'Ese libro no existe')
+    // What a catalogue said, until whoever runs the library takes it or turns it down.
+    row.description ||= db.prepare("select description from finds where book_id = ? and state = 'found'").pluck().get(id)
     return toDetail(row)
   })
 

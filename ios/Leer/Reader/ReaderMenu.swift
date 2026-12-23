@@ -20,6 +20,8 @@ struct TitleMenu: View {
             Menu {
                 Picker(tr("Tema"), selection: $model.settings.theme) { ForEach(ReaderTheme.allCases) { t in Text(t.name).tag(t) } }
             } label: { Label(tr("Tema"), systemImage: "circle.lefthalf.filled") }
+            Divider()
+            Button { model.panel = .report } label: { Label(tr("Avisar de un problema"), systemImage: "exclamationmark.bubble") }
         } label: {
             VStack(spacing: 1) {
                 HStack(spacing: 4) {

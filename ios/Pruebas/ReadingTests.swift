@@ -438,9 +438,21 @@ final class ReadingTests: XCTestCase {
     func testJRequest() {
         enter(); tab("Biblioteca"); see(app.buttons["Pedir un libro"]).tap()
         let box = see(app.textFields["Título, autor o serie"]); box.tap(); box.typeText("Barrio inexistente")
-        see(button("Pedir «Barrio inexistente»"), 40).tap()
+        still(); photo("46a-buscar")
+        see(button("Pedir «Barrio inexistente»"), 40).tap(); see(app.buttons["Enviar la petición"]); still(); photo("46b-peticion"); app.buttons["Enviar la petición"].tap()
         see(text("Pedido")); still(); photo("46-pedido")
-        app.buttons["Borrar lo escrito"].tap(); see(text("Tus peticiones")); still(); photo("47-peticiones")
+        app.buttons["Borrar lo escrito"].tap(); see(button("Tus peticiones (")); see(text("Barrio inexistente")); still(); photo("47-peticiones")
+    }
+
+    /// A book that is not right, told of while reading it; how it is going; and answered by whoever runs the library.
+    func testJReport() {
+        enter(); open("El faro", chapter: "uno"); see(text("capítulo uno")); showBars()
+        see(app.buttons["Opciones del libro"]).tap(); see(app.buttons["Avisar de un problema"]).tap()
+        see(app.buttons["No funciona bien"]).tap(); reach(app.buttons["Letras raras"]).tap()
+        XCTAssertTrue(until { self.app.buttons["Letras raras"].isSelected }); still(); photo("48a-avisar")
+        app.buttons["Enviar el aviso"].tap(); gone(app.navigationBars["Avisar de un problema"]); closeBook()
+        back(); see(app.buttons["Pedir un libro"]).tap(); see(app.buttons["Avisar de un libro"]); see(button("Tus avisos (")).tap()
+        see(text("No funciona bien")); see(text("Letras raras")); still(); photo("48b-avisos")
     }
 
     /// The volume missing in a series, asked for with one tap.
@@ -497,8 +509,14 @@ final class ReadingTests: XCTestCase {
         app.buttons["Empezar a descubrir"].tap()
         let yes = see(app.buttons["Me interesa"]), no = app.buttons["Pasar"]
         XCTAssertTrue(until(60) { yes.isEnabled }, "no sale ningún libro"); still(); photo("37-descubrir")
-        no.tap()
+        // Those with something to say about them come first, and reading that does not throw the card away.
+        XCTAssertFalse(text("Este libro no tiene resumen").exists, "sale primero uno sin resumen")
         let back = app.buttons["Deshacer"]
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.3))); still()
+        XCTAssertFalse(back.isEnabled, "al subir el texto se va la tarjeta")
+        see(app.buttons["¿Qué te apetece?"]).tap(); see(app.buttons["Que enganche"]); still(); photo("37b-apetece"); see(app.buttons["Todo"]).tap()
+        XCTAssertTrue(until(60) { yes.isEnabled })
+        no.tap()
         XCTAssertTrue(until(20) { back.isEnabled }, "no se puede deshacer"); back.tap()
         XCTAssertTrue(until(20) { yes.isEnabled })
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.42)))

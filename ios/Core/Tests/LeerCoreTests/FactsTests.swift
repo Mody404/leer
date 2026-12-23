@@ -19,6 +19,18 @@ final class FactsTests: XCTestCase {
         XCTAssertEqual(a?.text, "Antonia Scott es especial.\n\nMuy & especial.")
         XCTAssertEqual(a?.genres, ["Misterio y suspense"])
     }
+    func testAsksAgainWithoutTheSubtitle() async {
+        XCTAssertEqual(Facts.short("Orilla norte: una historia"), "Orilla norte")
+        XCTAssertEqual(Facts.short("Orilla norte (Faros 2)"), "Orilla norte")
+        XCTAssertNil(Facts.short("Orilla norte"))
+        let f = await Facts.find(book("Orilla norte: una historia", "Marcos Olmo")) { u in
+            let q = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "term" }?.value
+            return Data((q == "Orilla norte Marcos Olmo" ? #"{"results":[{"trackName":"Orilla norte","artistName":"Marcos Olmo","description":"Un faro."}]}"# : #"{"results":[],"docs":[]}"#).utf8)
+        }
+        XCTAssertEqual(f.summary, "Un faro.")
+        var b = book("Emma", "Jane Austen"); b.language = "en"
+        XCTAssertEqual(Facts.shop(b), "us"); XCTAssertEqual(Facts.shop(book("Emma", "Jane Austen")), "es")
+    }
     func testNothingIsBetterThanAnotherBook() {
         let d = data(#"{"results":[{"trackName":"La niña que se tragó una nube","artistName":"Romain Puértolas","averageUserRating":4,"userRatingCount":10,"description":"x"}]}"#)
         XCTAssertNil(Facts.apple(d, for: book("Come como una niña", "Autor Inventado")))

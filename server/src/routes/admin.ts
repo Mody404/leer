@@ -5,6 +5,7 @@ import type { Ctx } from '../app'
 import { checkPassword, createUser, setPassword } from '../auth'
 import { HttpError } from '../errors'
 import { note } from '../library'
+import { readAbouts } from '../about'
 import { scanSoon } from '../scan'
 
 const Create = z.object({ username: z.string(), password: z.string(), role: z.enum(['admin', 'user']) })
@@ -60,5 +61,9 @@ export default function adminRoutes(app: FastifyInstance, { db, auth, booksDir, 
     return { ok: true }
   })
 
-  app.post('/admin/rescan', pre, async () => scanSoon(db, booksDir, dataDir))
+  app.post('/admin/rescan', pre, async () => {
+    const r = await scanSoon(db, booksDir, dataDir)
+    readAbouts(db, booksDir, dataDir).catch(e => { if (db.open) console.error('leer: resúmenes', e) })
+    return r
+  })
 }

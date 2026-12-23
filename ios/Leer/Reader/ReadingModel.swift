@@ -13,7 +13,7 @@ struct Hit: Identifiable { let id: Int; let before: String; let match: String; l
 
 /// The one sheet over the page. There is never more than one, so none can get in another's way.
 enum Panel: Identifiable {
-    case contents, search, settings, who, recap(String), mark(Mark), note(Mark), footnote(String)
+    case contents, search, settings, who, recap(String), mark(Mark), note(Mark), footnote(String), report
     var id: String {
         switch self {
         case .contents: return "indice"
@@ -24,6 +24,7 @@ enum Panel: Identifiable {
         case .mark(let m): return "marca-\(m.id)"
         case .note(let m): return "nota-\(m.id)"
         case .footnote(let t): return "pie-\(t)"
+        case .report: return "avisar"
         }
     }
 }

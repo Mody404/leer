@@ -151,7 +151,11 @@ function settle(db: Database.Database, booksDir: string, dataDir: string | undef
   const keepOriginal = db.prepare('update edits set original = ? where book_id = ?')
   const originals: [string, string][] = []
   const hidden = new Set<string>()
+  // What their epubs say, when the folder says nothing.
+  const inside = new Map((db.prepare('select * from inside where description is not null').all() as any[]).map(i => [i.book_id as string, i]))
+  const own = (b: Found) => { const i = inside.get(b.id); if (!b.description && i && i.path === b.path && i.size === b.size_bytes) b.description = i.description }
   for (const b of found) {
+    own(b)
     const e = edits.get(b.id)
     if (!e) continue
     if (e.hidden) hidden.add(b.id)
@@ -162,6 +166,7 @@ function settle(db: Database.Database, booksDir: string, dataDir: string | undef
         const st = statSync(bookFile(booksDir, dataDir, e.file))
         Object.assign(b, { path: e.file, format: extname(e.file) === '.pdf' ? 'pdf' : 'epub', size_bytes: st.size })
       } catch { /* the new file is gone: the one of the library will do */ }
+      if (!('description' in JSON.parse(e.fields))) own(b)
     }
   }
 
