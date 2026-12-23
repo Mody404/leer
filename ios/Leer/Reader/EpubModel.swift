@@ -50,6 +50,7 @@ final class EpubModel: ReadingModel {
     /// Until then what moves is the page settling, not the reader.
     private var quietUntil = Date.distantFuture
     private var gestures: PageGestures?
+    private var pencil: PencilWatch?
 
     static func open(_ file: URL, book: Book, app: AppModel, opening: Opening, at place: String?) async throws -> EpubModel {
         let http = DefaultHTTPClient()
@@ -130,6 +131,10 @@ final class EpubModel: ReadingModel {
         g.onLight = { [weak self] gone in self?.light(gone) }
         g.onMark = { [weak self] in self?.toggleBookmark() }
         gestures = g
+        let pen = PencilWatch(page: host.view)
+        pen.allowed = { [weak self] in self.map { $0.settings.pencilMarks && !$0.bars } ?? false }
+        pen.onEnd = { [weak self] s in self?.drew(s) }
+        pencil = pen
         scroller.page = navigator.view
         applySettings()
         drawMarks()
@@ -609,6 +614,18 @@ final class EpubModel: ReadingModel {
         guard let m = makeMark() else { return }
         freshOnTop = low
         offerColours(m)
+    }
+    /// The pencil went over some words.
+    private func drew(_ samples: [PencilWatch.Sample]) {
+        guard let a = samples.first?.at, let b = samples.last?.at else { return }
+        Task { [weak self] in
+            guard let self, await PencilText.select(from: a, to: b, in: self.host.view) else { return }
+            // The page tells what is selected a little later.
+            for _ in 0..<20 {
+                if self.navigator.currentSelection != nil { self.highlightSelection(); return }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
     }
     private func makeMark() -> Mark? {
         guard let s = navigator.currentSelection, let json = Self.write(s.locator, keepText: true) else { return nil }

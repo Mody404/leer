@@ -94,7 +94,7 @@ jobs:
           for try in 1 2 3; do
             rm -rf "$RUNNER_TEMP/1.xcresult"; bad=0
             run test-without-building -skip-testing:Pruebas/ReadingTests/test2Offline -resultBundlePath "$RUNNER_TEMP/1.xcresult" > "$RUNNER_TEMP/1.log" 2>&1 || bad=1
-            grep -q "failed to initialize for UI testing" "$RUNNER_TEMP/1.log" || break
+            ! grep -q "failed to initialize for UI testing" "$RUNNER_TEMP/1.log" && grep -q "^Test Case .*started" "$RUNNER_TEMP/1.log" && break
             echo "El simulador no estaba listo (intento $try)"; sleep 30
           done
           grep -vE '^\s+(t =|\})' "$RUNNER_TEMP/1.log" | tail -250

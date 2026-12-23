@@ -5,7 +5,9 @@ import XCTest
 final class ReadingTests: XCTestCase {
     private let app = XCUIApplication()
     /// The questions of the first time would be over everything else.
-    private func launch(asking: Bool = false) { app.launchArguments = ["-AppleLanguages", "(es)"] + (asking ? [] : ["-sin-preguntas", "YES"]); app.launch() }
+    private func launch(asking: Bool = false, pencil: Bool = false) {
+        app.launchArguments = ["-AppleLanguages", "(es)"] + (asking ? [] : ["-sin-preguntas", "YES"]) + (pencil ? ["-lapiz-dedo", "YES"] : []); app.launch()
+    }
 
     override func setUp() { continueAfterFailure = false }
 
@@ -491,6 +493,44 @@ final class ReadingTests: XCTestCase {
         see(app.buttons["Estilo Ondas"], 8).tap(); still(); photo("31-pdf-subrayado")
         showBars(); app.buttons["Índice"].tap(); see(app.buttons["Subrayados"]).tap()
         see(button(with: "Pagina")); photo("32-pdf-lista")
+    }
+
+    // MARK: The pencil, with the finger standing in for it
+
+    private func draw(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) { point(x1, y1).press(forDuration: 0.05, thenDragTo: point(x2, y2)) }
+    private func inked(from: Double, to: Double) -> Bool { !ink(to: app.frame.height * to, from: app.frame.height * from).lines.isEmpty }
+
+    func testIPencilWrites() {
+        enter(); app.terminate(); launch(pencil: true)
+        read("Apuntes de marea"); see(text("de 12"), 60)
+        if !text("Página 1 de 12").exists { showBars(); app.buttons["Índice"].tap(); see(button("Primera parte")).tap() }
+        see(text("Página 1 de 12"), 30); hideBars(); still()
+        // The first stroke opens the canvas and is already on it.
+        draw(0.3, 0.55, 0.7, 0.58)
+        see(app.buttons["Listo"], 8); still(); photo("60-lapiz-escribir")
+        XCTAssertTrue(inked(from: 0.5, to: 0.62), "el primer trazo se ha perdido")
+        // One more on the canvas, and taken back.
+        draw(0.3, 0.4, 0.7, 0.43); still()
+        XCTAssertTrue(inked(from: 0.37, to: 0.47), "no se puede escribir en el lienzo")
+        app.buttons["Deshacer"].tap(); still()
+        XCTAssertFalse(inked(from: 0.37, to: 0.47), "deshacer no quita el trazo")
+        app.buttons["Página siguiente"].tap(); still()
+        XCTAssertFalse(inked(from: 0.5, to: 0.62), "el trazo ha pasado a la otra página")
+        app.buttons["Página anterior"].tap(); still()
+        XCTAssertTrue(inked(from: 0.5, to: 0.62), "el trazo no vuelve con su página")
+        app.buttons["Listo"].tap(); gone(app.buttons["Listo"]); still(); photo("61-lapiz-escrito")
+        XCTAssertTrue(inked(from: 0.5, to: 0.62), "lo escrito no se ve al leer")
+        // And it is there another day.
+        app.terminate(); launch()
+        read("Apuntes de marea"); see(text("Página 1 de 12"), 60); hideBars(); still(); photo("62-lapiz-guardado")
+        XCTAssertTrue(inked(from: 0.5, to: 0.62), "lo escrito no se ha guardado")
+    }
+
+    func testIPencilHighlights() {
+        enter(); app.terminate(); launch(pencil: true)
+        open("El faro", chapter: "dos")
+        draw(0.3, 0.6, 0.7, 0.6)
+        see(app.buttons["Estilo Ondas"], 8); still(); photo("63-lapiz-subrayado")
     }
 
     /// The last one: leaves on the device what test2Offline looks for.

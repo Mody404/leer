@@ -1,6 +1,7 @@
 import Combine
 import LeerCore
 import PDFKit
+import PencilKit
 import UIKit
 
 @MainActor
@@ -38,6 +39,18 @@ final class PdfModel: ReadingModel {
     /// The first page asked for has been shown.
     private var opened = false
     private var gestures: PageGestures?
+    private var pencil: PencilWatch?
+
+    /// Writing by hand on the page, which meanwhile is shown alone and whole.
+    @Published private(set) var writing = false
+    private lazy var writer: InkGlass = { let w = InkGlass(); w.onChange = { [weak self] in self?.wrote() }; return w }()
+    private lazy var drawer = InkDrawer(folder: app.file("tinta-" + book.id.replacingOccurrences(of: "/", with: "_")).deletingPathExtension())
+    private var written: Set<Int> = []
+    /// The page under the canvas, and what it has, by the whole page.
+    private var sheetOf: Int?
+    private var onSheet = PKDrawing()
+    private var savingInk: Task<Void, Never>?
+    private var inked: [Int: (night: Bool, ink: PdfWriting)] = [:]
     /// The highlights drawn on each page, and what they were drawn from.
     private var drawn: [Int: (marks: [Mark], turnedAround: Bool, ink: [PdfInk])] = [:]
 
@@ -108,11 +121,17 @@ final class PdfModel: ReadingModel {
         applySettings()
         show(start)
         let g = PageGestures(page: host.view)
-        g.lightAllowed = { [weak self] in self.map { $0.settings.edgeLight && $0.atRest } ?? false }
-        g.markAllowed = { [weak self] in self.map { $0.settings.swipeMark && $0.atRest && !$0.bars && $0.pdf.currentSelection == nil } ?? false }
+        g.lightAllowed = { [weak self] in self.map { $0.settings.edgeLight && $0.atRest && !$0.writing } ?? false }
+        g.markAllowed = { [weak self] in self.map { $0.settings.swipeMark && $0.atRest && !$0.writing && !$0.bars && $0.pdf.currentSelection == nil } ?? false }
         g.onLight = { [weak self] gone in self?.light(gone) }
         g.onMark = { [weak self] in self?.toggleBookmark() }
         gestures = g
+        written = drawer.pages
+        let pen = PencilWatch(page: host.view)
+        pen.allowed = { [weak self] in self.map { !$0.writing && !$0.bars } ?? false }
+        pen.onEnd = { [weak self] s in self?.drew(s) }
+        pencil = pen
+        host.onLayout = { [weak self] in self?.placeCanvas() }
         // Scrolling settles after the first layout; only then does moving count as reading.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             guard let self else { return }
@@ -190,7 +209,7 @@ final class PdfModel: ReadingModel {
     override func turn(onward: Bool) { turn(onward != rightToLeft ? 1 : -1) }
 
     override var view: UIViewController { host }
-    override var pageIsWhole: Bool { settings.wholePages }
+    override var pageIsWhole: Bool { settings.wholePages || writing }
     /// The same as the margins inside, so that no bands show above and below.
     override var around: Int {
         let plain = settings.theme.paper(deviceIsDark: deviceIsDark)
@@ -213,7 +232,7 @@ final class PdfModel: ReadingModel {
     }
     override func applySettings() {
         guard pdf.document != nil else { return }
-        let new: Mode = !settings.wholePages ? .scroll : settings.pdfPair && fitsTwo ? .pair : .page
+        let new: Mode = writing ? .page : !settings.wholePages ? .scroll : settings.pdfPair && fitsTwo ? .pair : .page
         if new != mode {
             let here = page
             mode = new
@@ -260,6 +279,7 @@ final class PdfModel: ReadingModel {
             if self.mode == .scroll { self.zoomBack() } else { self.pdf.autoScales = true }
             self.describe()
             self.steady = nil; self.resizing = false
+            if self.writing, let n = self.sheetOf { self.go(toWrite: n) }
         }
     }
 
@@ -357,6 +377,7 @@ final class PdfModel: ReadingModel {
 
     override func close() {
         measuring?.cancel(); zoomWatch?.cancel()
+        if writing { keepInk() }
         super.close()
     }
 
@@ -365,6 +386,7 @@ final class PdfModel: ReadingModel {
     /// Only on the pages around this one: finding where the words are takes a while, and a book may have hundreds.
     override func drawMarks() {
         guard pdf.document != nil else { return }
+        drawWriting()
         let around = max(1, page - 3)...min(pageCount, page + 3), turnedAround = host.isNight
         var wanted: [Int: [Mark]] = [:]
         for m in highlights { if let s = PdfSpan(location: m.location), around.contains(s.page) { wanted[s.page, default: []].append(m) } }
@@ -441,6 +463,127 @@ final class PdfModel: ReadingModel {
         let after = all.substring(with: all.rangeOfComposedCharacterSequences(for: NSRange(location: end, length: min(300, all.length - end))))
         pdf.clearSelection()
         keepWord(word, before: before, after: after)
+    }
+
+    // MARK: The pencil
+
+    /// Something drawn over the page: it writes there or, if that is what was chosen, highlights the words it went over.
+    private func drew(_ samples: [PencilWatch.Sample]) {
+        guard let a = samples.first?.at, let b = samples.last?.at, let p = pdf.page(for: host.view.convert(a, to: pdf), nearest: true) else { return }
+        if settings.pencilWrites {
+            let n = document.index(for: p) + 1, box = pdf.convert(p.bounds(for: .cropBox), from: p), fit = sheet(p).onto(width: Double(box.width))
+            var first: PKStroke?
+            if let s = InkGlass.stroke(samples) {
+                first = PKDrawing(strokes: [s]).transformed(using: CGAffineTransform(translationX: -box.minX, y: -box.minY).concatenating(fit.back.transform)).strokes.first
+            }
+            write(on: n, first: first)
+        } else if let words = p.selection(from: pdf.convert(host.view.convert(a, to: pdf), to: p), to: pdf.convert(host.view.convert(b, to: pdf), to: p)), !(words.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            pdf.currentSelection = words
+            highlightSelection()
+        }
+    }
+    private func sheet(_ p: PDFPage) -> Sheet { Sheet(p, full: uncut[document.index(for: p)]) }
+
+    func write(on n: Int? = nil, first: PKStroke? = nil) {
+        guard !writing else { return }
+        let here = n ?? page
+        bars = false; fresh = nil; pdf.clearSelection()
+        writing = true
+        turner.settle()
+        applySettings()
+        pdf.autoScales = true
+        load(here)
+        if let first { onSheet.strokes.append(first); wroteNow() }
+        host.cover(with: writer.canvas)
+        go(toWrite: here)
+        writer.show(true, night: host.isNight)
+    }
+    func write(ahead: Bool) {
+        guard writing else { return }
+        keepInk()
+        let n = min(pageCount, max(1, (sheetOf ?? page) + (ahead ? 1 : -1)))
+        load(n)
+        go(toWrite: n)
+    }
+    func stopWriting() {
+        guard writing else { return }
+        let here = sheetOf ?? page
+        keepInk()
+        writer.show(false, night: host.isNight)
+        writer.canvas.removeFromSuperview()
+        writing = false; sheetOf = nil
+        applySettings()
+        show(here)
+        drawMarks()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in guard let self, !self.writing else { return }; if self.page != here { self.show(here) }; self.describe() }
+    }
+    func undoWriting() { writer.canvas.undoManager?.undo() }
+    func redoWriting() { writer.canvas.undoManager?.redo() }
+
+    private func load(_ n: Int) {
+        sheetOf = n
+        onSheet = drawer.load(n) ?? PKDrawing()
+        writer.canvas.undoManager?.removeAllActions()
+        writer.canvas.isHidden = true
+        writer.canvas.frame = .zero
+        drawMarks()
+    }
+    /// The page takes a moment to be where it will stay: the canvas goes with it.
+    private func go(toWrite n: Int) {
+        wanted = nil; before = nil
+        show(n)
+        for wait in [0.05, 0.3, 0.7] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                guard let self, self.writing, self.sheetOf == n else { return }
+                if self.page != n { self.show(n) }
+                self.placeCanvas()
+            }
+        }
+    }
+    private func placeCanvas() {
+        guard writing, let n = sheetOf, page == n, let p = document.page(at: n - 1) else { return }
+        let box: CGRect = host.view.convert(pdf.convert(p.bounds(for: .cropBox), from: p), from: pdf), canvas = writer.canvas
+        guard box.width > 1, canvas.isHidden || abs(box.minX - canvas.frame.minX) + abs(box.minY - canvas.frame.minY) + abs(box.width - canvas.frame.width) > 0.5 else { return }
+        canvas.frame = box
+        canvas.contentSize = box.size
+        writer.put(onSheet.transformed(using: sheet(p).onto(width: Double(box.width)).transform))
+        canvas.isHidden = false
+        canvas.becomeFirstResponder()
+    }
+    /// Kept shortly after each stroke: the device may be put away at any moment.
+    private func wrote() {
+        guard let n = sheetOf, let p = document.page(at: n - 1), writer.canvas.frame.width > 1 else { return }
+        onSheet = writer.canvas.drawing.transformed(using: sheet(p).onto(width: Double(writer.canvas.frame.width)).back.transform)
+        wroteNow()
+    }
+    private func wroteNow() {
+        savingInk?.cancel()
+        savingInk = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { self?.keepInk() }
+        }
+    }
+    private func keepInk() {
+        guard savingInk != nil, let n = sheetOf else { return }
+        savingInk?.cancel(); savingInk = nil
+        do { try drawer.save(onSheet, page: n) } catch { say(tr("No se ha podido guardar. Puede que no quede espacio en el dispositivo.")) }
+        if onSheet.strokes.isEmpty { written.remove(n) } else { written.insert(n) }
+        if let old = inked.removeValue(forKey: n) { document.page(at: n - 1)?.removeAnnotation(old.ink) }
+    }
+    /// What was written on the pages around, as part of them. The one being written on has it on the canvas.
+    private func drawWriting() {
+        let near = written.filter { abs($0 - page) <= 2 && !(writing && $0 == sheetOf) }, night = host.isNight
+        for (n, old) in inked where !near.contains(n) || old.night != night {
+            guard let p = document.page(at: n - 1) else { continue }
+            p.removeAnnotation(old.ink); inked[n] = nil
+            pdf.annotationsChanged(on: p)
+        }
+        for n in near where inked[n] == nil {
+            guard let p = document.page(at: n - 1), let d = drawer.load(n), let ink = PdfWriting(d, sheet: sheet(p), full: uncut[n - 1] ?? p.bounds(for: .cropBox), turned: p.rotation, night: night) else { continue }
+            p.addAnnotation(ink)
+            inked[n] = (night, ink)
+            pdf.annotationsChanged(on: p)
+        }
     }
 
     override func mentions(of name: String) -> AsyncStream<Hit> {
@@ -541,6 +684,7 @@ final class PdfHost: UIViewController, UIGestureRecognizerDelegate {
     var willResize: (() -> Void)?
     /// A highlight was touched, and which.
     var onInk: ((String) -> Void)?
+    var onLayout: (() -> Void)?
     /// A link is about to lead to another page.
     var onLink: (() -> Void)?
     private(set) var isNight = false
@@ -581,6 +725,7 @@ final class PdfHost: UIViewController, UIGestureRecognizerDelegate {
         whenLaidOut?()
         whenLaidOut = nil
         limits()
+        onLayout?()
         guard size != view.bounds.size else { return }
         let first = size == .zero
         size = view.bounds.size
@@ -592,14 +737,18 @@ final class PdfHost: UIViewController, UIGestureRecognizerDelegate {
         pdf.minScaleFactor = fit * 0.5
         pdf.maxScaleFactor = fit * 6
     }
+    /// Over the night filter too, so that the ink keeps its colours.
+    func cover(with v: UIView) { view.addSubview(v) }
     func tick() { haptics.impactOccurred(intensity: 0.7); haptics.prepare() }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     @objc private func swiped(_ g: UISwipeGestureRecognizer) { onSwipe?(g.direction == .left) }
+    /// What is written by hand lets touches through to what lies under it.
+    private static func touched(_ page: PDFPage, _ p: CGPoint) -> PDFAnnotation? { page.annotations.last { !($0 is PdfWriting) && $0.bounds.contains(p) } }
     @objc private func tapped(_ g: UITapGestureRecognizer) {
         let p = g.location(in: pdf)
         // The first tap only lets go of what was selected.
         if !(pdf.currentSelection?.string ?? "").isEmpty { pdf.clearSelection(); return }
-        if let page = pdf.page(for: p, nearest: false), let a = page.annotation(at: pdf.convert(p, to: page)) {
+        if let page = pdf.page(for: p, nearest: false), let a = Self.touched(page, pdf.convert(p, to: page)) {
             if let ink = a as? PdfInk { onInk?(ink.markId); return }
             // A link in the page takes the tap for itself.
             if a.type == "Link" {

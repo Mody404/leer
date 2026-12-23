@@ -190,6 +190,11 @@ private struct TurningPage: View {
                 Toggle(tr("Marcador al deslizar hacia abajo"), isOn: $settings.swipeMark)
             } header: { Text(tr("Gestos")) } footer: { Text(tr("El dedo sube o baja por el borde de la página para cambiar el brillo. Deslizarlo hacia abajo pone un marcador, o lo quita si ya lo había.")) }
             .disabled(scrolls)
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                Section {
+                    if isPDF { Picker(tr("El lápiz"), selection: $settings.pencilWrites) { Text(tr("Escribe")).tag(true); Text(tr("Subraya")).tag(false) }.pickerStyle(.segmented) } else { Toggle(tr("Subrayar al pasar el lápiz"), isOn: $settings.pencilMarks) }
+                } header: { Text(verbatim: "Apple Pencil") } footer: { Text(isPDF ? tr("Lo que escribes se guarda en este dispositivo, sin tocar el archivo.") : tr("Pasa el lápiz sobre el texto y queda subrayado. Con el dedo todo sigue igual.")) }
+            }
         }
         .navigationTitle(tr("Pasar página")).navigationBarTitleDisplayMode(.inline)
     }

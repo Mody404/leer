@@ -1,3 +1,4 @@
+import LeerCore
 import SwiftUI
 
 /// A page of short explanations, each with its picture.
@@ -41,6 +42,7 @@ struct NewsView: View {
     var body: some View {
         List {
             Section(tr("Lo último")) {
+                Explained(icon: "pencil.tip", title: "Apple Pencil", text: tr("En un PDF, escribe sobre la página. En los demás libros, pasa el lápiz sobre el texto para subrayarlo."))
                 Explained(icon: "globe", title: tr("Varios idiomas"), text: tr("La app sigue el idioma del dispositivo, o el que elijas en Tu cuenta."))
                 Explained(icon: "qrcode", title: tr("Entrar con un código"), text: tr("Vincula otro dispositivo sin escribir la contraseña: en Tu cuenta, «Vincular otro dispositivo»."))
                 Explained(icon: "text.badge.plus", title: tr("Pedir un libro"), text: tr("Si falta un libro o una serie, pídelo desde la Biblioteca. Te avisaremos cuando llegue."))

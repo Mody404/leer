@@ -1163,5 +1163,14 @@
 "Si falta un libro o una serie, pídelo desde la Biblioteca. Te avisaremos cuando llegue.": "If a book or a series is missing, request it from the Library. We will tell you when it arrives.",
 "Libros nuevos de tus autores y series, lo que te recomienden y lo que pediste.": "New books by your authors and in your series, what others recommend to you and what you requested.",
 "Reseñas y recomendaciones": "Reviews and recommendations",
-"Comparte tu opinión con los demás lectores de tu servidor, o recomienda un libro a alguien desde su ficha.": "Share your opinion with the other readers on your server, or recommend a book to someone from its page."
+"Comparte tu opinión con los demás lectores de tu servidor, o recomienda un libro a alguien desde su ficha.": "Share your opinion with the other readers on your server, or recommend a book to someone from its page.",
+"Rehacer": "Redo",
+"Escribir en la página": "Write on the page",
+"El lápiz": "The pencil",
+"Escribe": "Writes",
+"Subraya": "Highlights",
+"Subrayar al pasar el lápiz": "Highlight with the pencil",
+"Lo que escribes se guarda en este dispositivo, sin tocar el archivo.": "What you write is saved on this device, without touching the file.",
+"Pasa el lápiz sobre el texto y queda subrayado. Con el dedo todo sigue igual.": "Run the pencil over the text to highlight it. Your finger works as always.",
+"En un PDF, escribe sobre la página. En los demás libros, pasa el lápiz sobre el texto para subrayarlo.": "In a PDF, write on the page. In other books, run the pencil over the text to highlight it."
 }

@@ -177,23 +177,24 @@ private struct Reading: View {
         // A PDF stays clear of the notch and of the line at the foot by itself.
         let room = isPDF ? (top: CGFloat(0), bottom: CGFloat(0)) : model.margins(safe: safe)
         let frame = isPDF ? (y: CGFloat(0), height: g.size.height - 22) : (y: -safe.top, height: height)
-        let text = max(1, frame.height - room.top - room.bottom), voice = (model as? EpubModel)?.voice != nil
-        let free = model.bars ? g.size.height - Self.topBar - Self.bottomBar - 20 - (voice ? Self.voiceBar : 0) : height - room.top - safe.bottom - 26 - Self.voiceBar
-        let small = (model.bars || voice) && model.pageIsWhole && free > 120
+        let text = max(1, frame.height - room.top - room.bottom), voice = (model as? EpubModel)?.voice != nil, up = model.bars || writing
+        let free = up ? g.size.height - Self.topBar - Self.bottomBar - 20 - (voice ? Self.voiceBar : 0) : height - room.top - safe.bottom - 26 - Self.voiceBar
+        let small = (up || voice) && model.pageIsWhole && free > 120
         let scale = small ? min(1, free / text) : 1
         return Page(controller: model.view)
             .frame(width: g.size.width, height: frame.height)
             .scaleEffect(scale, anchor: .top)
-            .offset(y: !small ? frame.y : model.bars ? Self.topBar + 10 - room.top * scale : frame.y + room.top * (1 - scale))
+            .offset(y: !small ? frame.y : up ? Self.topBar + 10 - room.top * scale : frame.y + room.top * (1 - scale))
     }
     private static let topBar: CGFloat = 48
     private static let voiceBar: CGFloat = 62
     private static let bottomBar: CGFloat = 104
 
+    private var writing: Bool { (model as? PdfModel)?.writing ?? false }
     private func awake() { UIApplication.shared.isIdleTimerDisabled = model.settings.awake }
 
     @ViewBuilder private var footer: some View {
-        if !model.bars, speaks {
+        if writing { EmptyView() } else if !model.bars, speaks {
             // The page itself takes no touches from VoiceOver, so the controls are reached from here.
             Text(model.foot.isEmpty ? Format.percent(model.progress) : model.foot).font(.caption2).monospacedDigit().foregroundStyle(Color(rgb: model.paper.text).opacity(0.55)).lineLimit(1).padding(.bottom, 4)
                 .accessibilityAddTraits(.isButton).accessibilityHint(tr("Muestra los controles"))
@@ -206,7 +207,7 @@ private struct Reading: View {
     }
 
     @ViewBuilder private var upper: some View {
-        if model.bars { top.transition(.move(edge: .top).combined(with: .opacity)) } else if model.freshOnTop { quick.padding(.top, 8) }
+        if writing, let pdf = model as? PdfModel { WritingBar(model: pdf) } else if model.bars { top.transition(.move(edge: .top).combined(with: .opacity)) } else if model.freshOnTop { quick.padding(.top, 8) }
     }
     @ViewBuilder private var quick: some View {
         if let m = model.fresh { QuickBar(model: model, mark: m).transition(.opacity) }
@@ -244,6 +245,7 @@ private struct Reading: View {
             button("chevron.left", tr("Cerrar el libro"), action: close)
             Text(model.book.title).font(.subheadline.weight(.semibold)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             button("list.bullet", tr("Índice")) { model.panel = .contents }
+            if let pdf = model as? PdfModel { button("pencil.tip", tr("Escribir en la página")) { pdf.write() } }
             if model.canListen, let epub = model as? EpubModel { button("speaker.wave.2", tr("Leer en voz alta")) { epub.listen() } }
             button("magnifyingglass", tr("Buscar en el libro")) { model.panel = .search }
             button(model.bookmarkHere == nil ? "bookmark" : "bookmark.fill", model.bookmarkHere == nil ? tr("Añadir marcador") : tr("Quitar marcador")) { model.toggleBookmark() }

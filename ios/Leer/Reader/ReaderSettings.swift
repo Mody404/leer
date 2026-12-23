@@ -99,6 +99,9 @@ struct ReaderSettings: Codable, Equatable {
     var edgeLight = false
     /// A swipe down puts a bookmark, or takes it away.
     var swipeMark = false
+    /// The pencil over the text of an epub, and over a PDF: there it writes or highlights.
+    var pencilMarks = true
+    var pencilWrites = true
     var foot = Foot.pages
     enum Foot: String, Codable, CaseIterable { case pages, time, book, percent, none
         var name: String { ["pages": tr("Página"), "time": tr("Tiempo de capítulo"), "book": tr("Tiempo de libro"), "percent": tr("Porcentaje"), "none": tr("Nada")][rawValue]! }
