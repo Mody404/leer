@@ -125,7 +125,7 @@ function enter(why) {
   for (const d of document.querySelectorAll('dialog')) d.remove()
   const user = h('input', { autocomplete: 'username', autocapitalize: 'none', spellcheck: false, required: true }), pass = h('input', { type: 'password', autocomplete: 'current-password', required: true })
   const wrong = h('p.bad', { role: 'alert' }, why ?? ''), go = button('Entrar', null, { kind: 'main', type: 'submit' })
-  document.fill(body, h('div.enter', h('form', { onsubmit: async e => {
+  fill(document.body, h('div.enter', h('form', { onsubmit: async e => {
     e.preventDefault(); if (go.classList.contains('busy')) return
     go.classList.add('busy'); wrong.textContent = ''
     try { me = (await call('POST', '/session', { username: user.value.trim(), password: pass.value }, '.')).user; frame() } catch (x) { wrong.textContent = x.message; pass.select() } finally { go.classList.remove('busy') }
@@ -146,7 +146,7 @@ function frame() {
   const side = h('nav.side', { 'aria-label': 'Secciones' }, h('div.brand', 'Leer'), Object.entries(PAGES).map(([k, [name, i]]) => { counts[k] = h('span.count', { hidden: true }); return h('a', { href: `#/${k}`, 'data-page': k }, icon(i), name, counts[k]) }),
     h('div.me.stack', h('span.small.quiet.cut', me.username), button('Salir', leave, { icon: 'out' })))
   main = h('main', { tabIndex: -1 })
-  document.fill(body, h('div.frame', side, main))
+  fill(document.body, h('div.frame', side, main))
   clearInterval(beat); beat = setInterval(() => { if (!document.hidden) tally().catch(() => {}) }, 60_000)
   now = ''; go()
 }
@@ -271,12 +271,13 @@ async function library({ head, body, q, still }) {
 
   /** The address keeps what is being looked at: going back and reloading work. */
   let applied = null
-  const write = () => { const q = asked(); location.hash = `#/libros${q.size ? `?${q}` : ''}` }
+  const write = () => { const q = asked().toString(); if (!still() || q === applied) return; applied = q; location.hash = `#/libros${q ? `?${q}` : ''}`; load() }
   const self = shelf = {
     follow(q) {
       const id = q.get('libro'); q = new URLSearchParams(q); q.delete('libro')
+      // What is written here has already been asked for: this is another address, or going back.
       if (q.toString() !== applied) {
-        applied = q.toString(); if (document.activeElement !== find) find.value = q.get('q') ?? ''
+        applied = q.toString(); find.value = q.get('q') ?? ''
         filter.value = FILTERS.some(([f]) => f === q.get('filter')) ? q.get('filter') : 'all'; sort.value = SORTS.some(([s]) => s === q.get('sort')) ? q.get('sort') : 'title'
         const c = q.get('category') ?? ''; if (c && ![...category.options].some(o => o.value === c)) category.append(h('option', { value: c }, c)); category.value = c
         load()

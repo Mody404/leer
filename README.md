@@ -47,6 +47,10 @@ docker compose exec leer node dist/cli.js scan
 Pon delante un proxy con https (`deploy/Caddyfile.leer` es un ejemplo). Los demás usuarios se crean desde *Tu cuenta → Administración*.
 La carpeta de libros se monta en solo lectura: Leer nunca la modifica.
 
+### El panel web
+
+En `https://tu-servidor/leer/panel/` se administra todo desde un navegador: libros (editar, cambiar varios a la vez, subir arrastrando), peticiones, avisos, reseñas, usuarios, registro y copias de seguridad. Entran solo las cuentas de administrador. Para leer está la app.
+
 ## Desarrollo
 
 ```bash
