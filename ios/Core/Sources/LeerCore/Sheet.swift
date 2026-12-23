@@ -1,3 +1,6 @@
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import Foundation
 
 /// The page of a PDF as something to write on. What is written is kept by the whole page, measured as it is seen and from its top left corner,
