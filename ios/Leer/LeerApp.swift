@@ -35,7 +35,7 @@ struct LeerApp: App {
         }
         .commands {
             CommandMenu(tr("Ir a")) { GoTo(model: model) }
-            // The search of the system in this menu takes the same keys as the one of the library and of the book.
+            // The search of the system takes the same keys as the one of the library and of the book.
             CommandGroup(replacing: .textEditing) {}
         }
     }
@@ -45,8 +45,7 @@ struct LeerApp: App {
 private struct GoTo: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        // The open book has shortcuts of its own.
-        if let m = model.reader { Keys(model: m) }
+        // The open book has shortcuts of its own (Keys).
         if model.user != nil, model.reading == nil {
             Button(tr("Leyendo")) { model.tab = .reading }.keyboardShortcut("1", modifiers: .command)
             Button(tr("Descubrir")) { model.tab = .discover }.keyboardShortcut("2", modifiers: .command)

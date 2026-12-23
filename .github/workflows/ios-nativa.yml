@@ -106,7 +106,8 @@ jobs:
           done
           grep -vE '^\s+(t =|\})' "$RUNNER_TEMP/1.log" | tail -250
           kill "$(cat "$RUNNER_TEMP/server.pid")"
-          run test-without-building -only-testing:Pruebas/ReadingTests/test2Offline -resultBundlePath "$RUNNER_TEMP/2.xcresult" 2>&1 | grep -vE '^\s+(t =|\})' | tail -250; [ "${PIPESTATUS[0]}" = 0 ] || bad=1
+          # Needs the books that the others leave downloaded.
+          [ -n "$SOLO" ] || run test-without-building -only-testing:Pruebas/ReadingTests/test2Offline -resultBundlePath "$RUNNER_TEMP/2.xcresult" 2>&1 | grep -vE '^\s+(t =|\})' | tail -250; [ "${PIPESTATUS[0]}" = 0 ] || bad=1
           for n in 1 2; do xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$n.xcresult" --output-path "$RUNNER_TEMP/fotos/$n" || true; done
           xcrun simctl spawn "$ID" log show --last 60m --style compact --predicate 'process == "Leer" AND messageType >= 16' 2>/dev/null | tail -200 > "$RUNNER_TEMP/fotos/app.log" || true
           exit $bad

@@ -416,7 +416,7 @@ final class ReadingTests: XCTestCase {
         if !app.buttons["Todos los libros"].waitForExistence(timeout: 4) { app.swipeDown() }
         reach(app.buttons["Todos los libros"]).tap(); see(button("El faro, Ana"))
         see(app.buttons["Filtrar"].firstMatch).tap(); see(app.buttons["Elegir varios"]).tap()
-        see(button("El faro, Ana")).tap(); see(button("Mar de fondo, Ana")).tap()
+        see(button("El faro, Ana")).tap(); see(button("Bajamar, Ana")).tap()
         see(app.buttons["Cambiar"].firstMatch).tap(); still(); photo("49-varios")
         let field = see(app.textFields["Serie"].firstMatch); field.tap(); field.typeText("Prueba")
         see(app.buttons["Aplicar"].firstMatch).tap()
@@ -591,8 +591,15 @@ final class ReadingTests: XCTestCase {
         see(text("Página 7 de 12"), 20); still(); photo("82-ir-a")
     }
 
+    func testNKeyboardOutside() {
+        enter(); see(app.buttons["Tu cuenta"]); app.typeKey("3", modifierFlags: .command); see(app.searchFields.firstMatch)
+    }
     func testNKeyboard() {
         enter(); read("Apuntes de marea"); see(text("de 12"), 60); still()
+        // One page, not two: the page of a PDF might listen to the arrows as well.
+        let at = Int(see(text("de 12")).label.split(separator: " ").compactMap { Int($0) }.first ?? 1), onward = at < 11
+        app.typeKey(onward ? .rightArrow : .leftArrow, modifierFlags: [])
+        see(text("Página \(onward ? at + 1 : at - 1) de 12"), 10); still(); see(text("Página \(onward ? at + 1 : at - 1) de 12"), 1)
         app.typeKey("f", modifierFlags: .command); see(app.searchFields.firstMatch); still(); photo("83-teclado-buscar")
         app.typeKey(.escape, modifierFlags: [])
         if app.navigationBars.buttons["Listo"].exists { app.navigationBars.buttons["Listo"].tap() } else if app.searchFields.firstMatch.exists { app.swipeDown(velocity: .fast) }

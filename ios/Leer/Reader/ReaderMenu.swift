@@ -104,25 +104,30 @@ struct UndoPill: View {
     }
 }
 
-/// For a keyboard joined to the iPad. In the menu of the app and not on the page, where hidden buttons would repeat the names of the real ones.
+/// For a keyboard joined to the iPad. The menu of the app does not reach the open book, so they hang from its page, out of sight.
+/// Without names: hidden or not, they would repeat those of the real buttons for whoever listens to the screen.
 /// The pages of an epub already turn with the arrows by themselves.
 struct Keys: View {
     @ObservedObject var model: ReadingModel
     /// Someone may be writing: then arrows and spaces are theirs.
     private var free: Bool { model.panel == nil && !model.asksPlace && !model.ending && !((model as? PdfModel)?.writing ?? false) }
     var body: some View {
-        Group {
-            Button(tr("Buscar en el libro")) { model.panel = .search }.keyboardShortcut("f", modifiers: .command)
-            Button(tr("Capítulos")) { model.panel = .contents }.keyboardShortcut("t", modifiers: .command)
-            Button(tr("Marcador")) { model.toggleBookmark() }.keyboardShortcut("d", modifiers: .command)
-            Button(tr("Ir a…")) { model.asksPlace = true }.keyboardShortcut("g", modifiers: [.command, .option])
-            Button(tr("Ajustes de lectura")) { model.panel = .settings }.keyboardShortcut(",", modifiers: .command)
-            if model is PdfModel, model.settings.wholePages, free {
-                Button(model.readsLeftward ? tr("Página anterior") : tr("Página siguiente")) { model.turn(onward: !model.readsLeftward) }.keyboardShortcut(.rightArrow, modifiers: [])
-                Button(model.readsLeftward ? tr("Página siguiente") : tr("Página anterior")) { model.turn(onward: model.readsLeftward) }.keyboardShortcut(.leftArrow, modifiers: [])
-                Button(tr("Página siguiente")) { model.turn(onward: true) }.keyboardShortcut(.space, modifiers: [])
+        ZStack {
+            key("f") { model.panel = .search }
+            key("t") { model.panel = .contents }
+            key("d") { model.toggleBookmark() }
+            key("g") { model.asksPlace = true }
+            key("g", [.command, .option]) { model.asksPlace = true }
+            key(",") { model.panel = .settings }
+            if model is PdfModel, model.settings.wholePages {
+                key(.rightArrow, []) { model.turn(onward: !model.readsLeftward) }
+                key(.leftArrow, []) { model.turn(onward: model.readsLeftward) }
+                key(.space, []) { model.turn(onward: true) }
             }
         }
-        .disabled(!free)
+        .disabled(!free).opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+    }
+    private func key(_ k: KeyEquivalent, _ with: EventModifiers = .command, _ act: @escaping () -> Void) -> some View {
+        Button("", action: act).keyboardShortcut(k, modifiers: with)
     }
 }

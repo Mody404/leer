@@ -17,8 +17,6 @@ final class AppModel: ObservableObject {
     /// Where in the book to open it, set just before `reading`. The reader takes it and leaves it empty.
     @Published var openAt: String?
     @Published var account = false
-    /// The book on screen, once it is open: for the shortcuts of the keyboard.
-    @Published var reader: ReadingModel?
     @Published var tab = AppTab.reading
     /// Asks the library to put the cursor in its search box.
     @Published var wantsSearch = false
