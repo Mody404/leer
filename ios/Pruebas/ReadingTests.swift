@@ -495,6 +495,20 @@ final class ReadingTests: XCTestCase {
         see(button(with: "Pagina")); photo("32-pdf-lista")
     }
 
+    func testLDuel() {
+        enter(); tab("Descubrir"); see(app.buttons["Duelo de libros"]).tap()
+        see(text("¿Cuál leerías antes?"), 60); still(); photo("70-duelo")
+        let end = text("Tu próxima lectura")
+        for _ in 0..<8 where !end.exists { point(0.27, 0.5).tap(); still(3) }
+        see(end, 5); photo("71-duelo-fin")
+        XCTAssertTrue(app.buttons["Otro duelo"].exists || until(2) { self.app.swipeUp(); return self.app.buttons["Otro duelo"].exists })
+    }
+    func testLProfile() {
+        enter(); tab("Recap"); app.swipeUp(); see(button("Tu perfil de lector")).tap()
+        see(text("Géneros"), 40); still(); photo("72-perfil")
+        see(app.buttons["Compartir tu perfil"], 20)
+    }
+
     // MARK: The pencil, with the finger standing in for it
 
     private func draw(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) { point(x1, y1).press(forDuration: 0.05, thenDragTo: point(x2, y2)) }

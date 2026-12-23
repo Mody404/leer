@@ -46,7 +46,7 @@ describe('GET /books', () => {
     const b = (await list('?q=quijote')).items[0]
     expect(b).toEqual({
       id: 'b', title: 'Don Quijóte', authors: ['Miguel de Cervantes'], category: 'Clásicos', series: 'Caballerías',
-      format: 'epub', addedAt: 100, progress: 0.42, finished: false,
+      format: 'epub', addedAt: 100, progress: 0.42, finished: false, readAt: 5000,
     })
     const other = (await list('?q=quijote', 'luis')).items[0]
     expect(other.progress).toBeUndefined()
@@ -95,6 +95,13 @@ describe('GET /books', () => {
     expect(await titles('?q=fantasma')).toEqual([])
   })
 
+  test('books in progress say when they were last read', async () => {
+    seedThree()
+    seedProgress(k.db, k.ids.ana, 'a', 0.3, 5000)
+    const res = await k.req('GET', '/books?status=in-progress', k.tokens.ana)
+    expect(res.json().items.map((b: any) => [b.id, b.readAt])).toEqual([['a', 5000]])
+  })
+
   test('bad parameters fall back instead of failing', async () => {
     seedThree()
     const res = await k.req('GET', '/books?page=-3&sort=nope&status=nope', k.tokens.ana)
@@ -120,6 +127,8 @@ describe('GET /home', () => {
     const home = (await k.req('GET', '/home', k.tokens.ana)).json()
     expect(home.continueReading.map((b: any) => b.title)).toEqual(['Aleph', 'Zorro'])
     expect(home.continueReading[0].progress).toBe(0.1)
+    expect(home.continueReading.map((b: any) => b.readAt)).toEqual([9000, 5000])
+    expect(home.recentlyAdded.find((b: any) => b.title === 'Don Quijóte').readAt).toBe(9500) // his own, not Luis's
     expect(home.recentlyAdded.map((b: any) => b.title)).toEqual(['Zorro', 'Aleph', 'Don Quijóte'])
   })
 

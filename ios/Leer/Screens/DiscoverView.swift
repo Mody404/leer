@@ -62,6 +62,7 @@ struct DiscoverView: View {
         .background(Color.page)
         .navigationTitle(tr("Descubrir")).navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            NavigationLink(value: Room.duel) { Image(systemName: "rectangle.on.rectangle.angled") }.accessibilityLabel(tr("Duelo de libros"))
             Button { model.askingTastes = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel(tr("Cambiar tus gustos"))
         }
         .task(id: "\(model.day)-\(model.tastesChanged)") { await start() }

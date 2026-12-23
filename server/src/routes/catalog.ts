@@ -9,7 +9,7 @@ import { bookFile, HIDDEN, ownCover } from '../library'
 import { findCover } from '../scan'
 import { thumbnail } from '../thumbs'
 
-const SELECT = `select b.*, p.progress as p_progress, p.finished as p_finished, p.user_id as p_user
+const SELECT = `select b.*, p.progress as p_progress, p.finished as p_finished, p.user_id as p_user, p.updated_at as p_at
   from books b left join progress p on p.book_id = b.id and p.user_id = ?`
 const STARTED = '(p.user_id is not null and (p.progress > 0 or p.finished = 1))'
 
@@ -23,6 +23,7 @@ export function toSummary(r: any): BookSummary {
   if (r.p_user != null) {
     s.progress = r.p_progress
     s.finished = !!r.p_finished
+    if (r.p_at) s.readAt = r.p_at
   }
   return s
 }
@@ -80,7 +81,7 @@ export default function catalogRoutes(app: FastifyInstance, { db, auth, booksDir
       : 'b.title collate nocase'
     const from = `from books b left join progress p on p.book_id = b.id and p.user_id = ? where ${where.join(' and ')}`
     const total = db.prepare(`select count(*) ${from}`).pluck().get(req.user.id, ...args) as number
-    const rows = db.prepare(`select b.*, p.progress as p_progress, p.finished as p_finished, p.user_id as p_user ${from} order by ${order}, b.id limit ? offset ?`)
+    const rows = db.prepare(`select b.*, p.progress as p_progress, p.finished as p_finished, p.user_id as p_user, p.updated_at as p_at ${from} order by ${order}, b.id limit ? offset ?`)
       .all(req.user.id, ...args, PAGE_SIZE, page * PAGE_SIZE)
     return { items: rows.map(toSummary), total, page }
   })

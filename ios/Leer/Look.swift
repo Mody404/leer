@@ -363,7 +363,7 @@ private struct Card: ViewModifier {
 
 /// Screens that do not depend on a book.
 enum Room: Hashable {
-    case genres, writers, wished, notebook, words, lists, liked, list(String), year, achievements, profile, requests, asking(String), notices
+    case genres, writers, wished, notebook, words, lists, liked, list(String), year, achievements, profile, requests, asking(String), notices, duel
     @MainActor @ViewBuilder var view: some View {
         switch self {
         case .genres: GenresView()
@@ -376,6 +376,7 @@ enum Room: Hashable {
         case .list(let id): ListView(id: id)
         case .year: YearView()
         case .achievements: AchievementsView()
+        case .duel: DuelView()
         case .profile: ProfileView()
         case .requests: RequestsView()
         case .asking(let text): RequestsView(typed: text)

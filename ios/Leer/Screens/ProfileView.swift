@@ -8,6 +8,8 @@ struct ProfileView: View {
     @State private var chosen: [Suggestion] = []
     @State private var different: [Suggestion] = []
     @State private var picking = true
+    @State private var change: TasteChange?
+    @State private var picture: Image?
     @State private var problem = ""
 
     var body: some View {
@@ -21,6 +23,7 @@ struct ProfileView: View {
         }
         .background(Color.page)
         .navigationTitle(tr("Tu perfil de lector"))
+        .toolbar { if let picture { ShareLink(item: picture, preview: SharePreview(tr("Tu perfil de lector"), image: picture)) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel(tr("Compartir tu perfil")) } }
         .refreshable { await load() }
         .whenBack(!problem.isEmpty) { await load() }
         .task(id: model.changes) { await load() }
@@ -39,6 +42,7 @@ struct ProfileView: View {
         }
         likings(tr("Géneros"), Array(p.genres.prefix(5)))
         likings(tr("Autores"), Array(p.authors.prefix(5)))
+        if let change { moved(change) }
         if picking && chosen.isEmpty { Ghost(height: 220).accessibilityLabel(tr("Buscando libros para ti")) }
         row(tr("Elegidos para ti"), chosen)
         row(tr("Para cambiar un poco"), different)
@@ -87,6 +91,43 @@ struct ProfileView: View {
         }
     }
 
+    private func moved(_ c: TasteChange) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tr("Cómo cambian tus gustos")).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(tr("Los últimos tres meses frente a los tres anteriores")).font(.footnote).foregroundStyle(Color.quiet)
+            }
+            ForEach(c.growing) { m in move(m, "arrow.up.right", tr("Lees más")) }
+            ForEach(c.fading) { m in move(m, "arrow.down.right", tr("Lees menos")) }
+        }.card()
+    }
+    private func move(_ m: TasteChange.Move, _ icon: String, _ way: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).foregroundStyle(m.now > m.before ? Color.leaf : Color.quiet).frame(width: 22).accessibilityLabel(way)
+            Text(m.name)
+            Spacer()
+            Text(tr("del \(Format.percent(m.before)) al \(Format.percent(m.now))")).foregroundStyle(Color.quiet).monospacedDigit()
+        }.font(.subheadline).accessibilityElement(children: .combine)
+    }
+
+    /// Six months of recaps, in two halves.
+    private func compare(_ api: API) async {
+        let months = await withTaskGroup(of: (Int, [Recap.Amount]).self) { g in
+            for n in 0..<6 { g.addTask { (n, (try? await api.recap(.month, date: Day.shift(.month, Day.today(), -n)))?.topCategories ?? []) } }
+            var out = [[Recap.Amount]](repeating: [], count: 6)
+            for await (n, l) in g { out[n] = l }
+            return out
+        }
+        if !Task.isCancelled { change = TasteChange(before: Array(months[3...]), now: Array(months[..<3])) }
+    }
+    private func draw(_ p: ReaderProfile, _ h: History) async {
+        guard !(p.authors.isEmpty && p.genres.isEmpty) else { picture = nil; return }
+        var lines: [String] = [explained(p.kind)]
+        if !p.genres.isEmpty { lines.append(p.genres.prefix(3).map(\.name).joined(separator: ", ")) }
+        if !p.authors.isEmpty { lines.append(p.authors.prefix(3).map(\.name).joined(separator: ", ")) }
+        picture = await RecapPicture.make(title: title(p.kind), lines: lines, books: Array((h.finished + h.reading).prefix(8)))
+    }
+
     private func load() async {
         guard let api = model.api, let store = model.store else { return }
         let day = Day.today(), tastes = await store.tastes(), hidden = await store.hiddenSuggestions()
@@ -94,6 +135,9 @@ struct ProfileView: View {
             let h = try await api.history(day: day)
             guard !Task.isCancelled else { return }
             profile = ReaderProfile(finished: h.finished, reading: h.reading, tastes: tastes); problem = ""
+            async let compared: Void = compare(api)
+            if let p = profile { await draw(p, h) }
+            await compared
             async let mine = api.suggestions(from: h, day: day, hidden: hidden, tastes: tastes)
             async let others = Suggestions.different(from: h, tastes: tastes, hidden: hidden, day: day) { try await api.books($0, page: $1) }
             let found = (await mine, await others)

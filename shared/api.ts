@@ -8,6 +8,8 @@ export interface BookSummary {
   format: BookFormat; addedAt: number; progress?: number; finished?: boolean
   /** Changes when the cover does. */
   coverV?: number
+  /** When this person last read it. */
+  readAt?: number
 }
 export interface BookDetail extends BookSummary { description?: string; language?: string; year?: string; sizeBytes: number }
 export interface Page<T> { items: T[]; total: number; page: number }

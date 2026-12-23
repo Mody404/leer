@@ -43,6 +43,8 @@ struct NewsView: View {
         List {
             Section(tr("Lo último")) {
                 Explained(icon: "pencil.tip", title: "Apple Pencil", text: tr("En un PDF, escribe sobre la página. En los demás libros, pasa el lápiz sobre el texto para subrayarlo."))
+                Explained(icon: "rectangle.on.rectangle.angled", title: tr("Duelo de libros"), text: tr("En Descubrir: elige entre dos portadas hasta quedarte con tu próxima lectura."))
+                Explained(icon: "arrow.up.right", title: tr("Cómo cambian tus gustos"), text: tr("En tu perfil de lector, que ahora también puedes compartir como imagen."))
                 Explained(icon: "globe", title: tr("Varios idiomas"), text: tr("La app sigue el idioma del dispositivo, o el que elijas en Tu cuenta."))
                 Explained(icon: "qrcode", title: tr("Entrar con un código"), text: tr("Vincula otro dispositivo sin escribir la contraseña: en Tu cuenta, «Vincular otro dispositivo»."))
                 Explained(icon: "text.badge.plus", title: tr("Pedir un libro"), text: tr("Si falta un libro o una serie, pídelo desde la Biblioteca. Te avisaremos cuando llegue."))

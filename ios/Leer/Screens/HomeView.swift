@@ -3,13 +3,14 @@ import SwiftUI
 
 /// The parts of the first screen that can be moved or hidden.
 enum HomePart: String, CaseIterable {
-    case current = "curso", goal = "meta", wished = "quiero", ideas = "parati", surprise = "sorpresa", quote = "frase", mine = "tus-autores", new = "recientes"
+    case current = "curso", goal = "meta", wished = "quiero", ideas = "parati", forgotten = "olvidados", surprise = "sorpresa", quote = "frase", mine = "tus-autores", new = "recientes"
     var name: String {
         switch self {
         case .current: return tr("También en curso")
         case .goal: return tr("Meta diaria")
         case .wished: return tr("Quiero leer")
         case .ideas: return tr("Para ti")
+        case .forgotten: return tr("Los dejaste a medias")
         case .surprise: return tr("Sorpréndeme con un libro")
         case .quote: return tr("Una frase que subrayaste")
         case .mine: return tr("Novedades de tus autores")
@@ -34,6 +35,7 @@ struct HomeView: View {
     @State private var ideas: [Suggestion] = []
     @State private var ideasFor = ""
     @State private var thinking = false
+    @State private var forgotten: [Book] = []
     @State private var week: [DayAmount] = []
     @State private var streak = 0
     @State private var choosing = false
@@ -105,6 +107,20 @@ struct HomeView: View {
                 }
             }
         case .ideas: ideasRow
+        case .forgotten:
+            if !forgotten.isEmpty {
+                row(tr("Los dejaste a medias")) {
+                    ForEach(forgotten) { b in
+                        NavigationLink(value: b) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Cover(book: b)
+                                Meter(value: progress(b)).frame(width: 104)
+                                if let at = b.readAt { Text(Date(timeIntervalSince1970: at / 1000).formatted(.relative(presentation: .numeric).locale(Language.locale))).font(.caption).foregroundStyle(Color.quiet).lineLimit(2).frame(width: 104, alignment: .leading) }
+                            }
+                        }.bookMenu(b)
+                    }
+                }
+            }
         case .surprise:
             if home != nil {
                 Button { surprise() } label: { Label(choosing ? tr("Buscando…") : tr("Sorpréndeme con un libro"), systemImage: "shuffle").frame(maxWidth: .infinity) }
@@ -276,11 +292,20 @@ struct HomeView: View {
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.2)) { home = h; problem = "" }
             seen = (changes, Date())
+            await findForgotten(api)
             try? JSONEncoder().encode(h).write(to: model.file("inicio"), options: .atomic)
             await think(again: false)
         } catch is CancellationError {} catch let e as URLError where e.code == .cancelled {} catch {
             problem = model.message(error)
         }
+    }
+
+    private func findForgotten(_ api: API) async {
+        guard parts.contains(.forgotten) else { return }
+        var q = Query(); q.status = .inProgress
+        guard let all = try? await everything(q, upTo: 300, books: { try await api.books($0, page: $1) }) else { return }
+        // Read here and not sent yet is not forgotten.
+        forgotten = Array(Forgotten.find(in: all).filter { unsent[$0.id] == nil && $0.id != pending?.id }.prefix(12))
     }
 
     /// Suggestions cost the server a good few questions: they are asked for once a day, or when what is being read changes.
