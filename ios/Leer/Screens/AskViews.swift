@@ -367,7 +367,13 @@ struct ReportSheet: View {
                     .frame(maxWidth: 620).padding(20).frame(maxWidth: .infinity)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: kind) { _ in withAnimation(Appearance.shared.stillness ? nil : .easeOut(duration: 0.25)) { scroll.scrollTo("mas", anchor: .bottom) } }
+                .onChange(of: kind) { _ in
+                    // What there is to choose appears with this change: only once it is laid out can it be scrolled to.
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 120_000_000)
+                        withAnimation(Appearance.shared.stillness ? nil : .easeOut(duration: 0.25)) { scroll.scrollTo("mas", anchor: .bottom) }
+                    }
+                }
             }
             .background(Color.page)
             .settles(on: kind).settles(on: problem)

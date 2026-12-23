@@ -448,7 +448,8 @@ final class ReadingTests: XCTestCase {
     func testJReport() {
         enter(); open("El faro", chapter: "uno"); see(text("capítulo uno")); showBars()
         see(app.buttons["Opciones del libro"]).tap(); see(app.buttons["Avisar de un problema"]).tap()
-        see(app.buttons["No funciona bien"]).tap(); reach(app.buttons["Letras raras"]).tap()
+        see(app.buttons["No funciona bien"]).tap(); let cause = see(app.buttons["Letras raras"]), send = app.buttons["Enviar el aviso"]
+        XCTAssertTrue(until { cause.frame.maxY <= send.frame.minY }, "los motivos quedan detrás del botón"); still(); cause.tap()
         XCTAssertTrue(until { self.app.buttons["Letras raras"].isSelected }); still(); photo("48a-avisar")
         app.buttons["Enviar el aviso"].tap(); gone(app.navigationBars["Avisar de un problema"]); closeBook()
         back(); see(app.buttons["Pedir un libro"]).tap(); see(button("Avisar de un libro")); see(button("Tus avisos (")).tap()
