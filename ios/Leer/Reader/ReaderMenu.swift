@@ -115,7 +115,7 @@ struct Keys: View {
             Button(tr("Buscar en el libro")) { model.panel = .search }.keyboardShortcut("f", modifiers: .command)
             Button(tr("Capítulos")) { model.panel = .contents }.keyboardShortcut("t", modifiers: .command)
             Button(tr("Marcador")) { model.toggleBookmark() }.keyboardShortcut("d", modifiers: .command)
-            Button(tr("Ir a…")) { model.asksPlace = true }.keyboardShortcut("g", modifiers: .command)
+            Button(tr("Ir a…")) { model.asksPlace = true }.keyboardShortcut("g", modifiers: [.command, .option])
             Button(tr("Ajustes de lectura")) { model.panel = .settings }.keyboardShortcut(",", modifiers: .command)
             if model is PdfModel, model.settings.wholePages, free {
                 Button(model.readsLeftward ? tr("Página anterior") : tr("Página siguiente")) { model.turn(onward: !model.readsLeftward) }.keyboardShortcut(.rightArrow, modifiers: [])

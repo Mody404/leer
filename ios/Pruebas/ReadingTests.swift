@@ -589,8 +589,15 @@ final class ReadingTests: XCTestCase {
         see(app.buttons["Opciones del libro"]).tap(); see(app.buttons["Ir a…"]).tap()
         let box = see(app.alerts.textFields.firstMatch); box.tap(); box.typeText("7"); app.alerts.buttons["Ir"].tap()
         see(text("Página 7 de 12"), 20); still(); photo("82-ir-a")
-        // The same with a keyboard.
-        app.typeKey("g", modifierFlags: .command); see(app.alerts.textFields.firstMatch); app.alerts.buttons["Cancelar"].tap()
+    }
+
+    func testNKeyboard() {
+        enter(); read("Apuntes de marea"); see(text("de 12"), 60); still()
+        app.typeKey("f", modifierFlags: .command); see(app.searchFields.firstMatch); still(); photo("83-teclado-buscar")
+        app.typeKey(.escape, modifierFlags: [])
+        if app.navigationBars.buttons["Listo"].exists { app.navigationBars.buttons["Listo"].tap() } else if app.searchFields.firstMatch.exists { app.swipeDown(velocity: .fast) }
+        gone(app.searchFields.firstMatch)
+        app.typeKey("g", modifierFlags: [.command, .option]); see(app.alerts.textFields.firstMatch); app.alerts.buttons["Cancelar"].tap()
     }
 
     // MARK: Lists that make themselves, and filters

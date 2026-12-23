@@ -33,7 +33,11 @@ struct LeerApp: App {
             Notifier.plan()
             await model.lookForNews(aloud: true)
         }
-        .commands { CommandMenu(tr("Ir a")) { GoTo(model: model) } }
+        .commands {
+            CommandMenu(tr("Ir a")) { GoTo(model: model) }
+            // The search of the system in this menu takes the same keys as the one of the library and of the book.
+            CommandGroup(replacing: .textEditing) {}
+        }
     }
 }
 

@@ -15,6 +15,10 @@ on:
         type: choice
         options: [macos-26, macos-26-intel, macos-15]
         default: macos-26
+      solo:
+        description: Probar solo esto (nombres de pruebas separados por espacios; vacío = todas)
+        type: string
+        default: ''
 permissions:
   contents: read
 concurrency: { group: 'ios-nativa-${{ inputs.mac }}', cancel-in-progress: true }
@@ -84,16 +88,19 @@ jobs:
         with: { path: '${{ runner.temp }}/dd', key: 'prueba-${{ inputs.mac }}-${{ github.run_id }}-${{ matrix.device }}' }
       - name: Probar
         working-directory: ios
+        env: { SOLO: '${{ inputs.solo }}' }
         run: |
           curl -fsS http://localhost:8099/leer/api/health; echo
           ID="$(xcrun simctl list devices available -j | jq -r --arg n "${{ matrix.device }}" '[.devices|to_entries[]|select(.key|contains("iOS"))|.value[]|select(.name|startswith($n))]|last|.udid')"
           run() { xcodebuild -project Leer.xcodeproj -scheme Leer -destination "id=$ID" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -skipPackagePluginValidation -parallel-testing-enabled NO ARCHS="$(uname -m)" "$@"; }
           xcrun simctl bootstatus "$ID" -b > /dev/null
           bad=0
+          what=(-skip-testing:Pruebas/ReadingTests/test2Offline)
+          if [ -n "$SOLO" ]; then what=(); for t in $SOLO; do what+=("-only-testing:Pruebas/ReadingTests/$t"); done; fi
           # A slow Mac may not have the simulator ready in time, and then no test runs at all: only that is tried again.
           for try in 1 2 3; do
             rm -rf "$RUNNER_TEMP/1.xcresult"; bad=0
-            run test-without-building -skip-testing:Pruebas/ReadingTests/test2Offline -resultBundlePath "$RUNNER_TEMP/1.xcresult" > "$RUNNER_TEMP/1.log" 2>&1 || bad=1
+            run test-without-building "${what[@]}" -resultBundlePath "$RUNNER_TEMP/1.xcresult" > "$RUNNER_TEMP/1.log" 2>&1 || bad=1
             ! grep -q "failed to initialize for UI testing" "$RUNNER_TEMP/1.log" && grep -q "^Test Case .*started" "$RUNNER_TEMP/1.log" && break
             echo "El simulador no estaba listo (intento $try)"; sleep 30
           done
