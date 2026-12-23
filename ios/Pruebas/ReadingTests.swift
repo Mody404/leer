@@ -451,7 +451,7 @@ final class ReadingTests: XCTestCase {
         see(app.buttons["No funciona bien"]).tap(); reach(app.buttons["Letras raras"]).tap()
         XCTAssertTrue(until { self.app.buttons["Letras raras"].isSelected }); still(); photo("48a-avisar")
         app.buttons["Enviar el aviso"].tap(); gone(app.navigationBars["Avisar de un problema"]); closeBook()
-        back(); see(app.buttons["Pedir un libro"]).tap(); see(app.buttons["Avisar de un libro"]); see(button("Tus avisos (")).tap()
+        back(); see(app.buttons["Pedir un libro"]).tap(); see(button("Avisar de un libro")); see(button("Tus avisos (")).tap()
         see(text("No funciona bien")); see(text("Letras raras")); still(); photo("48b-avisos")
     }
 
@@ -477,7 +477,9 @@ final class ReadingTests: XCTestCase {
         nextPage(); still(); showBars(); app.buttons["Ajustes de lectura"].tap(); see(app.buttons["Al leer"]).tap(); still(); photo("63-papel-lectura")
         XCTAssertTrue(until { PageInk.colour(XCUIScreen.main.screenshot()) < 6 }, "quedan colores al leer")
         point(0.5, 0.2).tap(); gone(app.navigationBars["Ajustes de lectura"]); closeBook(); still(); photo("64-papel-solo-leer")
-        XCTAssertTrue(until { PageInk.colour(XCUIScreen.main.screenshot()) > 12 }, "la ficha sigue sin colores")
+        // This book's own page has hardly any colour; the covers in the library do.
+        tab("Biblioteca"); still(); photo("65-papel-biblioteca")
+        XCTAssertTrue(until { PageInk.colour(XCUIScreen.main.screenshot()) > 12 }, "la biblioteca sigue sin colores")
         tab("Leyendo"); see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Aspecto de la app"]).tap(); see(app.buttons["No"]).tap()
         XCTAssertTrue(until { self.app.buttons["No"].isSelected })
     }
