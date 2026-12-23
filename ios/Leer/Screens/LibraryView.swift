@@ -882,8 +882,9 @@ struct SeriesView: View {
                     SeriesDownload(name: name, books: books)
                     Text(tr("\(books.filter { $0.finished == true }.count) de \(books.count) leídos")).font(.footnote).foregroundStyle(Color.quiet)
                     ForEach(Array(books.enumerated()), id: \.element.id) { i, b in
-                        NavigationLink(value: b) { SeriesLine(number: i + 1, book: b) }.buttonStyle(.plain).bookMenu(b)
+                        NavigationLink(value: b) { SeriesLine(number: b.volume.flatMap { Int(exactly: $0) } ?? i + 1, book: b) }.buttonStyle(.plain).bookMenu(b)
                     }
+                    MissingVolumes(name: name, books: books)
                 } else if ready { Blank(icon: "square.stack", title: tr("No hay libros de esta serie")) } else if problem.isEmpty { ForEach(0..<5, id: \.self) { _ in Ghost(height: 72) } }
             }
             .frame(maxWidth: 680).padding(20).frame(maxWidth: .infinity)

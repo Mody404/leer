@@ -193,6 +193,17 @@ drop index reading_sessions_user_day;
 create index reading_sessions_user_day on reading_sessions(user_id, day, book_id, seconds);
 drop index reading_sessions_started;
 create index reading_sessions_started on reading_sessions(started_at, day, user_id, book_id, seconds);
+`, `
+create table if not exists finds (
+  book_id text primary key,
+  state text not null check (state in ('found','none','no')),
+  description text,
+  year text,
+  cover integer not null default 0,
+  source text,
+  at integer not null
+);
+create table if not exists apart (sort_title text not null, sort_author text not null, primary key (sort_title, sort_author));
 `]
 
 export function openDb(path: string): Database.Database {

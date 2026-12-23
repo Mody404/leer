@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify'
 import { openDb } from './db'
-import { buildApp } from './app'
+import { buildApp, type AppOptions } from './app'
 import { createUser } from './auth'
 import { sortKeys } from './order'
 
@@ -21,11 +21,11 @@ export interface Kit {
   req(method: string, url: string, token?: string, payload?: unknown, headers?: Record<string, string>): Promise<LightMyRequestResponse>
 }
 
-export async function makeKit(): Promise<Kit> {
+export async function makeKit(ask?: AppOptions['ask']): Promise<Kit> {
   const db = openDb(':memory:')
   const booksDir = mkdtempSync(join(tmpdir(), 'leer-books-'))
   const dataDir = mkdtempSync(join(tmpdir(), 'leer-data-'))
-  const app = buildApp({ db, booksDir, dataDir })
+  const app = buildApp({ db, booksDir, dataDir, ask })
   const tokens: any = {}
   const ids: any = {}
   for (const [username, role] of [['ana', 'user'], ['luis', 'user'], ['jefa', 'admin']] as const) {

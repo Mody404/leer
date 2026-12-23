@@ -43,3 +43,25 @@ struct PageInk {
         step = steps.isEmpty ? 0 : steps[steps.count / 2]
     }
 }
+
+extension PageInk {
+    /// How far from grey the most coloured part is, 0 to 255. What the system puts at the top and the bottom is left out.
+    static func colour(_ shot: XCUIScreenshot) -> Int {
+        guard let picture: CGImage = shot.image.cgImage else { return 255 }
+        // Small, so that a loose dot at the edge of a letter does not count.
+        let width: Int = 60, height: Int = 120
+        var dots = [UInt8](repeating: 0, count: width * height * 4)
+        dots.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) -> Void in
+            let context: CGContext? = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.interpolationQuality = .medium
+            context?.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        var most: Int = 0
+        for i in (8 * width)..<(114 * width) {
+            let r = Int(dots[i * 4]), g = Int(dots[i * 4 + 1]), b = Int(dots[i * 4 + 2])
+            most = max(most, max(r, g, b) - min(r, g, b))
+        }
+        return most
+    }
+}

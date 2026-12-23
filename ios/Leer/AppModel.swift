@@ -17,7 +17,7 @@ final class Saying: ObservableObject { @Published fileprivate(set) var text: Str
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var user: User?
-    @Published var reading: Book? { didSet { if let b = reading, b.id != oldValue?.id { opened(b) } } }
+    @Published var reading: Book? { didSet { Appearance.shared.bookOpen = reading != nil; if let b = reading, b.id != oldValue?.id { opened(b) } } }
     /// Where in the book to open it, set just before `reading`. The reader takes it and leaves it empty.
     @Published var openAt: String?
     @Published var account = false

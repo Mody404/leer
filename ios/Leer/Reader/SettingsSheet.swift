@@ -28,6 +28,7 @@ struct SettingsSheet: View {
                     }
                     if !isPDF { SizeRow(size: $settings.size) }
                 }
+                Section { PaperCard().padding(.vertical, 4) }
                 if isPDF { pdf } else { text }
                 Section(tr("Perfiles")) { ProfileRow(settings: $settings) }
                 Section {
@@ -57,7 +58,7 @@ struct SettingsSheet: View {
             .navigationTitle(tr("Ajustes de lectura")).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Listo")) { dismiss() } } }
         }
-        .tint(Color.leafOnBar).toggleStyle(.soft)
+        .tint(Color.leafOnBar).toggleStyle(.soft).onPaper()
         .presentationDetents([.medium, .large], selection: $height)
     }
 

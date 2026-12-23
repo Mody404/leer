@@ -109,3 +109,20 @@ dialog.drawer { margin: 0 0 0 auto; width: min(620px, 100vw); height: 100vh; hei
   .button, input, select { min-height: 44px; } .button.icon { width: 44px; } input, select, textarea { font-size: 16px; } .pair { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* What is proposed, and copies side by side */
+progress { width: 100%; height: 8px; accent-color: var(--leaf); }
+.find { display: flex; gap: 18px; align-items: flex-start; }
+.find > .cover { flex: none; }
+.found { background: none; }
+.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.find p.small { white-space: pre-line; max-width: 78ch; }
+.pick { gap: 8px; min-height: 36px; cursor: pointer; }
+.copies { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+.copy { display: flex; gap: 14px; align-items: flex-start; padding: 14px; border-radius: 12px; border: 1px solid var(--line); cursor: pointer; min-width: 0; }
+.copy:has(input:checked) { outline: 2px solid var(--ink); outline-offset: -1px; }
+.copy > input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 2px 0 0; padding: 0; accent-color: var(--leaf); }
+.copy .stack { flex: 1; gap: 3px; min-width: 0; justify-items: start; align-content: start; }
+.wrap > h2.grow { flex-basis: 210px; }
+.path { overflow-wrap: anywhere; }
+@media (max-width: 620px) { .find > .cover, .copy > .cover { width: 84px; height: 126px; font-size: 13px; } .find { gap: 14px; } }

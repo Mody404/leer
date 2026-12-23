@@ -63,3 +63,5 @@ export interface Overview {
 }
 export interface Device { id: string; device?: string; createdAt: number; usedAt?: number; current: boolean }
 export interface Recommendation { id: string; from: string; book: BookSummary; note?: string; createdAt: number }
+/** A series with some of its books and not the ones in between. */
+export interface Gap { name: string; authors: string[]; have: number[]; missing: number[]; book?: BookSummary }

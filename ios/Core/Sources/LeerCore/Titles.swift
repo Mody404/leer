@@ -13,7 +13,7 @@ public struct Series: Equatable, Sendable {
         name = rest; number = n; key = Titles.fold(rest)
     }
 
-    private static let volume = try! NSRegularExpression(pattern: #"^(.*?\p{L}.*?)[\s,.:;(\-–]*(?:[\s,(](?:libro|book|volumen|vol\.?|tomo|parte|n\.?[ºo°]|núm\.?)\s*|\s+|\s*#\s*)#?(\d{1,2}(?:[.,]\d)?)(?:\s*[-–/]\s*\d{1,2})?\)?$"#, options: .caseInsensitive)
+    private static let volume = try! NSRegularExpression(pattern: #"^(.*?\p{L}.*?)[\s,.:;(\-–]*(?:[\s,(](?:libro|book|volumen|vol\.?|tomo|parte|n\.?[ºo°]|núm\.?)\s*|\s+|\s*#\s*)#?(\d{1,2}(?:[.,]\d)?)(?:\s*[-–/]\s*(\d{1,2}))?\)?$"#, options: .caseInsensitive)
     private static let roman = ["II": 2.0, "III": 3, "IV": 4, "VI": 6, "VII": 7, "VIII": 8, "IX": 9]
     /// "Faros, libro 2" → "Faros", 2
     static func split(_ text: String) -> (String, Double?) {
@@ -27,6 +27,36 @@ public struct Series: Equatable, Sendable {
         return (t, nil)
     }
 }
+
+extension Series {
+    /// The whole volumes a name covers: "Faros 1-3" has three.
+    static func volumes(_ text: String) -> ClosedRange<Int>? {
+        guard let from = split(text).1 else { return nil }
+        let t = text.trimmingCharacters(in: .whitespaces)
+        var to = from
+        if let m = volume.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)), let r = Range(m.range(at: 3), in: t), let n = Double(t[r]) { to = max(from, n) }
+        let a = Int(from.rounded(.up)), b = Int(to.rounded(.down))
+        return a <= b ? a...b : nil
+    }
+    /// The volumes between those there are. The same rule as in the server: none when some book does not say which it is, or when hardly any of the series is here.
+    public static func missing(in books: [Book]) -> [Int] {
+        var have = Set<Int>(), loose = 0
+        for b in books { if b.volume == nil { loose += 1 } else if let v = volumes(Series(b.series ?? "").number != nil ? b.series! : b.title) { have.formUnion(v) } }
+        have = have.filter { $0 > 0 }
+        guard have.count >= 2, let last = have.max() else { return [] }
+        let gaps = (1..<last).filter { !have.contains($0) }
+        return gaps.isEmpty || loose >= gaps.count || gaps.count > have.count + 2 ? [] : gaps
+    }
+}
+/// A series with some of its books and not the ones in between.
+public struct SeriesGap: Codable, Identifiable, Equatable, Sendable {
+    public var name: String, authors: [String], have: [Int], missing: [Int], book: Book?
+    public var id: String { name }
+    public init(name: String, authors: [String], have: [Int], missing: [Int], book: Book?) { self.name = name; self.authors = authors; self.have = have; self.missing = missing; self.book = book }
+    /// How each is asked for. The server knows it by this name when it arrives.
+    public func request(_ n: Int) -> BookRequest { BookRequest(kind: .book, title: "\(name) \(n)", authors: authors) }
+}
+public struct SeriesGaps: Codable, Equatable, Sendable { public var page: Int, total: Int, items: [SeriesGap] }
 
 extension Book {
     /// Which one of its series it is, when its name or its title says so.

@@ -10,7 +10,7 @@ final class PageTurner {
 
     init(page: UIView, stage: UIView) { self.page = page; self.stage = stage; stage.clipsToBounds = true }
 
-    static func style(_ chosen: PageTurn) -> PageTurn { chosen == .slide && UIAccessibility.isReduceMotionEnabled ? .fade : chosen }
+    static func style(_ chosen: PageTurn) -> PageTurn { Appearance.shared.stillness ? .none : chosen == .slide && UIAccessibility.isReduceMotionEnabled ? .fade : chosen }
 
     /// Keeps the old page in sight. To be called right before changing it.
     func hold(_ style: PageTurn) {

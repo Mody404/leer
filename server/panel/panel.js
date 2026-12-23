@@ -23,6 +23,7 @@ const fill = (e, ...inside) => e.replaceChildren(...inside.flat(9).filter(x => x
 const PATHS = {
   home: 'M4 19V9l8-5 8 5v10zM10 19v-5h4v5', books: 'M5 4h4v16H5zM9 7h4v13H9zM14.500 7.500l3.600-1 3.400 12.500-3.600 1z', ask: 'M5 5h14v11h-7l-4 4v-4H5zM12 8v5M9.500 10.500h5', flag: 'M6 21V4h11l-2 4 2 4H6', star: 'M12 4l2.500 5.200 5.700.7-4.200 3.900 1.100 5.600L12 16.700 6.900 19.400 8 13.800 3.800 9.900l5.700-.7z',
   people: 'M9 11a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM2.500 20c.4-3.600 3-5.500 6.500-5.500s6.100 1.900 6.500 5.500M16 4.500a3.500 3.500 0 010 6M18 15c2 .7 3.200 2.400 3.500 5', log: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.800v4.400M9 14.800v4.400',
+  wand: 'M5 19L15 9M13 7l4 4M18 3v4M16 5h4M7 4v3M5.500 5.500h3M19 14v3M17.500 15.500h3', copies: 'M8 8h11v12H8zM5 16V4h11', steps: 'M4 5h5v5H4zM11 5h9M11 9h6M4 14h5v5H4zM11 14h9M11 18h6',
   up: 'M12 16V4M7 9l5-5 5 5M5 20h14', down: 'M12 4v12M7 11l5 5 5-5M5 20h14', x: 'M6 6l12 12M18 6L6 18', left: 'M14.500 5l-7 7 7 7', right: 'M9.500 5l7 7-7 7', check: 'M5 12.500l4.500 4.500L19 7', wait: 'M12 4a8 8 0 108 8', plus: 'M12 5v14M5 12h14', warn: 'M12 4L2.500 20h19zM12 10v4.500M12 17.300v.01', out: 'M10 5H5v14h5M14 8l4 4-4 4M18 12H9',
 }
 function icon(name) {
@@ -137,7 +138,7 @@ const leave = async () => { await call('DELETE', '/session', undefined, '.'); en
 // ---- The frame, with a page inside
 
 const PAGES = {
-  resumen: ['Resumen', 'home', summary], libros: ['Libros', 'books', library], peticiones: ['Peticiones', 'ask', requests], avisos: ['Avisos', 'flag', reports], resenas: ['Reseñas', 'star', reviews],
+  resumen: ['Resumen', 'home', summary], libros: ['Libros', 'books', library], completar: ['Completar', 'wand', complete], repetidos: ['Repetidos', 'copies', repeated], series: ['Series', 'steps', series], peticiones: ['Peticiones', 'ask', requests], avisos: ['Avisos', 'flag', reports], resenas: ['Reseñas', 'star', reviews],
   usuarios: ['Usuarios', 'people', users], registro: ['Registro', 'log', history_], sistema: ['Sistema', 'gear', system],
 }
 let main, now = '', beat = 0, turn = 0
@@ -199,8 +200,106 @@ async function summary({ head, body, still }) {
   fill(body, 
     h('div.cards', fact(n(o.books), 'libros', `${n(o.epub)} EPUB, ${n(o.pdf)} PDF`), fact(n(o.users), o.users === 1 ? 'usuario' : 'usuarios', `${n(o.activeUsers)} esta semana`), fact(spell(o.secondsWeek), 'de lectura esta semana', 'entre todos'), fact(size(o.bytes) || '0', 'ocupan los libros', `quedan ${size(o.freeBytes)} libres`)),
     wait.length ? h('section.stack', h('h2', 'Por atender'), h('div.list', wait)) : null, chart(o.days),
-    h('div.two', h('section.stack', h('h2', 'Se puede mejorar'), better.length ? h('div.list', better.map(([f, name, k]) => line(`#/libros?filter=${f}`, name, n(o[k])))) : h('div.card.quiet', 'Todo en orden.')),
+    h('div.two', h('section.stack', h('h2', 'Se puede mejorar'), better.length ? h('div.list', better.map(([f, name, k]) => line(f === 'repeated' ? '#/repetidos' : `#/libros?filter=${f}`, name, n(o[k])))) : h('div.card.quiet', 'Todo en orden.')),
       h('section.stack', h('h2', 'Lo más leído este mes'), o.popular.length ? h('div.list', o.popular.map(p => h('a', { href: `#/libros?libro=${enc(p.book.id)}` }, cover(p.book), h('div.grow', h('div.cut', p.book.title), h('div.small.quiet.cut', p.book.authors.join(', '))), h('span.small.quiet', some(p.readers, 'persona', 'personas'))))) : h('div.card.quiet', 'Nadie ha leído este mes.'))))
+}
+
+// ---- What the books lack
+
+const PARTS = { cover: 'Portada', description: 'Resumen', year: 'Año' }
+const undoing = (undo, again) => ({ name: 'Deshacer', run: async () => { try { await post(`/admin/books/batch/${undo}/undo`); toast('Deshecho'); await again() } catch (e) { trouble(e) } } })
+const lasts = books => { const m = Math.round(books * 3.6 / 60); return m < 2 ? 'un par de minutos' : m < 90 ? `unos ${m} minutos` : `unas ${n(Math.round(m / 60))} horas` }
+async function complete({ body, still, again }) {
+  let s = await get('/admin/finds'), items = s.items; if (!still()) return
+  const top = h('div.card.stack'), all = h('div.row.wrap'), list = h('div.stack'), end = h('div.empty')
+  fill(body, top, all, list, end)
+  function status() {
+    const fresh = s.waiting > items.length && !items.length
+    fill(top, h('p', 'Busca en Apple Books y Open Library las portadas, los resúmenes y los años que faltan. Solo se les envían el título y el autor. Nada cambia en tus libros hasta que lo apruebes.'),
+      s.running ? [h('progress', { max: s.total || 1, value: s.done, 'aria-label': 'Progreso' }), h('p.quiet.small.num', { role: 'status' }, `${n(s.done)} de ${n(s.total)}, con algo para ${n(s.found)}. Quedan ${lasts(s.total - s.done)}. Puedes cerrar esta página.`)]
+        : s.problem ? h('p.bad', { role: 'alert' }, s.problem) : s.toAsk ? h('p.quiet.small', `${some(s.toAsk, 'libro', 'libros')} por mirar: tardaría ${lasts(s.toAsk)}.`) : h('p.quiet.small', 'Ya se han mirado todos los libros a los que les falta algo.'),
+      (s.running || s.toAsk || fresh) && h('div.row.wrap', s.running ? button('Parar', async () => { s = { ...s, ...await post('/admin/finds/stop') }; setTimeout(tick, 1200) }) : s.toAsk ? button('Buscar lo que falta', async () => { s = { ...s, ...await post('/admin/finds/look') }; status(); setTimeout(tick, 1500) }, { kind: 'main', icon: 'wand' }) : null,
+        fresh && button(`Ver ${some(s.waiting, 'propuesta', 'propuestas')}`, again)))
+  }
+  function proposals() {
+    const seen = items.filter(i => i.parts.size)
+    fill(all, items.length ? [h('h2.grow', some(s.waiting, 'libro con propuestas', 'libros con propuestas')), button(seen.length === 1 ? 'Aprobar este' : `Aprobar los ${n(seen.length)} que se ven`, () => approve(seen), { kind: 'main', icon: 'check' })] : null)
+    fill(end, s.waiting > items.length && items.length ? button('Ver más', more) : !items.length && !s.running && !s.waiting ? blank('No hay propuestas', s.toAsk ? 'Pulsa «Buscar lo que falta» y aparecerán aquí.' : 'Lo que se encuentre aparecerá aquí.') : null)
+  }
+  async function approve(which) {
+    const r = await post('/admin/finds/apply', { books: which.slice(0, 200).map(i => ({ id: i.book.id, parts: [...i.parts] })) }); drop(which)
+    toast(r.done === 1 ? '1 libro completado' : `${n(r.done)} libros completados`, r.undo && undoing(r.undo, again)); if (!items.length && s.waiting > 0) await again()
+  }
+  function drop(which) { for (const i of which) { i.row.remove(); items.splice(items.indexOf(i), 1); s.waiting = Math.max(0, s.waiting - 1) } proposals() }
+  function draw(i) {
+    i.parts = new Set(Object.keys(PARTS).filter(k => i[k]))
+    const check = k => h('label.row.pick', h('input', { type: 'checkbox', checked: true, 'aria-label': `${PARTS[k]} de ${i.book.title}`, onchange: e => { if (e.target.checked) i.parts.add(k); else i.parts.delete(k); proposals() } }), h('span', k === 'year' ? `Año: ${i.year}` : PARTS[k]))
+    const pic = i.cover ? h('div.cover.big.found', h('img', { src: `../api/admin/finds/${enc(i.book.id)}/cover`, alt: `Portada propuesta para ${i.book.title}`, loading: 'lazy' })) : cover(i.book, true), text = i.description && h('p.small.clamp', i.description)
+    i.row = h('article.card.find', pic, h('div.stack.grow', h('div', h('h3', i.book.title), h('p.small.quiet', `${i.book.authors.join(', ')}. De ${i.source}.`)), h('div.row.wrap', Object.keys(PARTS).filter(k => i[k]).map(check)),
+      text && h('div', text, i.description.length > 260 && button('Leer entero', e => { text.classList.toggle('clamp'); $('span', e.currentTarget).textContent = text.classList.contains('clamp') ? 'Leer entero' : 'Leer menos' }, { kind: 'plain small' })),
+      h('div.row.wrap', button('Aprobar', () => { if (!i.parts.size) return toast('Marca algo para poner'); return approve([i]) }), button('No es este', async () => { await post('/admin/finds/dismiss', { ids: [i.book.id] }); drop([i]) }, { kind: 'plain' }))))
+    list.append(i.row)
+  }
+  async function more() { const have = new Set(items.map(i => i.book.id)), at = Math.floor(items.length / 20), next = await Promise.all([at, at + 1].map(p => get(`/admin/finds?page=${p}`))), fresh = next.flatMap(r => r.items).filter(i => !have.has(i.book.id) && have.add(i.book.id)); fresh.forEach(draw); items.push(...fresh); if (!fresh.length) return again(); proposals() }
+  async function tick() {
+    if (!still()) return
+    try { const x = await get('/admin/finds'); if (!still()) return; const ended = s.running && !x.running; s = { ...x, items: undefined }; if (ended && !items.length && s.waiting) return again(); status(); if (!items.length) proposals() } catch (e) { if (e.status === 401) return }
+    if (s.running) setTimeout(tick, 4000)
+  }
+  items.forEach(draw); status(); proposals(); if (s.running) setTimeout(tick, 3000)
+}
+
+// ---- The same book more than once
+
+async function repeated({ body, still, again }) {
+  const r = await get('/admin/repeated'); if (!still()) return
+  if (!r.total) return fill(body, blank('No hay repetidos', 'Ningún libro está dos veces con el mismo título y autor.'))
+  const groups = [], list = h('div.stack'), all = h('div.row.wrap'), end = h('div.empty')
+  let total = r.total
+  fill(body, h('p.quiet', 'Elige la copia que se queda. Las demás se retiran, sin borrar ningún archivo, y a quien las leía se le guarda por dónde iba. Los subrayados de una copia retirada se quedan en ella.'), all, list, end)
+  const tell = () => { fill(all, h('h2.grow', some(total, 'libro repetido', 'libros repetidos')), groups.length > 1 && button(`Juntar los ${n(groups.length)} que se ven`, async () => {
+    const m = await ask({ title: `¿Juntar ${n(groups.length)} libros?`, text: 'De cada uno se queda la copia marcada. Después podrás deshacerlo.', action: 'Juntar', act: () => merge([...groups]) }); return m
+  }, { kind: 'main', icon: 'check' })); fill(end, total > groups.length ? button('Ver más', async () => { const have = new Set(groups.map(g => g.best)), at = Math.floor(groups.length / 20), next = await Promise.all([at, at + 1].map(p => get(`/admin/repeated?page=${p}`))), fresh = next.flatMap(r => r.groups).filter(g => !have.has(g.best) && have.add(g.best)); if (!fresh.length) return again(); fresh.forEach(draw); tell() }) : null) }
+  const drop = which => { for (const g of which) { g.row.remove(); groups.splice(groups.indexOf(g), 1); total-- } if (!total) return again(); if (!groups.length) return again(); tell() }
+  async function merge(which) {
+    const m = await post('/admin/repeated/merge', { groups: which.map(g => ({ keep: g.keep, drop: g.books.map(b => b.id).filter(id => id !== g.keep) })) })
+    drop(which); toast(m.done === 1 ? 'Copias juntadas' : `${n(m.done)} libros juntados`, undoing(m.undo, again)); return true
+  }
+  function draw(g) {
+    g.keep = g.best; groups.push(g)
+    const copies = g.books.map((b, i) => {
+      const facts = [`${FORMATS[b.format]}, ${size(b.sizeBytes)}`, b.series, b.year, b.language && `Idioma: ${b.language}`, b.category, b.readers ? some(b.readers, 'lector', 'lectores') : 'Sin lectores', b.marks && some(b.marks, 'marcador o subrayado', 'marcadores y subrayados'), !b.description && 'Sin resumen'].filter(Boolean)
+      return h('label.copy', h('input', { type: 'radio', name: `g${g.best}`, checked: b.id === g.best, 'aria-label': `Quedarse con la copia ${i + 1} de ${b.title}`, onchange: () => { g.keep = b.id } }), cover(b, true), h('span.stack', h('b', b.title), b.fault && h('span.tag.bad', 'Dañado'), facts.map(f => h('span.small.quiet', f)), h('span.small.quiet.path', b.path), b.id === g.best && h('span.tag', 'Recomendada')))
+    })
+    g.row = h('article.card.stack', h('div', h('h3', g.books[0].title), h('p.small.quiet', g.books[0].authors.join(', ') || 'Sin autor')), h('div.copies', copies), h('div.row.wrap', button('Juntar', () => merge([g])), button('No son el mismo', async () => { await post('/admin/repeated/apart', { id: g.best }); drop([g]); toast('Apuntado: no volverán a salir') }, { kind: 'plain' })))
+    list.append(g.row)
+  }
+  r.groups.forEach(draw); tell()
+}
+
+// ---- What the series lack
+
+/** 1, 2, 3 and 5: "1 a 3 y 5". */
+function spans(v) {
+  const out = []; for (const x of v) { const l = out[out.length - 1]; if (l && l[1] === x - 1) l[1] = x; else out.push([x, x]) }
+  // Two in a row are said one by one.
+  for (let i = out.length - 1; i >= 0; i--) if (out[i][1] === out[i][0] + 1) out.splice(i, 1, [out[i][0], out[i][0]], [out[i][1], out[i][1]])
+  const t = out.map(([a, b]) => a === b ? `${a}` : `${a} a ${b}`); return t.length > 1 ? `${t.slice(0, -1).join(', ')} y ${t[t.length - 1]}` : t[0] ?? ''
+}
+async function series({ head, body, still }) {
+  const find = h('input', { type: 'search', placeholder: 'Serie o autor', 'aria-label': 'Buscar series' }), told = h('p.quiet.small', { role: 'status' }), list = h('div.list'), end = h('div.empty')
+  find.style.maxWidth = '300px'
+  let page = 0, shown = 0, asking = 0
+  head.append(find)
+  async function load(next) {
+    const mine = ++asking, r = await get(`/series/gaps?page=${next}&q=${enc(find.value.trim())}`); if (!still() || mine !== asking) return
+    page = next; if (!page) { list.replaceChildren(); shown = 0 } shown += r.items.length
+    told.textContent = r.total ? `${some(r.total, 'serie a la que le faltan tomos', 'series a las que les faltan tomos')} entre los que hay.` : ''
+    list.append(...r.items.map(g => h('div.wrap', g.book && cover(g.book), h('div.grow', h('b', g.name), h('div.small.quiet', g.authors.join(', ')), h('div.small', h('span', `${g.missing.length === 1 ? 'Falta el' : 'Faltan'} ${spans(g.missing)}. `), h('span.quiet', `Hay ${spans(g.have)}.`))), h('a.button', { href: `#/libros?q=${enc(g.name)}` }, 'Ver los que hay'))))
+    list.hidden = !r.total; fill(end, !r.total ? blank(find.value ? 'Ninguna serie con ese nombre' : 'Ninguna serie incompleta') : shown < r.total ? button('Ver más', () => load(page + 1)) : null)
+  }
+  find.addEventListener('input', later(250, () => load(0).catch(trouble)))
+  await load(0); if (still()) fill(body, h('p.quiet', 'Según el número que lleva cada libro. Quien lee puede pedir los que faltan desde la app, en «Pedir un libro».'), told, list, end)
 }
 
 // ---- Books

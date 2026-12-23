@@ -51,6 +51,8 @@ La carpeta de libros se monta en solo lectura: Leer nunca la modifica.
 
 En `https://tu-servidor/leer/panel/` se administra todo desde un navegador: libros (editar, cambiar varios a la vez, subir arrastrando), peticiones, avisos, reseñas, usuarios, registro y copias de seguridad. Entran solo las cuentas de administrador. Para leer está la app.
 
+También completa sola las portadas, los resúmenes y los años que faltan (los busca en Apple Books y Open Library enviando solo el título y el autor, y no cambia nada hasta que lo apruebas), junta los libros repetidos y dice qué tomos faltan en cada serie.
+
 ## Desarrollo
 
 ```bash

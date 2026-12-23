@@ -18,6 +18,7 @@ struct AppearanceView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                PaperCard().card()
                 Heading(title: tr("Plantillas"))
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 14)], spacing: 18) { ForEach(Skin.all) { s in template(s) } }.settles(on: look.skin.id)
                 Heading(title: tr("A tu gusto"))

@@ -35,7 +35,17 @@ const MANAGED_PAGE = 50, MOST_REPORTS = 50
 export const MOST_BYTES = 600 * 1_048_576
 const LEAVE_FREE = 1_073_741_824
 
-export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir, dataDir }: Ctx) {
+/** What looking after the books shares with the rest of the care they get. */
+export interface LibraryTools {
+  log: (req: FastifyRequest, action: string, detail: string) => void
+  correct: (r: any, fields: z.infer<typeof Edit>) => string
+  managedById: (id: string) => ManagedBook
+  setCover: (id: string, picture: Buffer) => Promise<number>
+  /** Keeps how the books were before a change in several. Gives the number to take it back with. */
+  remember: (fields: string[], before: unknown[]) => number
+}
+
+export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir, dataDir }: Ctx): LibraryTools {
   const pre = { preHandler: auth.requireUser }, admin = { preHandler: auth.requireAdmin }
   // Files come as they are and go straight to the disk, whatever they measure.
   app.addContentTypeParser('application/octet-stream', (_req, payload, done) => done(null, payload))
@@ -126,7 +136,7 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
     faults: 'f.book_id is not null and b.missing <> 1', nocover: 'b.has_cover = 0 and b.own_cover = 0 and b.missing = 0', noauthor: "b.authors = '[]' and b.missing = 0",
     noabout: "coalesce(b.description, '') = '' and b.missing = 0", noyear: "coalesce(b.year, '') = '' and b.missing = 0", nocategory: `b.category in ('', '${UNSORTED}') and b.missing = 0`,
     unread: 'b.missing = 0 and not exists (select 1 from progress p where p.book_id = b.id and (p.progress > 0 or p.finished = 1))',
-    repeated: "b.missing = 0 and exists (select 1 from books o where o.missing = 0 and o.id <> b.id and o.sort_title = b.sort_title and o.sort_author = b.sort_author)",
+    repeated: "b.missing = 0 and exists (select 1 from books o where o.missing = 0 and o.id <> b.id and o.sort_title = b.sort_title and o.sort_author = b.sort_author) and not exists (select 1 from apart x where x.sort_title = b.sort_title and x.sort_author = b.sort_author)",
   }
   const TITLE = 'b.sort_title, b.title, b.id'
   const ORDERS: Record<string, string> = { title: TITLE, added: 'b.added_at desc, b.id', size: 'b.size_bytes desc, b.id', readers: `coalesce(n.n, 0) desc, ${TITLE}` }
@@ -195,6 +205,11 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
     })()
     return one(r.id)
   })
+  const remember = (fields: string[], before: unknown[]) => {
+    const undo = Number(db.prepare('insert into batches(fields, before, at) values (?,?,?)').run(JSON.stringify(fields), JSON.stringify(before), Date.now()).lastInsertRowid)
+    db.prepare('delete from batches where id <= ?').run(undo - MOST_BATCHES)
+    return undo
+  }
   /** The same correction for several. All or none. */
   app.post('/admin/books/batch', admin, async req => {
     const { ids, ...body } = Batch.parse(req.body), all = [...new Set(ids)]
@@ -205,8 +220,7 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
         correct(r, body)
         return { id, fields: JSON.parse(e ?? '{}'), missing: r.missing }
       })
-      undo = Number(db.prepare('insert into batches(fields, before, at) values (?,?,?)').run(JSON.stringify(Object.keys(body)), JSON.stringify(before), Date.now()).lastInsertRowid)
-      db.prepare('delete from batches where id <= ?').run(undo - MOST_BATCHES)
+      undo = remember(Object.keys(body), before)
       log(req, 'Cambiar varios', String(all.length))
     })()
     return { done: all.length, undo }
@@ -215,10 +229,20 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
   app.post('/admin/books/batch/:id/undo', admin, async req => {
     const b = db.prepare('select * from batches where id = ?').get(Number((req.params as any).id)) as any
     if (!b) throw new HttpError(404, 'Ese cambio ya no se puede deshacer')
-    const keys = JSON.parse(b.fields) as string[], was = JSON.parse(b.before) as { id: string; fields: Record<string, unknown>; missing: number }[]
+    const was = JSON.parse(b.before) as { id: string; fields: Record<string, unknown>; missing: number; keys?: string[]; coverV?: number; moved?: [number, number][]; said?: [number, number][] }[]
+    const bare: { id: string; version: number }[] = []
     let done = 0
     db.transaction(() => {
       for (const w of was) {
+        const keys = w.keys ?? JSON.parse(b.fields) as string[]
+        // What came from the copies put away goes, unless its owner has gone on since.
+        for (const [user, at] of w.moved ?? []) db.prepare('delete from progress where user_id = ? and book_id = ? and updated_at = ?').run(user, w.id, at)
+        for (const [user, at] of w.said ?? []) db.prepare('delete from reviews where user_id = ? and book_id = ? and updated_at = ?').run(user, w.id, at)
+        if (w.coverV !== undefined && db.prepare('update books set cover_v = cover_v + 1, own_cover = 0 where id = ? and cover_v = ? and own_cover = 1').run(w.id, w.coverV).changes) {
+          bare.push({ id: w.id, version: w.coverV + 1 })
+          if (!keys.length) { done++; continue }
+        }
+        if (!keys.length) continue
         const r = db.prepare('select * from books where id = ?').get(w.id) as any, e = db.prepare('select * from edits where book_id = ?').get(w.id) as any
         // Deleted since, or already left as it was.
         if (!r || !e) continue
@@ -237,6 +261,7 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
       db.prepare('delete from batches where id = ?').run(b.id)
       log(req, 'Deshacer varios', String(done))
     })()
+    for (const c of bare) { rmSync(join(dataDir, 'portadas', `${c.id}.jpg`), { force: true }); forgetThumbs(dataDir, c.id, c.version) }
     return { done }
   })
   /** As it was before anyone touched it. */
@@ -263,7 +288,7 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
     return one(r.id)
   })
 
-  async function setCover(id: string, picture: Buffer) {
+  async function setCover(id: string, picture: Buffer): Promise<number> {
     mkdirSync(join(dataDir, 'portadas'), { recursive: true })
     const file = join(dataDir, 'portadas', `${id}.jpg`), tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`
     try { await sharp(picture).rotate().resize({ width: 1000, height: 1500, fit: 'inside', withoutEnlargement: true }).flatten({ background: '#fff' }).jpeg({ quality: 86 }).toFile(tmp) } catch { rmSync(tmp, { force: true }); throw new ValidationError('Esa imagen no se puede usar') }
@@ -271,6 +296,7 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
     try { row(id, true); renameSync(tmp, file) } catch (e) { rmSync(tmp, { force: true }); throw e }
     const version = db.prepare('update books set cover_v = cover_v + 1, own_cover = 1 where id = ? returning cover_v').pluck().get(id) as number
     forgetThumbs(dataDir, id, version)
+    return version
   }
   app.put('/admin/books/:id/cover', { ...admin, bodyLimit: 20 * 1_048_576 }, async req => {
     const r = row((req.params as any).id, true)
@@ -369,7 +395,7 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
     db.transaction(() => {
       const n = db.prepare('select rowid from books where id = ?').pluck().get(r.id)
       db.prepare('delete from books_fts where rowid = ?').run(n)
-      for (const t of ['edits', 'faults', 'reviews', 'reports', 'recommendations']) db.prepare(`delete from ${t} where book_id = ?`).run(r.id)
+      for (const t of ['edits', 'faults', 'finds', 'reviews', 'reports', 'recommendations']) db.prepare(`delete from ${t} where book_id = ?`).run(r.id)
       db.prepare('delete from books where id = ?').run(r.id)
       log(req, 'Borrar', r.title)
     })()
@@ -425,4 +451,5 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
       ...(last ? { lastBackup: last.slice(5, 15) } : {}), check, days, popular: popular.flatMap(p => { const book = books.get(p.id); return book ? [{ book, readers: p.readers }] : [] }),
     }
   })
+  return { log, correct, managedById: one, setCover, remember }
 }

@@ -21,6 +21,7 @@ public struct Recommendation: Codable, Identifiable, Equatable, Sendable { publi
 
 extension API {
     public func requests() async throws -> [BookRequest] { try await get("/requests") }
+    public func gaps(_ text: String = "", page: Int = 0) async throws -> SeriesGaps { try await get("/series/gaps", [URLQueryItem(name: "q", value: text), URLQueryItem(name: "page", value: String(page))]) }
     /// What comes back may be one asked for before.
     public func ask(_ r: BookRequest) async throws -> BookRequest { try JSONDecoder().decode(BookRequest.self, from: try await send("PUT", "/requests/\(enc(r.id))", r).0) }
     public func withdraw(_ id: String) async throws { _ = try await send(request("/requests/\(enc(id))", method: "DELETE")) }

@@ -443,6 +443,33 @@ final class ReadingTests: XCTestCase {
         app.buttons["Borrar lo escrito"].tap(); see(text("Tus peticiones")); still(); photo("47-peticiones")
     }
 
+    /// The volume missing in a series, asked for with one tap.
+    func testJGaps() {
+        enter(); tab("Biblioteca"); see(app.buttons["Pedir un libro"]).tap(); see(button("Series incompletas")).tap()
+        see(text("Inspectora Vidal")); let two = "Pedir el tomo 2 de Inspectora Vidal"
+        if !app.buttons["Tomo 2 pedido"].exists { still(); photo("48-series-incompletas"); see(app.buttons[two]).tap() }
+        see(app.buttons["Tomo 2 pedido"]); still(); photo("49-tomo-pedido")
+        XCTAssertFalse(text("La costa").exists, "a La costa no le falta nada")
+        back(); see(text("Inspectora Vidal 2"))
+    }
+
+    /// In greys, the app and the open book; and in colour again.
+    func testPPaper() {
+        enter(); see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Aspecto de la app"]).tap()
+        see(app.buttons["En toda la app"]).tap(); still()
+        XCTAssertTrue(until { PageInk.colour(XCUIScreen.main.screenshot()) < 6 }, "quedan colores en los ajustes"); photo("60-papel-ajustes")
+        back(); see(app.buttons["Listo"]).tap(); see(text("Recién llegados")); still(); photo("61-papel-inicio")
+        XCTAssertLessThan(PageInk.colour(XCUIScreen.main.screenshot()), 6, "quedan colores en el inicio")
+        open("El faro", chapter: "uno"); see(text("capítulo uno")); still(); photo("62-papel-libro")
+        XCTAssertLessThan(PageInk.colour(XCUIScreen.main.screenshot()), 6, "quedan colores en el libro")
+        nextPage(); still(); showBars(); app.buttons["Ajustes de lectura"].tap(); see(app.buttons["Al leer"]).tap(); still(); photo("63-papel-lectura")
+        XCTAssertTrue(until { PageInk.colour(XCUIScreen.main.screenshot()) < 6 }, "quedan colores al leer")
+        point(0.5, 0.2).tap(); gone(app.navigationBars["Ajustes de lectura"]); closeBook(); still(); photo("64-papel-solo-leer")
+        XCTAssertTrue(until { PageInk.colour(XCUIScreen.main.screenshot()) > 12 }, "la ficha sigue sin colores")
+        tab("Leyendo"); see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Aspecto de la app"]).tap(); see(app.buttons["No"]).tap()
+        XCTAssertTrue(until { self.app.buttons["No"].isSelected })
+    }
+
     /// The whole app in another language, and the choice of one inside.
     func testKLanguages() {
         enter(); app.terminate()

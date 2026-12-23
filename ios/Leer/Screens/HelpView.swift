@@ -43,6 +43,8 @@ struct NewsView: View {
     var body: some View {
         PageList {
             Section(tr("Lo último")) {
+                Explained(icon: "text.book.closed", title: tr("Papel electrónico"), text: tr("En Aspecto de la app o en los ajustes de lectura: la pantalla en blanco y negro, como un lector de tinta."))
+                Explained(icon: "square.stack.3d.down.right", title: tr("Series incompletas"), text: tr("En Pedir un libro: los tomos que faltan de cada serie, para pedirlos con un toque."))
                 Explained(icon: "text.redaction", title: tr("Repasar por dónde ibas"), text: tr("Al leer, en el menú del título: lo último que leíste, para retomar el hilo."))
                 Explained(icon: "character.bubble", title: tr("Traducir la página"), text: tr("En el mismo menú, para los libros en otro idioma."))
                 Explained(icon: "arrow.right.to.line", title: tr("Ir a una página"), text: tr("O a un porcentaje del libro, también en el menú del título."))

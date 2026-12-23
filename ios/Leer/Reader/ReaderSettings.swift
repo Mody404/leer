@@ -155,7 +155,10 @@ struct ReaderSettings: Codable, Equatable {
         let now = Calendar.current.dateComponents([.hour, .minute], from: Date())
         return Warmth.isNight((now.hour ?? 0) * 60 + (now.minute ?? 0), from: warmFrom, to: warmTo)
     }
-    func warmthNow(night: Bool) -> Double { warm == .always || (warm == .hours && night) ? warmth : 0 }
+    func warmthNow(night: Bool) -> Double {
+        // Without colour, a warm light would only be a darker one.
+        !Appearance.shared.stillness && (warm == .always || (warm == .hours && night)) ? warmth : 0
+    }
     func paper(deviceIsDark: Bool, night: Bool) -> ReaderTheme.Paper {
         var p = theme.paper(deviceIsDark: deviceIsDark)
         let w = warmthNow(night: night)

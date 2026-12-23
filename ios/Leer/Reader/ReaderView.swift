@@ -137,6 +137,7 @@ private struct Page: UIViewControllerRepresentable {
 
 private struct Reading: View {
     @ObservedObject var model: ReadingModel
+    @ObservedObject private var look = Appearance.shared
     let close: () -> Void
     let open: (Book) -> Void
     @Environment(\.colorScheme) private var scheme
@@ -155,6 +156,7 @@ private struct Reading: View {
             .onAppear { model.deviceIsDark = scheme == .dark; awake(); ScreenLock.hold(model.settings.way) }
             .onChange(of: scheme) { s in if model.settings.theme == .auto { model.deviceIsDark = s == .dark } }
             .onChange(of: model.settings.awake) { _ in awake() }
+            .onChange(of: look.paper) { _ in model.applySettings() }
             .onChange(of: model.settings.way) { w in ScreenLock.hold(w) }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; ScreenLock.hold(.free) }
             .accessibilityAction(.escape) { close() }

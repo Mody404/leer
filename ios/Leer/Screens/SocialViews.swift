@@ -34,6 +34,7 @@ struct RequestsView: View {
                 }
                 if !problem.isEmpty { Trouble(text: problem) { await load() } }
                 if text.isEmpty {
+                    Section { NavigationLink(value: Room.gaps) { Label(tr("Series incompletas"), systemImage: "square.stack.3d.down.right").frame(minHeight: 36) } }
                     if mine.isEmpty { Blank(icon: "text.badge.plus", title: tr("Pide lo que eches en falta"), text: tr("Escribe un libro o una serie. Quien lleva la biblioteca verá tu petición, y te avisaremos cuando llegue.")).listRowBackground(Color.clear) }
                     else { Section(tr("Tus peticiones")) { ForEach(mine) { r in RequestRow(request: r).swipeActions { Button(tr("Quitar"), role: .destructive) { withdraw(r) } } } } }
                 }

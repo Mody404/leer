@@ -7,6 +7,7 @@ import { HttpError, ValidationError } from '../errors'
 import { first, note } from '../library'
 import { sortKey } from '../order'
 import { ftsQuery, summariesByIds } from './catalog'
+import { fold, people, placeOf, volumeOf } from '../titles'
 
 const Id = z.string().min(1).max(64)
 /** Pictures only from the two catalogues the app looks books up in. */
@@ -27,23 +28,22 @@ const MOST_PENDING = 50
 const OWN_LIMIT = 16 * 1_048_576
 const JSON_TYPE = 'application/json; charset=utf-8'
 
-const fold = (s: string) => (s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')
-/** "Olmo, Marcos" and "Marcos Olmo" are the same person. */
-const people = (names: string[]) => new Set(names.flatMap(n => fold(n).split(' ')).filter(w => w.length > 2))
-
 /** The book asked for, once it is in the library. In doubt, none. */
 function arrived(db: Database.Database, title: string, authors: string[]): string | undefined {
   const query = ftsQuery(title)
   if (!query) return undefined
   const wanted = people(authors)
+  // "Faros 2" is also the second of Faros, however it is called.
+  const asked = volumeOf(title), key = fold(asked.name)
+  const nth = (r: any) => { if (asked.from === undefined || !r.series) return false; const p = placeOf(r); return p.key === key && p.from !== undefined && p.from <= asked.from && p.to! >= asked.from }
   const its = (r: any) => {
-    if (fold(r.title) !== fold(title)) return false
+    if (fold(r.title) !== fold(title) && !nth(r)) return false
     const names = people(JSON.parse(r.authors))
     return !wanted.size || [...wanted].filter(w => names.has(w)).length >= Math.min(2, wanted.size, names.size || 1)
   }
   // Those called just so first: words in many titles could leave it out of the ones looked at.
-  const same = (db.prepare('select id, title, authors from books where missing = 0 and sort_title = ?').all(sortKey(title)) as any[]).find(its)
-  return (same ?? (db.prepare('select b.id, b.title, b.authors from books_fts f join books b on b.rowid = f.rowid where books_fts match ? and b.missing = 0 limit 200').all(query) as any[]).find(its))?.id
+  const same = (db.prepare('select id, title, authors, series from books where missing = 0 and sort_title = ?').all(sortKey(title)) as any[]).find(its)
+  return (same ?? (db.prepare('select b.id, b.title, b.authors, b.series from books_fts f join books b on b.rowid = f.rowid where books_fts match ? and b.missing = 0 limit 200').all(query) as any[]).find(its))?.id
 }
 
 export default function socialRoutes(app: FastifyInstance, { db, auth }: Ctx) {

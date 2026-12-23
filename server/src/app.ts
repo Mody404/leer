@@ -17,13 +17,19 @@ import recapRoutes from './routes/recap'
 import adminRoutes from './routes/admin'
 import socialRoutes from './routes/social'
 import libraryRoutes from './routes/library'
+import careRoutes from './routes/care'
+import type { Get } from './finder'
 import panel from './panel'
 
 const squeeze = promisify(gzip)
 /** Shorter than this, it fits in a packet as it is. */
 const WORTH_IT = 1024
 
-export interface AppOptions { db: Database.Database; booksDir: string; dataDir: string }
+export interface AppOptions {
+  db: Database.Database; booksDir: string; dataDir: string
+  /** How to ask the catalogues of the internet, and how long to wait between one book and the next. */
+  ask?: { get?: Get; pace?: number; rest?: number }
+}
 export interface Ctx extends AppOptions { auth: Auth }
 
 export function buildApp(o: AppOptions): FastifyInstance {
@@ -91,7 +97,7 @@ export function buildApp(o: AppOptions): FastifyInstance {
     recapRoutes(api, ctx)
     adminRoutes(api, ctx)
     socialRoutes(api, ctx)
-    libraryRoutes(api, ctx)
+    careRoutes(api, ctx, libraryRoutes(api, ctx))
   }, { prefix: '/leer/api' })
 
   return app

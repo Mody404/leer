@@ -73,6 +73,15 @@ final class Appearance: ObservableObject {
     @Published var accent: Int? { didSet { save() } }
     /// nil follows the device.
     @Published var dark: Bool? { didSet { save() } }
+    /// Like electronic ink: never, only in the open book, or always.
+    @Published var paper: PaperMode { didSet { save() } }
+    /// How white the white of the paper is.
+    @Published var white: Double { didSet { UserDefaults.standard.set(white, forKey: "papel-blanco") } }
+    /// The open book, for the paper that is only for reading.
+    @Published var bookOpen = false
+    /// The colours there are now: on paper, greys.
+    var worn: Skin { paper == .all ? .ink : skin }
+    var stillness: Bool { paper == .all || paper == .reading && bookOpen }
     /// The accent as it can be read by day and by night.
     private(set) var leaf: (light: Int, dark: Int) = (0, 0)
 
@@ -84,27 +93,30 @@ final class Appearance: ObservableObject {
         corners = d.string(forKey: "esquinas").flatMap(Corners.init) ?? s.corners
         accent = d.object(forKey: "acento") as? Int
         dark = d.object(forKey: "noche") as? Bool
+        paper = d.string(forKey: "papel-modo").flatMap(PaperMode.init) ?? .off
+        white = (d.object(forKey: "papel-blanco") as? Double).map { min(1, max(0.6, $0)) } ?? 0.9
         dress()
     }
     func choose(_ s: Skin) { skin = s; face = s.face; shelf = s.shelf; corners = s.corners; save() }
     var scheme: ColorScheme? {
-        if skin.alwaysDark { return .dark }
+        if worn.alwaysDark { return .dark }
         return dark.map { $0 ? .dark : .light }
     }
     /// How the titles were last dressed: it is asked each time the root is drawn.
     private var titled = ""
     /// Everything that is on screen is drawn again when this changes.
-    var signature: String { "\(skin.id)-\(face.rawValue)-\(corners.rawValue)-\(accent ?? -1)" }
+    var signature: String { "\(skin.id)-\(face.rawValue)-\(corners.rawValue)-\(accent ?? -1)-\(paper == .all)" }
     private func save() {
         let d = UserDefaults.standard
         d.set(skin.id, forKey: "aspecto"); d.set(face.rawValue, forKey: "letra"); d.set(shelf.rawValue, forKey: "vista"); d.set(corners.rawValue, forKey: "esquinas")
         if let dark { d.set(dark, forKey: "noche") } else { d.removeObject(forKey: "noche") }
         if let accent { d.set(accent, forKey: "acento") } else { d.removeObject(forKey: "acento") }
+        d.set(paper.rawValue, forKey: "papel-modo")
         dress()
     }
     private func dress() {
-        let usual = Skin.Part.leaf.rawValue
-        if let accent { leaf = (Tone.readable(accent, on: skin.light[0]), Tone.readable(accent, on: skin.dark[0])) }
+        let usual = Skin.Part.leaf.rawValue, skin = worn
+        if let accent, paper != .all { leaf = (Tone.readable(accent, on: skin.light[0]), Tone.readable(accent, on: skin.dark[0])) }
         else { leaf = (skin.light[usual], skin.dark[usual]) }
     }
     /// The large title at the top of each screen, in the letter of the rest. Bars take it when they are made.
@@ -114,16 +126,16 @@ final class Appearance: ObservableObject {
         titled = now
         let base = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .largeTitle)
         let shaped = base.withDesign(face.systemDesign) ?? base
-        let weight: UIFont.Weight = skin.heavy ? .black : .bold
+        let weight: UIFont.Weight = worn.heavy ? .black : .bold
         let traits: [UIFontDescriptor.TraitKey: Any] = [.weight: weight]
         let font = UIFont(descriptor: shaped.addingAttributes([.traits: traits]), size: 0)
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: skin.color(.ink)]
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: worn.color(.ink)]
         UINavigationBar.appearance().largeTitleTextAttributes = attributes
     }
 }
 
 extension Color {
-    private static func of(_ p: Skin.Part) -> Color { Color(uiColor: Appearance.shared.skin.color(p)) }
+    private static func of(_ p: Skin.Part) -> Color { Color(uiColor: Appearance.shared.worn.color(p)) }
     private static func pair(_ light: Int, _ dark: Int) -> Color { Color(uiColor: UIColor { UIColor(rgb: $0.userInterfaceStyle == .dark ? dark : light) }) }
     static var page: Color { of(.page) }
     static var surface: Color { of(.surface) }
@@ -133,12 +145,12 @@ extension Color {
     static var leaf: Color { let l = Appearance.shared.leaf; return pair(l.light, l.dark) }
     /// For what is written on top of `ink`.
     static var onInk: Color {
-        let s = Appearance.shared.skin, ink = Skin.Part.ink.rawValue
+        let s = Appearance.shared.worn, ink = Skin.Part.ink.rawValue
         return pair(Tone.over(s.light[ink]), s.dark[0])
     }
     /// For what is erased and what went wrong. The red of the system cannot be read as words on a light page, least of all on a yellow one.
     static var danger: Color {
-        let s = Appearance.shared.skin
+        let s = Appearance.shared.worn
         // On the darkest thing it lies on by day and the lightest by night, so that it can be read on all of them.
         let ground = Skin.Part.soft.rawValue
         return pair(Tone.readable(0xB3261E, on: s.light[ground], least: 4.6), Tone.readable(0xFF8A80, on: s.dark[ground], least: 4.6))
@@ -150,11 +162,11 @@ extension Font {
     /// For titles, in the letter chosen for the app.
     static func title(_ style: Font.TextStyle) -> Font {
         let look = Appearance.shared
-        return .system(style, design: look.face.design).weight(look.skin.heavy ? .black : .medium)
+        return .system(style, design: look.face.design).weight(look.worn.heavy ? .black : .medium)
     }
     static func title(size: CGFloat, weight: Font.Weight = .medium) -> Font {
         let look = Appearance.shared
-        return .system(size: size, weight: look.skin.heavy ? .black : weight, design: look.face.design)
+        return .system(size: size, weight: look.worn.heavy ? .black : weight, design: look.face.design)
     }
 }
 
@@ -361,11 +373,12 @@ struct PageList<Content: View>: View {
 
 /// Screens that do not depend on a book.
 enum Room: Hashable {
-    case genres, writers, wished, notebook, words, lists, liked, list(String), auto(AutoList), year, achievements, profile, requests, asking(String), notices, duel
+    case genres, writers, gaps, wished, notebook, words, lists, liked, list(String), auto(AutoList), year, achievements, profile, requests, asking(String), notices, duel
     @MainActor @ViewBuilder var view: some View {
         switch self {
         case .genres: GenresView()
         case .writers: WritersView()
+        case .gaps: GapsView()
         case .wished: WishedView()
         case .notebook: NotebookView()
         case .words: WordsView()

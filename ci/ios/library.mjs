@@ -2,6 +2,7 @@
 //   El faro            Ana Ruiz    three chapters, an image and a footnote
 //   La costa 1, 2, 3   Ana Ruiz    a series, for what to read next
 //   El largo invierno  Luis Vega   long chapters of plain text, justified and hyphenated, for how pages are filled
+//   Zarzal, Zócalo     Eva Sanz    volumes 1 and 3 of a series, for the one that is missing
 //   Apuntes de marea   Marta Gil   a PDF with an index
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -51,7 +52,7 @@ const faro = epub({
     ['mapa.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200" width="300" height="200"><rect width="300" height="200" fill="#cdd8dc"/><path d="M0 140q80-60 150-20t150-40v120H0z" fill="#9baa90"/><circle cx="210" cy="70" r="9" fill="#1c1c1a"/></svg>'],
   ],
 })
-const costa = (title, n) => epub({ id: `costa-${n}`, title, author: 'Ana Ruiz', chapters: NAMES.slice(0, 2).map(c => [`Capítulo ${c}`, paragraphs(12, c, () => 'Nadie en el pueblo recordaba una marea tan baja, ni las piedras que dejó a la vista.')]) })
+const costa = (title, n, author = 'Ana Ruiz') => epub({ id: `${author}-${n}`, title, author, chapters: NAMES.slice(0, 2).map(c => [`Capítulo ${c}`, paragraphs(12, c, () => 'Nadie en el pueblo recordaba una marea tan baja, ni las piedras que dejó a la vista.')]) })
 
 // Sentences of different lengths and long words, so that lines end in every possible way and many words are split.
 const SNOW = [
@@ -95,6 +96,8 @@ for (const [folder, file, data, title, author, series] of [
   ['Novela/Mar de fondo (La costa 2) Ana Ruiz', 'Mar de fondo.epub', costa('Mar de fondo', 2), 'Mar de fondo', 'Ana Ruiz', 'La costa #2'],
   ['2025/Bajamar (La costa 3) Ana Ruiz', 'Bajamar.epub', costa('Bajamar', 3), 'Bajamar', 'Ana Ruiz'],
   ['Novela/El largo invierno Luis Vega', 'El largo invierno.epub', invierno, 'El largo invierno', 'Luis Vega'],
+  ['Novela/Zarzal (Inspectora Vidal 1) Eva Sanz', 'Zarzal.epub', costa('Zarzal', 1, 'Eva Sanz'), 'Zarzal', 'Eva Sanz', 'Inspectora Vidal #1'],
+  ['Novela/Zócalo (Inspectora Vidal 3) Eva Sanz', 'Zócalo.epub', costa('Zócalo', 3, 'Eva Sanz'), 'Zócalo', 'Eva Sanz', 'Inspectora Vidal #3'],
   ['Ciencia/Apuntes de marea Marta Gil', 'Apuntes.pdf', pdf(12), 'Apuntes de marea', 'Marta Gil'],
 ]) {
   const p = join(out, folder)

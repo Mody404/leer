@@ -81,11 +81,12 @@ struct RootView: View {
     /// It says for itself what the app has to say: what is written under it cannot be seen.
     private func over<V: View>(_ v: V) -> some View {
         v.overlay(alignment: .bottom) { Notice(saying: model.saying, foot: 28) }
-            .environmentObject(model).environmentObject(model.downloads).environmentObject(look).tint(Color.ink).toggleStyle(.soft)
+            .environmentObject(model).environmentObject(model.downloads).environmentObject(look).tint(Color.ink).toggleStyle(.soft).onPaper()
     }
     var body: some View {
         let _ = look.dressTitles()
-        dressed
+        dressed.onPaper()
+        .background { PaperPane(on: look.stillness, white: look.white).allowsHitTesting(false).accessibilityHidden(true) }
         .sheet(isPresented: $model.account) { over(AccountView()).roomy() }
         .background { Color.clear.sheet(item: $model.recommending) { b in over(RecommendSheet(book: b)) } }
         .background { Color.clear.sheet(item: $model.reporting) { b in over(ReportSheet(book: b)) } }
@@ -107,7 +108,7 @@ struct RootView: View {
         // Hung apart: two on the same view would leave only one working.
         .background { Color.clear.fullScreenCover(isPresented: $model.askingTastes) { TastesView { model.tastesAnswered($0) }.environmentObject(model).tint(Color.ink) } }
         .fullScreenCover(item: $model.reading) { book in
-            ReaderView(book: book).environmentObject(model).environmentObject(model.downloads).toggleStyle(.soft)
+            ReaderView(book: book).environmentObject(model).environmentObject(model.downloads).toggleStyle(.soft).onPaper()
         }
         .onAppear { follow(shortcuts.asked) }
         .onChange(of: shortcuts.asked) { asked in follow(asked) }
