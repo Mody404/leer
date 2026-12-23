@@ -518,7 +518,8 @@ final class ReadingTests: XCTestCase {
         for _ in 0..<3 where !underline.exists { place.press(forDuration: 1.2); _ = underline.waitForExistence(timeout: 5) }
         choose("Subrayar"); gone(underline)
         see(app.buttons["Estilo Ondas"], 8).tap(); still(); photo("31-pdf-subrayado")
-        showBars(); app.buttons["Índice"].tap(); see(app.buttons["Subrayados"]).tap()
+        // On the page, over the bar of colours: a tap on the bar itself is not for the page.
+        point(0.5, 0.63).tap(); see(app.buttons["Índice"]); app.buttons["Índice"].tap(); see(app.buttons["Subrayados"]).tap()
         see(button(with: "Pagina")); photo("32-pdf-lista")
     }
 
