@@ -24,6 +24,11 @@ extension Color {
     }
 }
 
+extension Color {
+    /// For what takes something away. The red of the system is too pale for small words.
+    static let eraseOnBar = Color(uiColor: UIColor { UIColor(rgb: $0.userInterfaceStyle == .dark ? 0xFF8A80 : 0xB3261E) })
+}
+
 /// A button without a frame, which gives way under the finger and springs back.
 struct Springy: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var still
@@ -36,6 +41,31 @@ struct Springy: ButtonStyle {
     }
 }
 
+/// The buttons of the bars and of what floats: under the finger, the place each takes shows itself.
+struct BarPress: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        let held = configuration.isPressed
+        return configuration.label
+            .background { Capsule().fill(Color.primary.opacity(held ? 0.1 : 0)).padding(.vertical, 4) }
+            .scaleEffect(held && !still ? 0.92 : 1)
+            .opacity(enabled ? 1 : 0.28)
+            .animation(still ? nil : Motion.touch, value: held)
+    }
+}
+struct BarIcon: View {
+    let icon: String, label: String
+    var tint = Color.primary
+    var size: CGFloat = 18
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        Button(action: action) { Image(systemName: icon).font(.system(size: size)).foregroundStyle(tint).morphs().frame(width: 44, height: 48).contentShape(Rectangle()).hoverEffect(.highlight) }
+            .animation(still ? nil : Motion.touch, value: icon).accessibilityLabel(label)
+    }
+}
+
 /// What only an epub has: the voice, the text that moves by itself, and images.
 struct EpubExtras: View {
     @ObservedObject var model: EpubModel
@@ -45,12 +75,8 @@ struct EpubExtras: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            if model.bars, let image = model.offered {
-                Button { model.picture = image } label: { Label(tr("Ampliar la imagen"), systemImage: "arrow.up.left.and.arrow.down.right") }.buttonStyle(Filled())
-            }
-            if model.bars, model.scrolls {
-                Button { model.startScrolling() } label: { Label(tr("Avanzar solo"), systemImage: "arrow.down.to.line") }.buttonStyle(Filled())
-            }
+            if model.bars, let image = model.offered { over(tr("Ampliar la imagen"), "arrow.up.left.and.arrow.down.right") { model.picture = image }.transition(growing) }
+            if model.bars, model.scrolls { over(tr("Avanzar solo"), "arrow.down.to.line") { model.startScrolling() }.transition(growing) }
             if scroller.running, !model.bars { speed.transition(growing) }
             if let voice = model.voice { ListenBar(voice: voice, rate: $model.settings.voiceRate).transition(growing) }
         }
@@ -58,6 +84,10 @@ struct EpubExtras: View {
         .fullScreenCover(isPresented: Binding<Bool>(get: { model.picture != nil }, set: { if !$0 { model.picture = nil } })) { if let p = model.picture { PictureView(image: p) } }
     }
 
+    /// Light, as all that floats here: a dark block in the middle of the page would be louder than the book.
+    private func over(_ text: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(text, systemImage: icon).pilled().contentShape(Rectangle()) }.buttonStyle(Springy())
+    }
     private var speed: some View {
         HStack(spacing: 4) {
             icon("minus", tr("Más despacio")) { model.settings.scrollSpeed = max(8, (model.settings.scrollSpeed / 1.2).rounded()) }
@@ -85,11 +115,12 @@ struct QuickBar: View {
             HStack(spacing: 2) {
                 ForEach(HighlightColor.allCases, id: \.self) { c in colour(c) }
                 Divider().frame(height: 26).padding(.horizontal, 4)
-                Button { model.fresh = nil; model.panel = .note(mark) } label: { Label(tr("Nota"), systemImage: "square.and.pencil").font(.subheadline.weight(.medium)).padding(.horizontal, 8).frame(minHeight: 44) }
+                Button { model.fresh = nil; model.panel = .note(mark) } label: { Label(tr("Nota"), systemImage: "square.and.pencil").font(.subheadline.weight(.medium)).lineLimit(1).padding(.horizontal, 8).frame(minHeight: 44).contentShape(Rectangle()) }
+                Button { model.takeAway(mark) } label: { Image(systemName: "trash").font(.subheadline.weight(.medium)).frame(width: 40, height: 44).contentShape(Rectangle()) }.accessibilityLabel(tr("Quitar"))
             }
             HStack(spacing: 2) { ForEach(styles, id: \.self) { s in style(s) } }
         }
-        .buttonStyle(Springy())
+        .buttonStyle(Springy()).dynamicTypeSize(...DynamicTypeSize.xLarge)
         .animation(still ? nil : Motion.touch, value: mark.color).animation(still ? nil : Motion.touch, value: mark.style)
         .padding(.horizontal, 12).padding(.vertical, 6).floating()
     }
@@ -187,15 +218,25 @@ private struct ListenBar: View {
     var body: some View {
         HStack(spacing: 0) {
             icon("backward.end.fill", tr("Frase anterior")) { voice.previous() }
-            icon(voice.playing ? "pause.fill" : "play.fill", voice.playing ? tr("Pausar") : tr("Seguir escuchando"), size: 22) { voice.toggle() }.hop(on: voice.playing)
+            main
             icon("forward.end.fill", tr("Frase siguiente")) { voice.next() }
             Menu { Picker(tr("Velocidad"), selection: $rate) { ForEach(Self.rates, id: \.self) { Text(text($0)).tag($0) } } } label: { Text(text(rate)).font(.subheadline.weight(.semibold)).frame(minWidth: 50, minHeight: 44) }.accessibilityLabel(tr("Velocidad \(text(rate))"))
             timer
             more
             icon("xmark", tr("Dejar de escuchar")) { voice.stop() }
         }
-        .buttonStyle(Springy()).dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .padding(.horizontal, 8).floating()
+        .buttonStyle(BarPress()).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .padding(.horizontal, 8).frame(height: 58).floating(29)
+    }
+    /// The one that is looked for without looking.
+    private var main: some View {
+        Button { voice.toggle() } label: {
+            Image(systemName: voice.playing ? "pause.fill" : "play.fill").font(.system(size: 18, weight: .semibold)).morphs()
+                .foregroundStyle(Color(uiColor: .systemBackground)).frame(width: 44, height: 44).background(Color.primary, in: Circle())
+                .padding(.horizontal, 6).frame(height: 50).contentShape(Rectangle())
+        }
+        .buttonStyle(Springy()).animation(still ? nil : Motion.touch, value: voice.playing)
+        .accessibilityLabel(voice.playing ? tr("Pausar") : tr("Seguir escuchando"))
     }
 
     private var timer: some View {
@@ -207,7 +248,7 @@ private struct ListenBar: View {
             }
         } label: {
             VStack(spacing: 1) {
-                Image(systemName: voice.sleep == .off ? "moon" : "moon.fill").font(.system(size: voice.left == nil ? 16 : 13))
+                Image(systemName: voice.sleep == .off ? "moon" : "moon.fill").font(.system(size: voice.left == nil ? 16 : 13)).foregroundStyle(voice.sleep == .off ? Color.primary : Color.leafOnBar)
                 if let n = voice.left { Text(tr("\(n) min")).font(.system(size: 10, weight: .medium)).monospacedDigit().lineLimit(1).fixedSize().rolls(on: n) }
             }
             .frame(width: 42, height: 50).contentShape(Rectangle()).animation(still ? nil : Motion.place, value: voice.left)

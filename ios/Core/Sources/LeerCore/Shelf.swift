@@ -18,6 +18,7 @@ public struct Stacks: Sendable {
     private let together: Bool
     public var isEmpty: Bool { list.isEmpty }
     public var ids: Set<String> { Set(place.keys) }
+    public func contains(_ id: String) -> Bool { place[id] != nil }
 
     public mutating func add(_ books: [Book]) {
         for b in books where place[b.id] == nil {
@@ -33,12 +34,28 @@ public struct Stacks: Sendable {
     private mutating func append(_ b: Book) { place[b.id] = list.count; list.append(Stack(id: b.id, copies: [b])) }
 
     /// Only when nothing speaks against it: the whole title, someone who wrote both, the same volume, and no other language.
-    private static func isCopy(_ a: Titles.Key, _ la: String?, _ b: Titles.Key, _ lb: String?) -> Bool {
+    fileprivate static func isCopy(_ a: Titles.Key, _ la: String?, _ b: Titles.Key, _ lb: String?) -> Bool {
         a.full == b.full && !a.full.isEmpty && a.volume == b.volume && !a.people.isDisjoint(with: b.people) && (la == lb || la == nil || lb == nil)
     }
     public static func copies(of book: Book, in books: [Book]) -> [Book] {
         let k = Titles.Key(book), l = Titles.language(book)
         return books.filter { $0.id != book.id && isCopy(k, l, Titles.Key($0), Titles.language($0)) }
+    }
+
+    /// Which of those are copies of another. Each is looked at once, however many there are.
+    struct Known {
+        private var keys: [String: [(key: Titles.Key, language: String?, id: String)]] = [:]
+        init(_ books: [Book]) { for b in books { let k = Titles.Key(b); keys[k.full, default: []].append((k, Titles.language(b), b.id)) } }
+        func hasCopy(of b: Book) -> Bool {
+            let k = Titles.Key(b), l = Titles.language(b)
+            return keys[k.full]?.contains { $0.id != b.id && Stacks.isCopy($0.key, $0.language, k, l) } ?? false
+        }
+    }
+
+    /// Books that no longer belong here.
+    public mutating func remove(_ gone: Set<String>) {
+        guard gone.contains(where: { place[$0] != nil }) else { return }
+        self = Stacks(list.flatMap(\.copies).filter { !gone.contains($0.id) }, together: together)
     }
 
     /// What is read of a book has changed.

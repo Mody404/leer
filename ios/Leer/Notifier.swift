@@ -28,21 +28,28 @@ final class Notifier: NSObject, ObservableObject {
     static func allow() async -> Bool { (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false }
 
     /// `aloud` when the app is not on screen.
-    func look(_ api: API, _ store: Store, aloud: Bool) async {
-        guard !looking, let mine = file else { return }
+    /// False when it could not be found out.
+    func look(_ api: API, _ store: Store, aloud: Bool) async -> Bool {
+        guard !looking, let mine = file else { return false }
         looking = true
         defer { looking = false }
         var q = Query(); q.sort = .added
         let recent = q
-        async let arrivals = api.books(recent, page: 0), history = api.history(day: Day.today())
-        async let asked = try? api.requests(), recs = try? api.recommendations(), told = try? api.reports()
-        guard let a = try? await arrivals, let h = try? await history else { return }
+        let before = box
+        async let arrivals = before.arrivals { try await api.books(recent, page: $0) }
+        async let history = api.history(day: Day.today())
+        async let asked = Self.answer { try await api.requests() }, recs = Self.answer { try await api.recommendations() }, told = Self.answer { try await api.reports() }
+        guard let a = try? await arrivals, let h = try? await history else { return false }
         let tastes = await store.tastes()
-        let (r, s, t) = await (asked ?? [], recs ?? [], told ?? [])
-        guard file == mine else { return } // someone else has come in
-        let new = box.take(arrivals: a.items, history: h, tastes: tastes, requests: r, recommendations: s, reports: t)
-        keep()
-        guard aloud, UserDefaults.standard.bool(forKey: Self.onKey) else { return }
+        let all = await (asked, recs, told)
+        // The first time what there is counts as known: with a part missing, it would pass for news the next time.
+        if !before.started, all.0 == nil || all.1 == nil || all.2 == nil { return false }
+        let (r, s, t) = (all.0 ?? [], all.1 ?? [], all.2 ?? [])
+        guard file == mine else { return false } // someone else has come in
+        let new = box.take(arrivals: a, history: h, tastes: tastes, requests: r, recommendations: s, reports: t)
+        if box != before { keep() }
+        // The system may wake the app and both look at once: the one that comes first tells it.
+        guard aloud || UIApplication.shared.applicationState == .background, UserDefaults.standard.bool(forKey: Self.onKey) else { return true }
         // Four at most: more would be a nuisance, and the rest are in the app.
         for n in new.prefix(4) {
             let c = UNMutableNotificationContent()
@@ -51,6 +58,12 @@ final class Notifier: NSObject, ObservableObject {
             if let b = n.bookId { c.userInfo = ["libro": b] }
             try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: n.id, content: c, trigger: nil))
         }
+        return true
+    }
+
+    /// nil when there was no answer. A server that does not know how has nothing to tell.
+    nonisolated private static func answer<T: Sendable>(_ ask: () async throws -> [T]) async -> [T]? {
+        do { return try await ask() } catch let e as APIError where e.isFinal { return [] } catch { return nil }
     }
 
     // MARK: In the background

@@ -9,6 +9,18 @@ enum Finder {
 
     static func offer(_ books: [Book]) {
         guard CSSearchableIndex.isIndexingAvailable(), !books.isEmpty else { return }
+        Task.detached(priority: .utility) { put(books) }
+    }
+    private static let key = "buscador"
+    /// All of them, when the app opens. The system keeps them: only if they have changed, or now and then in case it has dropped them.
+    static func offerAll(_ books: [Book]) {
+        let words = books.map { "\($0.id) \($0.title)" }.sorted().joined(separator: "|"), week = Int(Date().timeIntervalSince1970 / 604_800)
+        let mark = "\(week)-" + String(words.utf8.reduce(UInt64(0xcbf2_9ce4_8422_2325)) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }, radix: 16)
+        guard !books.isEmpty, UserDefaults.standard.string(forKey: key) != mark else { return }
+        offer(books)
+        UserDefaults.standard.set(mark, forKey: key)
+    }
+    private static func put(_ books: [Book]) {
         let items: [CSSearchableItem] = books.map { b in
             let about = CSSearchableItemAttributeSet(contentType: b.format == .pdf ? UTType.pdf : UTType.epub)
             about.title = b.title
@@ -21,7 +33,7 @@ enum Finder {
         CSSearchableIndex.default().indexSearchableItems(items, completionHandler: nil)
     }
     static func remove(_ ids: Set<String>) { CSSearchableIndex.default().deleteSearchableItems(withIdentifiers: Array(ids), completionHandler: nil) }
-    static func clear() { CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [group], completionHandler: nil) }
+    static func clear() { UserDefaults.standard.removeObject(forKey: key); CSSearchableIndex.default().deleteSearchableItems(withDomainIdentifiers: [group], completionHandler: nil) }
 }
 
 // MARK: Siri and Shortcuts

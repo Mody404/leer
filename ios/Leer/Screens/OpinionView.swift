@@ -50,8 +50,8 @@ struct OpinionSheet: View {
                     ThumbButtons(book: book)
                     TextField(tr("Tu opinión, si quieres"), text: $text, axis: .vertical).lineLimit(3...10)
                         .padding(14).background(Color.surface, in: RoundedRectangle(cornerRadius: min(14, Appearance.shared.corners.block)))
-                    Toggle(isOn: $shared) { VStack(alignment: .leading, spacing: 2) { Text(tr("Compartirla como reseña")).font(.callout.weight(.medium)); Text(shared ? tr("La verán, con tu nombre, los demás lectores de tu servidor.") : tr("Ahora solo la ves tú.")).font(.footnote).foregroundStyle(Color.quiet) } }.tint(Color.leaf)
-                    if !problem.isEmpty { Text(problem).font(.footnote).foregroundStyle(.red) }
+                    Toggle(isOn: $shared) { VStack(alignment: .leading, spacing: 2) { Text(tr("Compartirla como reseña")).font(.callout.weight(.medium)); Text(shared ? tr("La verán, con tu nombre, los demás lectores de tu servidor.") : tr("Ahora solo la ves tú.")).font(.footnote).foregroundStyle(Color.quiet) } }
+                    if !problem.isEmpty { Wrong(text: problem) }
                 }
                 .frame(maxWidth: 480).padding(24).frame(maxWidth: .infinity)
             }
@@ -92,6 +92,8 @@ struct OpinionCard: View {
     @EnvironmentObject private var model: AppModel
     @State private var opinion: Opinion?
     @State private var writing = false
+    /// Which of the touches is the last one: with several in a row, the answer to the first may be the last to come.
+    @State private var turn = 0
 
     var body: some View {
         // Not a Group: with nothing inside, it would never look for the opinion.
@@ -101,7 +103,7 @@ struct OpinionCard: View {
                     Text(opinion == nil ? tr("¿Qué te ha parecido?") : tr("Tu opinión")).font(.headline)
                     Stars(stars: opinion?.stars ?? 0) { rate($0) }.padding(.leading, -10)
                     if let t = opinion?.text, !t.isEmpty { Text(t).font(.system(.callout, design: .serif)).textSelection(.enabled) }
-                    Button(opinion?.text.isEmpty ?? true ? tr("Escribir unas palabras") : tr("Cambiar lo escrito")) { writing = true }.font(.subheadline.weight(.medium)).frame(minHeight: 36)
+                    Button(opinion?.text.isEmpty ?? true ? tr("Escribir unas palabras") : tr("Cambiar lo escrito")) { writing = true }.buttonStyle(.quiet)
                     Text(opinion?.shared == true ? tr("La ven los demás lectores de tu servidor.") : tr("Solo la ves tú.")).font(.caption).foregroundStyle(Color.quiet)
                 }
                 .card()
@@ -115,8 +117,12 @@ struct OpinionCard: View {
         let o: Opinion? = n == 0 && text.isEmpty ? nil : Opinion(stars: n, text: text, shared: opinion?.shared)
         let before = opinion
         opinion = o
+        turn += 1
+        let mine = turn
         Task { [store = model.store] in
-            guard await model.share(o, of: book.id) else { opinion = before; model.say(tr("Sin conexión no se puede cambiar una reseña compartida")); return }
-            await store?.setOpinion(book.id, o); model.touched(book.id) }
+            guard await model.share(o, of: book.id) else { if mine == turn { opinion = before }; model.say(tr("Sin conexión no se puede cambiar una reseña compartida")); return }
+            guard mine == turn else { return }
+            await store?.setOpinion(book.id, o); model.touched(book.id)
+        }
     }
 }

@@ -3,7 +3,7 @@ import XCTest
 
 private actor Shelf: OwnAPI {
     var version = 0, data: Data?, puts = 0, intruder: (@Sendable () async -> Void)?
-    func own() -> OwnAnswer { OwnAnswer(version: version, data: data) }
+    func own(have: Int?) -> OwnAnswer { OwnAnswer(version: version, data: data) }
     func putOwn(_ d: Data, base: Int) async -> Int? {
         puts += 1
         if let i = intruder { intruder = nil; await i() }

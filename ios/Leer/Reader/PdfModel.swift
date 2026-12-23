@@ -55,11 +55,18 @@ final class PdfModel: ReadingModel {
     private var onSheet = PKDrawing()
     private var savingInk: Task<Void, Never>?
     private var inked: [Int: (night: Bool, ink: PdfWriting)] = [:]
+    /// The highlights of each page, once found out.
+    private var spans: [Int: [Mark]]?
+    private var spansOf: [Mark] = []
+    private var drawing: Task<Void, Never>?
+    private var reading: Task<Void, Never>?
+    /// Went to another page while the device was being turned, and it is still to be written down.
+    private var owed: Travel?
     /// The highlights drawn on each page, and what they were drawn from.
     private var drawn: [Int: (marks: [Mark], turnedAround: Bool, ink: [PdfInk])] = [:]
 
     /// Opens the file, with its password if it needs one.
-    static func document(_ file: URL, password: String?) throws -> PDFDocument {
+    nonisolated static func document(_ file: URL, password: String?) throws -> PDFDocument {
         guard let d = PDFDocument(url: file) else { throw OpenError.damaged }
         if d.isLocked {
             guard let password else { throw OpenError.locked }
@@ -69,8 +76,14 @@ final class PdfModel: ReadingModel {
         return d
     }
 
-    init(file: URL, password: String?, book: Book, app: AppModel, opening: Opening, at place: String?) throws {
-        let d = try Self.document(file, password: password)
+    /// So that it can be handed from where it is opened to the screen. Nobody else keeps it.
+    private struct Opened: @unchecked Sendable { let document: PDFDocument }
+    /// The file is opened out of the way: a big one takes long enough to stop whatever is moving on the screen.
+    static func open(_ file: URL, password: String?, book: Book, app: AppModel, opening: Opening, at place: String?) async throws -> PdfModel {
+        let d = try await Task.detached(priority: .userInitiated) { Opened(document: try Self.document(file, password: password)) }.value
+        return PdfModel(d.document, file: file, password: password, book: book, app: app, opening: opening, at: place)
+    }
+    private init(_ d: PDFDocument, file: URL, password: String?, book: Book, app: AppModel, opening: Opening, at place: String?) {
         document = d
         host = PdfHost()
         desk = PdfDesk(file: file, password: password)
@@ -91,23 +104,21 @@ final class PdfModel: ReadingModel {
             (tr("¿Quién es?"), { [weak self] in self?.askSelection() }),
             (tr("Guardar palabra"), { [weak self] in self?.keepSelection() }),
         ]
-        var entries: [TocEntry] = [], named: [(title: String, start: Double)] = []
-        let count = Double(d.pageCount)
-        func add(_ o: PDFOutline, _ depth: Int) {
-            for i in 0..<o.numberOfChildren {
-                guard let c = o.child(at: i) else { continue }
-                if let page = (c.destination ?? (c.action as? PDFActionGoTo)?.destination)?.page {
-                    let n = d.index(for: page) + 1, title = c.label ?? tr("Página \(n)")
-                    entries.append(TocEntry(id: entries.count, title: title, depth: depth, start: Double(n) / count, go: { [weak self] in self?.jump(to: String(n)) }))
-                    named.append((title, Double(n) / count))
-                }
-                add(c, depth + 1)
-            }
+        // Its contents may be hundreds of lines, each to be looked for among the pages. The first page need not wait for them.
+        reading = Task { [weak self, desk] in
+            let lines = await desk.contents()
+            if !Task.isCancelled { self?.take(lines) }
         }
-        if let root = d.outlineRoot { add(root, 0) }
-        toc = entries
+        NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification).sink { [desk] _ in Task { await desk.rest() } }.store(in: &watchers)
+    }
+    private func take(_ lines: [PdfDesk.Line]) {
+        let count = Double(pageCount)
+        toc = lines.enumerated().map { i, l in
+            TocEntry(id: i, title: l.title ?? tr("Página \(l.page)"), depth: l.depth, start: Double(l.page) / count, go: { [weak self] in self?.jump(to: String(l.page)) })
+        }
+        chapters = ChapterList(toc.map { ($0.title, $0.start ?? 0) })
         tocReady = true
-        chapters = ChapterList(named)
+        if opened { describe() }
     }
 
     private static func readsRightToLeft(_ d: PDFDocument) -> Bool {
@@ -165,6 +176,12 @@ final class PdfModel: ReadingModel {
     var pageCount: Int { document.pageCount }
     var page: Int { pdf.currentPage.map { document.index(for: $0) + 1 } ?? start }
     private var lastVisible: Int { pdf.visiblePages.map { document.index(for: $0) + 1 }.max() ?? page }
+    /// The page, or the two of them. The view may take either for the one in front.
+    private var inSight: ClosedRange<Int> {
+        guard mode == .pair else { return page...page }
+        let all = pdf.visiblePages.map { document.index(for: $0) + 1 } + [page]
+        return (all.min() ?? page)...(all.max() ?? page)
+    }
     private var isAtEnd: Bool { mode == .pair ? lastVisible >= pageCount : page >= pageCount }
     private func describe() {
         let n = page, last = mode == .pair ? max(n, lastVisible) : n
@@ -187,7 +204,7 @@ final class PdfModel: ReadingModel {
     private func turn(_ n: Int) {
         if settings.haptic { host.tick() }
         let right = n > 0, onward = right != rightToLeft
-        let from = asked ?? page
+        let from = asked ?? steady ?? page
         before = from; jumpedUntil = .distantPast
         // With two at a time, the cover goes alone and then 2-3, 4-5…
         let by = mode == .pair ? 2 * abs(n) : abs(n)
@@ -199,6 +216,7 @@ final class PdfModel: ReadingModel {
         let style = PageTurner.style(settings.turn)
         turner.hold(style)
         wanted = (target, Date().addingTimeInterval(0.6))
+        if steady != nil { steady = target; owed = .turned }
         show(target)
         turner.release(toRight: right, style)
     }
@@ -225,7 +243,7 @@ final class PdfModel: ReadingModel {
     /// With two pages in sight, either of them will do.
     override func isHere(_ m: Mark) -> Bool {
         guard case .page(let n) = Place(m.location) else { return false }
-        return (page...max(page, mode == .pair ? lastVisible : page)).contains(n)
+        return inSight.contains(n)
     }
     override func typedPlace(_ typed: String) -> (@MainActor () -> Void)? {
         guard let n = Typed.page(typed, of: pageCount) else { return nil }
@@ -233,7 +251,7 @@ final class PdfModel: ReadingModel {
     }
     override func pageText() async -> String {
         var out: [String] = []
-        for n in page...max(page, mode == .pair ? lastVisible : page) { out.append(Passage.ofPDF(before: [], page: await desk.text(n - 1)).page) }
+        for n in inSight { out.append(Passage.ofPDF(before: [], page: await desk.text(n - 1)).page) }
         return out.joined(separator: "\n")
     }
     override func lastRead() async -> String {
@@ -249,7 +267,7 @@ final class PdfModel: ReadingModel {
     }
     override var step: Double { 0.5 / Double(pageCount) }
     override var currentPlace: (location: String, label: String)? { (String(page), tr("Página \(page)")) }
-    override func go(to location: String, text: String?) { if case .page(let n) = Place(location) { wanted = nil; before = nil; jumpedUntil = Date().addingTimeInterval(0.5); show(n) } }
+    override func go(to location: String, text: String?) { if case .page(let n) = Place(location) { wanted = nil; before = nil; jumpedUntil = Date().addingTimeInterval(0.5); if steady != nil { steady = n; owed = .jumped }; show(n) } }
     override func go(toProgress p: Double) { go(to: String(number(at: p)), text: nil) }
     private func number(at p: Double) -> Int { min(pageCount, max(1, Int((p * Double(pageCount)).rounded()))) }
     override func pageLabel(at p: Double) -> String { tr("Página \(number(at: p)) de \(pageCount)") }
@@ -298,8 +316,16 @@ final class PdfModel: ReadingModel {
         // In case it ends up the same size, and nothing else is heard.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             guard let self, self.resizes == mine else { return }
-            self.steady = nil; self.resizing = false
+            self.settled()
         }
+    }
+    private func settled() {
+        steady = nil; resizing = false
+        guard let how = owed else { return }
+        owed = nil
+        travel = how
+        describe()
+        moved(to: String(page), progress: progress, end: isAtEnd)
     }
     /// Turned again before it has settled, the page to go back to is still the first one.
     private func beginResizing() -> Int {
@@ -318,7 +344,7 @@ final class PdfModel: ReadingModel {
             if self.page != here { self.show(here) }
             if self.mode == .scroll { self.zoomBack() } else { self.pdf.autoScales = true }
             self.describe()
-            self.steady = nil; self.resizing = false
+            self.settled()
             // While it turned any other page was in front, and the marks were drawn around that one.
             self.drawMarks()
             if self.writing, let n = self.sheetOf { self.go(toWrite: n) }
@@ -417,23 +443,41 @@ final class PdfModel: ReadingModel {
     }
 
     override func close() {
-        measuring?.cancel(); zoomWatch?.cancel()
-        if writing { keepInk() }
+        for t in [measuring, zoomWatch, drawing, reading] { t?.cancel() }
+        keepWriting()
         super.close()
     }
 
     // MARK: Highlights
 
-    /// Only on the pages around this one: finding where the words are takes a while, and a book may have hundreds.
+    /// The page in sight at once; those around it a moment later, when it has stopped moving: finding where the words are takes a while.
     override func drawMarks() {
         guard pdf.document != nil else { return }
-        drawWriting()
-        let around = max(1, page - 3)...min(pageCount, page + 3), turnedAround = host.isNight
-        var wanted: [Int: [Mark]] = [:]
-        for m in highlights { if let s = PdfSpan(location: m.location), around.contains(s.page) { wanted[s.page, default: []].append(m) } }
-        for n in Set(wanted.keys).union(drawn.keys) {
-            let marks = wanted[n] ?? []
-            if let d = drawn[n], d.marks == marks, d.turnedAround == turnedAround { continue }
+        draw(within: mode == .page ? 0 : 1)
+        drawing?.cancel()
+        drawing = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            if !Task.isCancelled { self?.draw(within: 3) }
+        }
+    }
+    /// The highlights by page. Each has to be read to know where it is, so not with every page that is turned.
+    private func marks(on n: Int) -> [Mark] {
+        if spans == nil || spansOf != highlights {
+            spansOf = highlights
+            var all: [Int: [Mark]] = [:]
+            for m in highlights { if let s = PdfSpan(location: m.location) { all[s.page, default: []].append(m) } }
+            spans = all
+        }
+        return spans?[n] ?? []
+    }
+    private func draw(within reach: Int) {
+        guard pdf.document != nil else { return }
+        drawWriting(within: reach)
+        let around = max(1, page - reach)...min(pageCount, page + reach), turnedAround = host.isNight
+        // Those left behind are cleaned when there is time.
+        for n in Set(around).union(reach == 3 ? Set(drawn.keys) : []) {
+            let marks = around.contains(n) ? self.marks(on: n) : []
+            if let d = drawn[n] { if d.marks == marks, d.turnedAround == turnedAround { continue } } else if marks.isEmpty { continue }
             guard let p = document.page(at: n - 1) else { continue }
             for i in drawn[n]?.ink ?? [] { p.removeAnnotation(i) }
             var ink: [PdfInk] = []
@@ -555,6 +599,7 @@ final class PdfModel: ReadingModel {
         writer.show(false, night: host.isNight)
         writer.canvas.removeFromSuperview()
         writing = false; sheetOf = nil
+        drawer.flush()
         pdf.isUserInteractionEnabled = true
         applySettings()
         show(here)
@@ -608,22 +653,30 @@ final class PdfModel: ReadingModel {
             if !Task.isCancelled { self?.keepInk() }
         }
     }
+    override func keepWriting() {
+        guard writing else { return }
+        keepInk()
+        drawer.flush()
+    }
     private func keepInk() {
-        guard savingInk != nil, let n = sheetOf else { return }
+        guard let n = sheetOf else { return }
+        // The canvas tells of a stroke a little after it ends, and by then there may be another page under it.
+        if writer.used, !writer.canvas.isHidden { wrote() }
+        guard savingInk != nil else { return }
         savingInk?.cancel(); savingInk = nil
-        do { try drawer.save(onSheet, page: n) } catch { say(tr("No se ha podido guardar. Puede que no quede espacio en el dispositivo.")) }
+        drawer.save(onSheet, page: n) { [weak self] in self?.say(tr("No se ha podido guardar. Puede que no quede espacio en el dispositivo.")) }
         if onSheet.strokes.isEmpty { written.remove(n) } else { written.insert(n) }
         if let old = inked.removeValue(forKey: n) { document.page(at: n - 1)?.removeAnnotation(old.ink) }
     }
     /// What was written on the pages around, as part of them. The one being written on has it on the canvas.
-    private func drawWriting() {
+    private func drawWriting(within reach: Int) {
         let near = written.filter { abs($0 - page) <= 2 && !(writing && $0 == sheetOf) }, night = host.isNight
         for (n, old) in inked where !near.contains(n) || old.night != night {
             guard let p = document.page(at: n - 1) else { continue }
             p.removeAnnotation(old.ink); inked[n] = nil
             pdf.annotationsChanged(on: p)
         }
-        for n in near where inked[n] == nil {
+        for n in near where inked[n] == nil && abs(n - page) <= reach {
             guard let p = document.page(at: n - 1), let d = drawer.load(n), let ink = PdfWriting(d, sheet: sheet(p), full: uncut[n - 1] ?? p.bounds(for: .cropBox), turned: p.rotation, night: night) else { continue }
             p.addAnnotation(ink)
             inked[n] = (night, ink)
@@ -633,7 +686,7 @@ final class PdfModel: ReadingModel {
 
     override func mentions(of name: String) -> AsyncStream<Hit> {
         AsyncStream { out in
-            let desk = self.desk, last = max(page, mode == .pair ? lastVisible : page)
+            let desk = self.desk, last = inSight.upperBound
             let task = Task { [weak self] in
                 defer { out.finish() }
                 var n = 0
@@ -673,21 +726,52 @@ final class PdfModel: ReadingModel {
 /// Looks through a PDF away from the screen: small pictures of its pages, their margins, and what they say.
 actor PdfDesk {
     struct Found: Sendable { let before: String, match: String, after: String }
+    /// A line of the contents, and the page it leads to.
+    struct Line: Sendable { let title: String?, depth: Int, page: Int }
     private let file: URL
     private let password: String?
-    private lazy var document: PDFDocument? = {
-        let d = PDFDocument(url: file)
-        if let d, d.isLocked, let password { _ = d.unlock(withPassword: password) }
-        return d
-    }()
+    private var document: PDFDocument?
+    /// Pages asked for since it was opened.
+    private var worn = 0
     init(file: URL, password: String?) { self.file = file; self.password = password }
 
-    func picture(_ i: Int, size: CGSize) -> UIImage? { document?.page(at: i)?.thumbnail(of: size, for: .cropBox) }
+    /// A document keeps every page it has ever given. Looking through a whole book would leave all of it in memory, so now and then it is opened anew.
+    private func open() -> PDFDocument? {
+        if let document, worn < 150 { return document }
+        if let d = PDFDocument(url: file), !d.isLocked || password.map({ d.unlock(withPassword: $0) }) ?? false { document = d; worn = 0 }
+        return document
+    }
+    private func page(_ i: Int) -> PDFPage? { worn += 1; return open()?.page(at: i) }
+    /// Lets go of everything until it is asked for something.
+    func rest() { document = nil; worn = 0 }
 
-    func edges(_ i: Int) -> PageMargins.Edges? {
+    func contents() -> [Line] {
+        guard let d = open(), let root = d.outlineRoot else { return [] }
+        var out: [Line] = []
+        func add(_ o: PDFOutline, _ depth: Int) {
+            for i in 0..<o.numberOfChildren {
+                guard let c = o.child(at: i) else { continue }
+                if let page = (c.destination ?? (c.action as? PDFActionGoTo)?.destination)?.page { out.append(Line(title: c.label, depth: depth, page: d.index(for: page) + 1)) }
+                add(c, depth + 1)
+            }
+        }
+        add(root, 0)
+        // It has asked for as many pages as lines there are.
+        worn += out.count
+        return out
+    }
+
+    func picture(_ i: Int, size: CGSize) -> UIImage? {
+        // Gone by in a hurry: by the time its turn comes, nobody is looking at it.
+        if Task.isCancelled { return nil }
+        return autoreleasepool { page(i)?.thumbnail(of: size, for: .cropBox) }
+    }
+
+    func edges(_ i: Int) -> PageMargins.Edges? { autoreleasepool { margins(i) } }
+    private func margins(_ i: Int) -> PageMargins.Edges? {
         // One that lies on its side is left as it is.
         let whole = PageMargins.Edges(left: 0, top: 0, right: 0, bottom: 0)
-        guard let page = document?.page(at: i), page.rotation == 0 else { return whole }
+        guard let page = self.page(i), page.rotation == 0 else { return whole }
         let box = page.bounds(for: .cropBox)
         guard box.width > 10, box.height > 10 else { return whole }
         let width = 220, height = max(1, Int(220 * box.height / box.width))
@@ -701,11 +785,11 @@ actor PdfDesk {
         return PageMargins.edges(pixels: Array(bytes), width: width, height: height)
     }
 
-    func text(_ i: Int) -> String { document?.page(at: i)?.string ?? "" }
-    func mentions(of name: String, in i: Int) -> [Passage.Mention] { Passage.mentions(of: name, in: Passage.joined(document?.page(at: i)?.string ?? "")) }
+    func text(_ i: Int) -> String { autoreleasepool { page(i)?.string ?? "" } }
+    func mentions(of name: String, in i: Int) -> [Passage.Mention] { Passage.mentions(of: name, in: Passage.joined(text(i))) }
 
     func find(_ query: String, in i: Int) -> [Found] {
-        guard let text = document?.page(at: i)?.string else { return [] }
+        let text = self.text(i)
         func clean(_ s: Substring) -> String { s.replacingOccurrences(of: "\n", with: " ") }
         var out: [Found] = [], from = text.startIndex
         while from < text.endIndex, let r = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: from..<text.endIndex), !r.isEmpty {
@@ -789,7 +873,13 @@ final class PdfHost: UIViewController, UIGestureRecognizerDelegate {
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     @objc private func swiped(_ g: UISwipeGestureRecognizer) { onSwipe?(g.direction == .left) }
     /// What is written by hand lets touches through to what lies under it.
-    private static func touched(_ page: PDFPage, _ p: CGPoint) -> PDFAnnotation? { page.annotations.last { !($0 is PdfWriting) && $0.bounds.contains(p) } }
+    /// Where two highlights cross, the shorter one: under a longer one it could never be reached.
+    private static func touched(_ page: PDFPage, _ p: CGPoint) -> PDFAnnotation? {
+        let all = page.annotations.filter { !($0 is PdfWriting) && $0.bounds.contains(p) }
+        let inks: [PdfInk] = all.compactMap { $0 as? PdfInk }
+        if let least = inks.min(by: { $0.length < $1.length }) { return least }
+        return all.last
+    }
     @objc private func tapped(_ g: UITapGestureRecognizer) {
         let p = g.location(in: pdf)
         // The first tap only lets go of what was selected.

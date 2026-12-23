@@ -13,21 +13,20 @@ extension Series {
     }
     /// In the order they are meant to be read, as far as names and numbers tell.
     public static func sorted(_ books: [Book]) -> [Book] {
-        books.sorted { a, b in
-            let x = a.volume, y = b.volume
-            if let x, let y, x != y { return x < y }
-            if (x == nil) != (y == nil) { return x != nil }
-            let order = a.title.compare(b.title, options: [.numeric, .caseInsensitive, .diacriticInsensitive])
-            return order == .orderedSame ? a.id < b.id : order == .orderedAscending
-        }
+        books.map { (book: $0, volume: $0.volume) }.sorted { a, b in
+            if let x = a.volume, let y = b.volume, x != y { return x < y }
+            if (a.volume == nil) != (b.volume == nil) { return a.volume != nil }
+            let order = a.book.title.compare(b.book.title, options: [.numeric, .caseInsensitive, .diacriticInsensitive])
+            return order == .orderedSame ? a.book.id < b.book.id : order == .orderedAscending
+        }.map(\.book)
     }
     /// The first one after `book` that has not been finished: one half read goes before the one that follows it, and another file of
     /// a book already read does not count.
     public static func next(after book: Book, in books: [Book]) -> Book? {
         let all = sorted(books)
         guard let i = all.firstIndex(where: { $0.id == book.id }) else { return nil }
-        let read = [book] + all.filter { $0.finished == true }
-        return all[(i + 1)...].first { b in b.finished != true && Stacks.copies(of: b, in: read).isEmpty }
+        let read = Stacks.Known([book] + all.filter { $0.finished == true })
+        return all[(i + 1)...].first { b in b.finished != true && !read.hasCopy(of: b) }
     }
     /// Asks the library for the whole series, in order.
     public static func load(_ name: String, books: @Sendable (Query, Int) async throws -> BookPage) async throws -> [Book] {
@@ -55,12 +54,16 @@ public enum Alphabet {
     public static let others = "Otros"
     public static let letters: [String] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".map(String.init) + [others]
 
-    /// The way the server compares titles: only the plain letters are the same in capitals.
-    static func key(_ s: String) -> [UInt32] { s.unicodeScalars.map { $0.value >= 65 && $0.value <= 90 ? $0.value + 32 : $0.value } }
-    static func isBefore(_ title: String, _ letter: String) -> Bool {
-        let limit: [UInt32] = letter == others ? [123] : key(letter)
-        return key(title).lexicographicallyPrecedes(limit)
+    /// The way the server compares titles. The first ones only knew the plain letters; for those that sort as people do, `folded`, É is E and ¿ is nothing.
+    static func key(_ s: String, folded: Bool = false) -> [UInt32] {
+        folded ? Titles.order(s).unicodeScalars.map(\.value) : s.unicodeScalars.map { $0.value >= 65 && $0.value <= 90 ? $0.value + 32 : $0.value }
     }
+    static func isBefore(_ title: String, _ letter: String, folded: Bool = false) -> Bool {
+        let limit: [UInt32] = letter == others ? [123] : key(letter)
+        return key(title, folded: folded).lexicographicallyPrecedes(limit)
+    }
+    /// The books of a page from the letter on.
+    public static func from(_ letter: String, in page: BookPage) -> [Book] { Array(page.items.drop { isBefore($0.title, letter, folded: page.sortsAsPeopleDo) }) }
     public struct Spot: Sendable { public var page: Int; public var items: [Book]; public var total: Int; public var pageSize: Int }
 
     /// The page where the letter starts, with what comes before it left out. nil when nothing starts there or later.
@@ -74,14 +77,30 @@ public enum Alphabet {
             let middle = (low + high) / 2
             var p = seen[middle]
             if p == nil { p = try await load(middle); seen[middle] = p }
-            if let last = p?.items.last, isBefore(last.title, letter) { low = middle + 1 } else { high = middle }
+            if let last = p?.items.last, isBefore(last.title, letter, folded: first.sortsAsPeopleDo) { low = middle + 1 } else { high = middle }
         }
         guard low < pages, let p = seen[low] else { return nil }
-        return Spot(page: low, items: Array(p.items.drop { isBefore($0.title, letter) }), total: first.total, pageSize: size)
+        return Spot(page: low, items: from(letter, in: p), total: first.total, pageSize: size)
     }
 }
 
+extension BookPage {
+    /// What this server knows how to do that the first ones did not.
+    public var sortsAsPeopleDo: Bool { can?.contains("fold") == true }
+    public var knowsFormats: Bool { can?.contains("format") == true }
+}
+
 extension Query {
+    /// Whether a book as it stands belongs in the answer, as far as its reading goes.
+    public func fits(progress: Double?, finished: Bool?) -> Bool {
+        let started = (progress ?? 0) > 0 || finished == true
+        switch status {
+        case .all: return true
+        case .inProgress: return started && finished != true
+        case .notStarted: return !started
+        case .finished: return finished == true
+        }
+    }
     /// The same question, answered with the books at hand.
     public func answer(from books: [Book]) -> [Book] {
         let wanted = words(text)
@@ -89,27 +108,26 @@ extension Query {
             if let category, b.category != category { return false }
             if let author, !b.authors.contains(author) { return false }
             if let series, b.series != series { return false }
-            let started = (b.progress ?? 0) > 0 || b.finished == true
-            switch status {
-            case .all: break
-            case .inProgress: if !started || b.finished == true { return false }
-            case .notStarted: if started { return false }
-            case .finished: if b.finished != true { return false }
-            }
+            if let format, b.format != format { return false }
+            if !fits(progress: b.progress, finished: b.finished) { return false }
             guard !wanted.isEmpty else { return true }
             let have = words(b.title + " " + b.authors.joined(separator: " ") + " " + (b.series ?? ""))
             return wanted.allSatisfy { w in have.contains { $0.hasPrefix(w) } }
         }
-        func before(_ a: String, _ b: String) -> ComparisonResult { a.compare(b, options: [.numeric, .caseInsensitive, .diacriticInsensitive]) }
-        return found.sorted { a, b in
-            if sort == .added, a.addedAt != b.addedAt { return a.addedAt > b.addedAt }
-            if sort == .author {
-                let r = before(a.authors.first ?? "", b.authors.first ?? "")
-                if r != .orderedSame { return r == .orderedAscending }
-            }
-            let r = before(a.title, b.title)
-            return r == .orderedSame ? a.id < b.id : r == .orderedAscending
+        // Worked out once for each, and not each time two are compared.
+        struct Key { let text: String, digits: Bool
+            init(_ s: String) { text = Titles.order(s); digits = text.utf8.contains { (48...57).contains($0) } }
+            /// Only when both have numbers does "10" have to go after "9".
+            func compare(_ o: Key) -> ComparisonResult { digits && o.digits ? text.compare(o.text, options: .numeric) : text == o.text ? .orderedSame : text < o.text ? .orderedAscending : .orderedDescending }
         }
+        let keyed = found.map { (book: $0, title: Key($0.title), author: Key(sort == .author ? $0.authors.first ?? "" : "")) }
+        return keyed.sorted { a, b in
+            if sort == .added, a.book.addedAt != b.book.addedAt { return a.book.addedAt > b.book.addedAt }
+            let who = a.author.compare(b.author)
+            if who != .orderedSame { return who == .orderedAscending }
+            let r = a.title.compare(b.title)
+            return r == .orderedSame ? a.book.id < b.book.id : r == .orderedAscending
+        }.map(\.book)
     }
 }
 

@@ -135,6 +135,15 @@ struct ReaderSettings: Codable, Equatable {
         return settings(good) ?? .init()
     }
 
+    /// Whether the book is shown just as with these others: they differ, if at all, in what lies over the page or in how it is touched.
+    func showsSame(as o: ReaderSettings) -> Bool {
+        var a = self
+        a.brightness = o.brightness; a.ruler = o.ruler; a.rulerHeight = o.rulerHeight; a.rest = o.rest; a.awake = o.awake; a.way = o.way
+        a.haptic = o.haptic; a.side = o.side; a.oneHand = o.oneHand; a.doubleTap = o.doubleTap; a.turn = o.turn
+        a.edgeLight = o.edgeLight; a.swipeMark = o.swipeMark; a.pencilMarks = o.pencilMarks; a.pencilWrites = o.pencilWrites
+        return a == o
+    }
+
     /// Takes the look of another, and nothing about how the pages are turned.
     mutating func wear(_ o: ReaderSettings) {
         theme = o.theme; font = o.font; size = o.size; bold = o.bold; align = o.align; hyphens = o.hyphens

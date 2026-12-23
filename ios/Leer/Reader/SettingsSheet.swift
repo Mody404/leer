@@ -18,28 +18,32 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { ProfileRow(settings: $settings) }
+                // What is changed most, all in sight without pulling the sheet up.
                 Section {
                     themes
-                    HStack {
-                        Image(systemName: "sun.min").accessibilityHidden(true)
+                    HStack(spacing: 12) {
+                        Image(systemName: "sun.min").foregroundStyle(.secondary).accessibilityHidden(true)
                         Slider(value: $settings.brightness, in: 0.3...1).accessibilityLabel(tr("Brillo de la página"))
-                        Image(systemName: "sun.max").accessibilityHidden(true)
+                        Image(systemName: "sun.max").foregroundStyle(.secondary).accessibilityHidden(true)
                     }
-                    NavigationLink { WarmPage(settings: $settings) } label: { LabeledContent(tr("Luz cálida"), value: settings.warm.name) }
+                    if !isPDF { SizeRow(size: $settings.size) }
                 }
                 if isPDF { pdf } else { text }
+                Section(tr("Perfiles")) { ProfileRow(settings: $settings) }
                 Section {
-                    NavigationLink(tr("Pasar página")) { TurningPage(settings: $settings, isPDF: isPDF) }
-                    NavigationLink(tr("Ayudas para leer")) { HelpPage(settings: $settings, isPDF: isPDF) }
+                    NavigationLink { WarmPage(settings: $settings) } label: { LabeledContent { Text(settings.warm.name) } label: { row(tr("Luz cálida"), "moon.haze") } }
+                    NavigationLink { TurningPage(settings: $settings, isPDF: isPDF) } label: { row(tr("Pasar página"), "hand.tap") }
+                    NavigationLink { HelpPage(settings: $settings, isPDF: isPDF) } label: { row(tr("Ayudas para leer"), "eyeglasses") }
+                }
+                Section {
                     if !isPDF {
                         Picker(tr("Al pie de la página"), selection: $settings.foot) { ForEach(ReaderSettings.Foot.allCases, id: \.self) { Text($0.name).tag($0) } }
                     }
-                    Toggle(tr("Pantalla siempre encendida"), isOn: $settings.awake)
                     // The iPad only turns the screen as the person holds it.
                     if UIDevice.current.userInterfaceIdiom == .phone {
                         Picker(tr("Giro de la pantalla"), selection: $settings.way) { ForEach(ReaderSettings.Way.allCases, id: \.self) { Text($0.name).tag($0) } }
                     }
+                    Toggle(tr("Pantalla siempre encendida"), isOn: $settings.awake)
                 }
                 Section {
                     Toggle(tr("Solo para este libro"), isOn: $own)
@@ -57,6 +61,9 @@ struct SettingsSheet: View {
         .presentationDetents([.medium, .large], selection: $height)
     }
 
+    private func row(_ title: String, _ icon: String) -> some View {
+        Label { Text(title) } icon: { Image(systemName: icon).foregroundStyle(.secondary) }
+    }
     private var themes: some View {
         HStack {
             ForEach(ReaderTheme.allCases) { t in
@@ -86,17 +93,43 @@ struct SettingsSheet: View {
     private var text: some View {
         Section {
             if hidesPage { TextSample(settings: settings) }
-            Stepper(value: $settings.size, in: 0.6...2.6, step: 0.1) { Amount(title: tr("Tamaño"), value: percent(settings.size)) }
             Picker(tr("Letra"), selection: $settings.font) { ForEach(ReaderSettings.fonts, id: \.name) { Text($0.name).tag($0.family) } }
             Picker(tr("Interlineado"), selection: $settings.spacing) {
                 Text(tr("El del libro")).tag(Double?.none)
                 ForEach([1.2, 1.4, 1.6, 1.8, 2.0], id: \.self) { (v: Double) in Text(v.formatted(.number.precision(.fractionLength(1)).locale(Language.locale))).tag(Optional(v)) }
             }
             Stepper(value: $settings.margins, in: 0.5...2.5, step: 0.25) { Amount(title: tr("Márgenes"), value: percent(settings.margins)) }
-            NavigationLink(tr("Más sobre el texto")) { TextPage(settings: $settings, hidesPage: hidesPage) }
+            NavigationLink { TextPage(settings: $settings, hidesPage: hidesPage) } label: { row(tr("Más sobre el texto"), "text.alignleft") }
         }
     }
     private func percent(_ v: Double) -> String { "\(Int((v * 100).rounded())) %" }
+}
+
+/// A small letter and a large one, with a good place for the finger, and the size between them.
+private struct SizeRow: View {
+    @Binding var size: Double
+    private static let range = 0.6...2.6
+    private var text: String { "\(Int((size * 100).rounded())) %" }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            step(-0.1, 15)
+            Text(text).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).rolls(on: text).frame(minWidth: 64)
+            step(0.1, 24)
+        }
+        .accessibilityElement(children: .ignore).accessibilityLabel(tr("Tamaño")).accessibilityValue(text)
+        .accessibilityAdjustableAction { way in change(way == .increment ? 0.1 : -0.1) }
+    }
+    /// Adding tenths leaves crumbs.
+    private func change(_ by: Double) { size = min(Self.range.upperBound, max(Self.range.lowerBound, ((size + by) * 10).rounded() / 10)) }
+    private func step(_ by: Double, _ letter: CGFloat) -> some View {
+        let most: Bool = by < 0 ? size <= Self.range.lowerBound + 0.001 : size >= Self.range.upperBound - 0.001
+        return Button { change(by); Haptic.tap() } label: {
+            Text(verbatim: "A").font(.system(size: letter, weight: .medium, design: .serif)).foregroundStyle(Color.primary)
+                .frame(maxWidth: .infinity, minHeight: 44).background(Color.primary.opacity(0.07), in: Capsule()).contentShape(Rectangle())
+        }
+        .buttonStyle(Springy()).disabled(most)
+    }
 }
 
 /// A number that turns over when it changes.

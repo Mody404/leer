@@ -13,6 +13,8 @@ import { backup, backups } from '../db'
 import { describeBook } from '../describe'
 import { HttpError, ValidationError } from '../errors'
 import { bookFile, corrected, faultOf, first, HIDDEN, lookInside, note, pageOf, ownCover, REPLACED, SENT, type Fields, type Inside } from '../library'
+import { sortKeys } from '../order'
+import { forgetThumbs } from '../thumbs'
 import { ftsQuery, summariesByIds, toSummary } from './catalog'
 
 const optional = (n: number) => z.string().trim().max(n).nullable().optional()
@@ -111,35 +113,37 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
     (select count(*) from reports r where r.book_id = b.id and r.status = 'pending') as n_reports,
     (select count(*) from progress p where p.book_id = b.id and (p.progress > 0 or p.finished = 1)) as n_readers
     from books b left join edits e on e.book_id = b.id left join faults f on f.book_id = b.id`
+  /** One put in place of the library's, which can come back. Those sent have no other. */
+  const newCover = (r: any) => !!r.own_cover && !r.path.startsWith(SENT)
   const managed = (r: any): ManagedBook => ({
     ...toSummary(r), sizeBytes: r.size_bytes, ...(r.description ? { description: r.description } : {}), ...(r.language ? { language: r.language } : {}), ...(r.year ? { year: r.year } : {}),
-    state: r.missing === 0 ? 'visible' : r.missing === HIDDEN ? 'hidden' : 'missing', edited: !!r.e_fields && r.e_fields !== '{}', sent: r.path.startsWith(SENT), newFile: !!r.e_file,
+    state: r.missing === 0 ? 'visible' : r.missing === HIDDEN ? 'hidden' : 'missing', edited: (!!r.e_fields && r.e_fields !== '{}') || newCover(r), sent: r.path.startsWith(SENT), newFile: !!r.e_file,
     hasCover: !!r.has_cover || !!r.own_cover, path: r.path.startsWith('@') ? basename(r.path) : r.path, reports: r.n_reports, readers: r.n_readers, ...(r.f_reason ? { fault: r.f_reason } : {}),
   })
   const one = (id: string) => managed(db.prepare(`${MANAGED} where b.id = ?`).get(id) ?? row(id, true))
   const FILTERS: Record<string, string> = {
-    all: 'b.missing <> 1', hidden: `b.missing = ${HIDDEN}`, missing: 'b.missing = 1', edited: "e.fields is not null and e.fields <> '{}'", sent: `b.path like '${SENT}%'`,
+    all: 'b.missing <> 1', hidden: `b.missing = ${HIDDEN}`, missing: 'b.missing = 1', edited: `(e.fields <> '{}' or (b.own_cover = 1 and b.path not like '${SENT}%'))`, sent: `b.path like '${SENT}%'`,
     faults: 'f.book_id is not null and b.missing <> 1', nocover: 'b.has_cover = 0 and b.own_cover = 0 and b.missing = 0', noauthor: "b.authors = '[]' and b.missing = 0",
     noabout: "coalesce(b.description, '') = '' and b.missing = 0", noyear: "coalesce(b.year, '') = '' and b.missing = 0", nocategory: `b.category in ('', '${UNSORTED}') and b.missing = 0`,
     unread: 'b.missing = 0 and not exists (select 1 from progress p where p.book_id = b.id and (p.progress > 0 or p.finished = 1))',
-    repeated: "b.missing = 0 and exists (select 1 from books o where o.missing = 0 and o.id <> b.id and o.title = b.title collate nocase and o.author_sort = b.author_sort collate nocase)",
+    repeated: "b.missing = 0 and exists (select 1 from books o where o.missing = 0 and o.id <> b.id and o.sort_title = b.sort_title and o.sort_author = b.sort_author)",
   }
-  const TITLE = 'b.title collate nocase, b.id'
-  const ORDERS: Record<string, string> = { title: TITLE, added: 'b.added_at desc, b.id', size: 'b.size_bytes desc, b.id', readers: `(select count(*) from progress p where p.book_id = b.id and (p.progress > 0 or p.finished = 1)) desc, ${TITLE}` }
+  const TITLE = 'b.sort_title, b.title, b.id'
+  const ORDERS: Record<string, string> = { title: TITLE, added: 'b.added_at desc, b.id', size: 'b.size_bytes desc, b.id', readers: `coalesce(n.n, 0) desc, ${TITLE}` }
   app.get('/admin/books', admin, async req => {
     const q = first(req.query), page = pageOf(q.page), filter = Object.hasOwn(FILTERS, q.filter ?? '') ? q.filter! : 'all'
     const where = [FILTERS[filter]], args: unknown[] = []
     if (q.category) { where.push('b.category = ?'); args.push(q.category) }
     const match = q.q ? ftsQuery(q.q) : null
     if (match) { where.push('b.rowid in (select rowid from books_fts where books_fts match ?)'); args.push(match) }
-    const cond = where.join(' and '), order = filter === 'repeated' ? TITLE : ORDERS[q.sort ?? ''] ?? (filter === 'sent' ? ORDERS.added : TITLE)
+    const cond = where.join(' and '), order = filter === 'repeated' ? TITLE : Object.hasOwn(ORDERS, q.sort ?? '') ? ORDERS[q.sort!] : filter === 'sent' ? ORDERS.added : TITLE
     // Which filter it was: an app may ask for one that this server does not know yet.
-    return {
-      filter,
-      total: db.prepare(`select count(*) from books b left join edits e on e.book_id = b.id left join faults f on f.book_id = b.id where ${cond}`).pluck().get(...args), page,
-      items: (db.prepare(`with p as (select b.id, row_number() over (order by ${order}) as n from books b left join edits e on e.book_id = b.id left join faults f on f.book_id = b.id
-        where ${cond} order by n limit ? offset ?) ${MANAGED} join p on p.id = b.id order by p.n`).all(...args, MANAGED_PAGE, page * MANAGED_PAGE) as any[]).map(managed),
-    }
+    const from = `books b left join edits e on e.book_id = b.id left join faults f on f.book_id = b.id`
+    const readers = order === ORDERS.readers ? " left join (select book_id, count(*) as n from progress where progress > 0 or finished = 1 group by book_id) n on n.book_id = b.id" : ''
+    // First which ones, and only of those the rest.
+    const ids = db.prepare(`select b.id from ${from}${readers} where ${cond} order by ${order} limit ? offset ?`).pluck().all(...args, MANAGED_PAGE, page * MANAGED_PAGE) as string[]
+    const rows = new Map((db.prepare(`${MANAGED} where b.id in (${ids.map(() => '?').join(',')})`).all(...ids) as any[]).map(r => [r.id, r]))
+    return { filter, total: db.prepare(`select count(*) from ${from} where ${cond}`).pluck().get(...args), page, items: ids.map(id => managed(rows.get(id))) }
   })
   app.get('/admin/books/:id', admin, async req => one((req.params as any).id))
 
@@ -150,7 +154,11 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
   }
   const COLUMNS = ['title', 'authors', 'author_sort', 'series', 'category', 'description', 'language', 'year'] as const
   const put = (id: string, columns: Record<string, unknown>) => {
-    const names = [...COLUMNS, 'path', 'format', 'size_bytes'].filter(c => c in columns)
+    if ('title' in columns || 'author_sort' in columns) {
+      const now = db.prepare('select title, author_sort from books where id = ?').get(id) as any
+      if (now) columns = { ...columns, ...sortKeys({ title: String(columns.title ?? now.title), author_sort: String(columns.author_sort ?? now.author_sort) }) }
+    }
+    const names = [...COLUMNS, 'path', 'format', 'size_bytes', 'sort_title', 'sort_author'].filter(c => c in columns)
     if (names.length) db.prepare(`update books set ${names.map(c => `${c} = @${c}`).join(', ')} where id = @id`).run({ ...Object.fromEntries(names.map(c => [c, columns[c]])), id })
   }
   /** Remembers how the book was, the first time it is touched. */
@@ -234,32 +242,35 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
   /** As it was before anyone touched it. */
   app.post('/admin/books/:id/restore', admin, async req => {
     const r = row((req.params as any).id, true), e = db.prepare('select * from edits where book_id = ?').get(r.id) as any
-    if (!e) return one(r.id)
-    const before = JSON.parse(e.original)
+    if (!e && !newCover(r)) return one(r.id)
+    const sent = r.path.startsWith(SENT), before = e ? JSON.parse(e.original) : r
+    // The file it was sent with is gone once there is another: it keeps the one it has.
+    if (sent) for (const k of ['path', 'format', 'size_bytes']) delete before[k]
     db.transaction(() => {
-      put(r.id, before)
-      index(r.id, before.search_title ?? before.title)
-      if (e.hidden && r.missing === HIDDEN) db.prepare('update books set missing = 0 where id = ?').run(r.id)
-      db.prepare('delete from edits where book_id = ?').run(r.id)
-      db.prepare(`update books set cover_v = cover_v + 1${r.path.startsWith(SENT) ? '' : ', own_cover = 0'} where id = ?`).run(r.id)
-      db.prepare('delete from faults where book_id = ?').run(r.id)
+      if (e) {
+        put(r.id, before)
+        index(r.id, before.search_title ?? before.title)
+        if (e.hidden && r.missing === HIDDEN) db.prepare('update books set missing = 0 where id = ?').run(r.id)
+        db.prepare('delete from edits where book_id = ?').run(r.id)
+        db.prepare('delete from faults where book_id = ?').run(r.id)
+      }
+      if (newCover(r)) db.prepare('update books set cover_v = cover_v + 1, own_cover = 0 where id = ?').run(r.id)
       log(req, 'Dejar como estaba', before.title)
     })()
-    if (e.file) rmSync(bookFile(booksDir, dataDir, e.file), { force: true })
+    if (e?.file) rmSync(bookFile(booksDir, dataDir, e.file), { force: true })
     // One that was sent has no other cover to go back to.
-    if (!r.path.startsWith(SENT)) rmSync(join(dataDir, 'portadas', `${r.id}.jpg`), { force: true })
-    forgetThumbs(r.id)
+    if (newCover(r)) { rmSync(join(dataDir, 'portadas', `${r.id}.jpg`), { force: true }); forgetThumbs(dataDir, r.id, r.cover_v + 1) }
     return one(r.id)
   })
 
-  const forgetThumbs = (id: string) => { for (const w of [240, 480]) rmSync(join(dataDir, 'thumbs', `${id}-${w}.jpg`), { force: true }) }
   async function setCover(id: string, picture: Buffer) {
     mkdirSync(join(dataDir, 'portadas'), { recursive: true })
     const file = join(dataDir, 'portadas', `${id}.jpg`), tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`
     try { await sharp(picture).rotate().resize({ width: 1000, height: 1500, fit: 'inside', withoutEnlargement: true }).flatten({ background: '#fff' }).jpeg({ quality: 86 }).toFile(tmp) } catch { rmSync(tmp, { force: true }); throw new ValidationError('Esa imagen no se puede usar') }
-    renameSync(tmp, file)
-    forgetThumbs(id)
-    db.prepare('update books set cover_v = cover_v + 1, own_cover = 1 where id = ?').run(id)
+    // It may have been deleted meanwhile.
+    try { row(id, true); renameSync(tmp, file) } catch (e) { rmSync(tmp, { force: true }); throw e }
+    const version = db.prepare('update books set cover_v = cover_v + 1, own_cover = 1 where id = ? returning cover_v').pluck().get(id) as number
+    forgetThumbs(dataDir, id, version)
   }
   app.put('/admin/books/:id/cover', { ...admin, bodyLimit: 20 * 1_048_576 }, async req => {
     const r = row((req.params as any).id, true)
@@ -308,6 +319,9 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
     return match ? (db.prepare(`${MANAGED} where b.missing = 0 and b.id <> ? and b.rowid in (select rowid from books_fts where books_fts match ?) limit 5`).all(id, match) as any[]).map(managed) : []
   }
 
+  /** A file with no book to its name would take up room for ever. */
+  const orDrop = (path: string, work: () => void) => { try { work() } catch (e) { rmSync(bookFile(booksDir, dataDir, path), { force: true }); throw e } }
+
   /** A new book. It stays hidden until it has been looked over. */
   app.post('/admin/books', upload, async req => {
     const typed = String((req.query as any).name ?? '')
@@ -317,29 +331,34 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
     const named = inside?.title ? { title: inside.title, authors: inside.authors, series: inside.series ?? null } : describeBook(name, {})
     mkdirSync(join(dataDir, SENT.slice(1)), { recursive: true })
     renameSync(tmp, bookFile(booksDir, dataDir, path))
-    db.transaction(() => {
-      db.prepare(`insert into books(id, path, category, title, authors, author_sort, series, description, language, year, format, size_bytes, has_cover, added_at, missing) values (?,?,?,?,?,?,?,?,?,?,?,?,0,?,?)`)
-        .run(id, path, UNSORTED, named.title.slice(0, 400), JSON.stringify(named.authors), named.authors.join(' & '), named.series, inside?.description ?? null, inside?.language ?? null, inside?.year ?? null, format, size, now, HIDDEN)
+    const title = named.title.slice(0, 400), sort = sortKeys({ title, author_sort: named.authors.join(' & ') })
+    orDrop(path, () => db.transaction(() => {
+      db.prepare(`insert into books(id, path, category, title, authors, author_sort, series, description, language, year, format, size_bytes, has_cover, added_at, missing, sort_title, sort_author) values (?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)`)
+        .run(id, path, UNSORTED, title, JSON.stringify(named.authors), named.authors.join(' & '), named.series, inside?.description ?? null, inside?.language ?? null, inside?.year ?? null, format, size, now, HIDDEN, sort.sort_title, sort.sort_author)
       index(id, [...new Set([named.title, name])].join(' '))
       log(req, 'Subir', named.title)
-    })()
+    })())
     if (inside?.cover) { try { await setCover(id, inside.cover) } catch { /* the book is worth more than its cover */ } }
     return { book: one(id), similar: similar(id, named.title) }
   })
   /** Another file for the same book: everyone's place, highlights and lists stay. */
   app.put('/admin/books/:id/file', upload, async req => {
-    const r = row((req.params as any).id, true)
+    const id = (req.params as any).id
+    row(id, true)
     const { tmp, format, size } = await receive(req)
-    const sent = r.path.startsWith(SENT), path = `${sent ? SENT : REPLACED}${r.id}-${Date.now().toString(36)}.${format}`
+    // It may have taken minutes: the book may be another by now, or not be there.
+    let r: any
+    try { r = row(id, true) } catch (e) { rmSync(tmp, { force: true }); throw e }
+    const sent = r.path.startsWith(SENT), path = `${sent ? SENT : REPLACED}${r.id}-${randomBytes(5).toString('hex')}.${format}`
     mkdirSync(join(dataDir, sent ? SENT.slice(1) : REPLACED.slice(1)), { recursive: true })
     renameSync(tmp, bookFile(booksDir, dataDir, path))
-    db.transaction(() => {
+    orDrop(path, () => db.transaction(() => {
       if (!sent) { begin(r); db.prepare('update edits set file = ? where book_id = ?').run(path, r.id) }
       put(r.id, { path, format, size_bytes: size })
       if (r.missing === 1) db.prepare('update books set missing = 0 where id = ?').run(r.id)
       db.prepare('delete from faults where book_id = ?').run(r.id)
       log(req, 'Cambiar archivo', r.title)
-    })()
+    })())
     if (r.path.startsWith('@')) rmSync(bookFile(booksDir, dataDir, r.path), { force: true })
     return one(r.id)
   })
@@ -356,7 +375,7 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
     })()
     rmSync(bookFile(booksDir, dataDir, r.path), { force: true })
     rmSync(join(dataDir, 'portadas', `${r.id}.jpg`), { force: true })
-    forgetThumbs(r.id)
+    forgetThumbs(dataDir, r.id, r.cover_v)
     return { ok: true }
   })
 
@@ -389,15 +408,18 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
 
   app.get('/admin/overview', admin, async (req): Promise<Overview> => {
     const n = (sql: string, ...a: unknown[]) => (db.prepare(sql).pluck().get(...a) as number) ?? 0
-    const count = (f: string) => n(`select count(*) from books b left join edits e on e.book_id = b.id left join faults f on f.book_id = b.id where ${FILTERS[f]}`)
     const week = Date.now() - 7 * 86_400_000, disk = await statfs(dataDir), last = backups(copies)[0]
+    // All in one go through the books, once there is nothing left to wait for.
+    const c = db.prepare(`select ${Object.entries(FILTERS).map(([k, f]) => `count(case when ${f} then 1 end) as "${k}"`).join(', ')},
+      count(case when b.missing = 0 then 1 end) as books, count(case when b.missing = 0 and b.format = 'epub' then 1 end) as epub, sum(case when b.missing <> 1 then b.size_bytes else 0 end) as bytes
+      from books b left join edits e on e.book_id = b.id left join faults f on f.book_id = b.id`).get() as Record<string, number>
     const popular = db.prepare('select r.book_id as id, count(distinct r.user_id) as readers, sum(r.seconds) as s from reading_sessions r join books b on b.id = r.book_id and b.missing = 0 where r.started_at > ? group by r.book_id order by readers desc, s desc limit 5').all(Date.now() - 30 * 86_400_000) as any[]
     const days = db.prepare('select day, sum(seconds) as seconds, count(distinct user_id) as readers, count(distinct book_id) as books from reading_sessions where started_at > ? group by day order by day').all(Date.now() - 30 * 86_400_000) as Overview['days']
     const books = new Map(summariesByIds(db, req.user.id, popular.map(p => p.id)).map(b => [b.id, b]))
     return {
-      books: n('select count(*) from books where missing = 0'), epub: n("select count(*) from books where missing = 0 and format = 'epub'"), pdf: n("select count(*) from books where missing = 0 and format = 'pdf'"),
-      hidden: count('hidden'), missing: count('missing'), noCover: count('nocover'), edited: count('edited'), sent: count('sent'), faults: count('faults'), noAuthor: count('noauthor'), noAbout: count('noabout'), noYear: count('noyear'), noCategory: count('nocategory'), unread: count('unread'), repeated: count('repeated'),
-      bytes: n('select sum(size_bytes) from books where missing <> 1'), freeBytes: disk.bavail * disk.bsize,
+      books: c.books, epub: c.epub, pdf: c.books - c.epub,
+      hidden: c.hidden, missing: c.missing, noCover: c.nocover, edited: c.edited, sent: c.sent, faults: c.faults, noAuthor: c.noauthor, noAbout: c.noabout, noYear: c.noyear, noCategory: c.nocategory, unread: c.unread, repeated: c.repeated,
+      bytes: c.bytes ?? 0, freeBytes: disk.bavail * disk.bsize,
       users: n('select count(*) from users where active = 1'), activeUsers: n('select count(*) from users where last_seen_at > ?', week), secondsWeek: n('select sum(seconds) from reading_sessions where started_at > ?', week),
       requests: n("select count(*) from requests where status = 'pending'"), reports: n("select count(*) from reports where status = 'pending'"), reviews: n('select count(*) from reviews where removed = 0'),
       ...(last ? { lastBackup: last.slice(5, 15) } : {}), check, days, popular: popular.flatMap(p => { const book = books.get(p.id); return book ? [{ book, readers: p.readers }] : [] }),

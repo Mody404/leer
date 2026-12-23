@@ -4,6 +4,7 @@ import { extname, join } from 'node:path'
 import type Database from 'better-sqlite3'
 import type { ScanResult } from '../../shared/api'
 import { bookFile, corrected, HIDDEN, SENT } from './library'
+import { sortKeys } from './order'
 import { cleanText, describeBook, displayAuthor } from './describe'
 
 export { displayAuthor }
@@ -17,6 +18,7 @@ interface Found {
   search_title: string // not a column: only for the search index
 }
 const FIELDS = ['path', 'category', 'title', 'authors', 'author_sort', 'series', 'description', 'language', 'year', 'format', 'size_bytes', 'has_cover', 'added_at'] as const
+const WRITTEN = [...FIELDS, 'sort_title', 'sort_author'] as const
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
 
@@ -163,9 +165,9 @@ function settle(db: Database.Database, booksDir: string, dataDir: string | undef
     }
   }
 
-  const row = ({ search_title: _s, ...columns }: Found) => columns
-  const insert = db.prepare(`insert into books(id, ${FIELDS.join(', ')}, missing) values (@id, ${FIELDS.map(f => '@' + f).join(', ')}, 0)`)
-  const update = db.prepare(`update books set ${FIELDS.map(f => `${f} = @${f}`).join(', ')}, missing = 0 where id = @id`)
+  const row = ({ search_title: _s, ...columns }: Found) => ({ ...columns, ...sortKeys(columns) })
+  const insert = db.prepare(`insert into books(id, ${WRITTEN.join(', ')}, missing) values (@id, ${WRITTEN.map(f => '@' + f).join(', ')}, 0)`)
+  const update = db.prepare(`update books set ${WRITTEN.map(f => `${f} = @${f}`).join(', ')}, missing = 0 where id = @id`)
   const rowidOf = db.prepare('select rowid from books where id = ?').pluck()
   const ftsDelete = db.prepare('delete from books_fts where rowid = ?')
   const ftsInsert = db.prepare('insert into books_fts(rowid, title, authors, series) values (?,?,?,?)')

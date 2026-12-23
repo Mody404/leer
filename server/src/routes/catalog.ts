@@ -71,23 +71,26 @@ export default function catalogRoutes(app: FastifyInstance, { db, auth, booksDir
     else if (q.status === 'finished') where.push('p.finished = 1')
     else if (q.status === 'not-started') where.push(`not ${STARTED}`)
     if (q.category) { where.push('b.category = ?'); args.push(q.category) }
+    if (q.format === 'epub' || q.format === 'pdf') { where.push('b.format = ?'); args.push(q.format) }
     if (q.series) { where.push('b.series = ?'); args.push(q.series) }
-    if (q.author) { where.push('exists (select 1 from json_each(b.authors) where value = ?)'); args.push(q.author) }
+    // They are kept as JSON: with its quotes, a name is found whole or not at all.
+    if (q.author) { where.push('instr(b.authors, ?) > 0'); args.push(JSON.stringify(q.author)) }
     const match = q.q ? ftsQuery(q.q) : null
     if (match) { where.push('b.rowid in (select rowid from books_fts where books_fts match ?)'); args.push(match) }
-    const order = q.sort === 'author' ? 'b.author_sort collate nocase, b.title collate nocase'
-      : q.sort === 'added' ? 'b.added_at desc, b.title collate nocase'
-      : 'b.title collate nocase'
-    const from = `from books b left join progress p on p.book_id = b.id and p.user_id = ? where ${where.join(' and ')}`
-    const total = db.prepare(`select count(*) ${from}`).pluck().get(req.user.id, ...args) as number
+    const order = q.sort === 'author' ? 'b.sort_author, b.sort_title'
+      : q.sort === 'added' ? 'b.added_at desc, b.sort_title'
+      : 'b.sort_title, b.title'
+    const mine = 'left join progress p on p.book_id = b.id and p.user_id = ?', cond = where.join(' and '), from = `from books b ${mine} where ${cond}`
+    // What this person has read only counts when it is asked about.
+    const total = (/\bp\./.test(cond) ? db.prepare(`select count(*) ${from}`).pluck().get(req.user.id, ...args) : db.prepare(`select count(*) from books b where ${cond}`).pluck().get(...args)) as number
     const rows = db.prepare(`select b.*, p.progress as p_progress, p.finished as p_finished, p.user_id as p_user, p.updated_at as p_at ${from} order by ${order}, b.id limit ? offset ?`)
       .all(req.user.id, ...args, PAGE_SIZE, page * PAGE_SIZE)
-    return { items: rows.map(toSummary), total, page }
+    return { items: rows.map(toSummary), total, page, can: ['fold', 'format'] }
   })
 
   app.get('/home', pre, async (req): Promise<Home> => ({
     continueReading: (db.prepare(`${SELECT} where b.missing = 0 and ${STARTED} and p.finished = 0 order by p.updated_at desc limit 10`).all(req.user.id) as any[]).map(toSummary),
-    recentlyAdded: (db.prepare(`${SELECT} where b.missing = 0 order by b.added_at desc, b.title limit 20`).all(req.user.id) as any[]).map(toSummary),
+    recentlyAdded: (db.prepare(`${SELECT} where b.missing = 0 order by b.added_at desc, b.sort_title, b.id limit 20`).all(req.user.id) as any[]).map(toSummary),
   }))
 
   app.get('/books/:id', pre, async (req): Promise<BookDetail> => {
@@ -105,7 +108,7 @@ export default function catalogRoutes(app: FastifyInstance, { db, auth, booksDir
   app.get('/books/:id/cover', pre, async (req, reply) => {
     const row = visible(req)
     const width = (req.query as { w?: string }).w === '480' ? 480 : 240
-    const buf = await thumbnail(dataDir, row.id, width, () => ownCover(dataDir, row.id) ?? (row.has_cover ? beside(row) : null))
+    const buf = await thumbnail(dataDir, row.id, row.cover_v, width, () => ownCover(dataDir, row.id) ?? (row.has_cover ? beside(row) : null))
     if (!buf) throw new HttpError(404, 'Sin portada')
     return reply.header('content-type', 'image/jpeg').header('cache-control', 'private, max-age=604800').send(buf)
   })

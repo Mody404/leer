@@ -49,7 +49,7 @@ public actor Store {
         var ownBase: OwnBase?
     }
     /// What the server and this device last agreed on.
-    struct OwnBase: Codable, Equatable { var version: Int; var hash: String }
+    struct OwnBase: Codable, Equatable { var version: Int; var hash: String; var trace: OwnTrace? }
     struct Pace: Codable { var positions: Double; var seconds: Double }
 
     /// One change. Each says how things are afterwards, so taking one in twice does no harm.
@@ -79,13 +79,19 @@ public actor Store {
 
     private static let journalLimit = 400_000
     private let file: URL, journal: URL
-    private var c: Contents
-    private var version: Int64
-    private var journalSize: Int
+    /// nil until something is asked for the first time. Reading years of highlights takes a while, and whoever makes this is the
+    /// main thread with the app opening.
+    private var read: Contents?
+    private var c: Contents {
+        get { begin(); return read! }
+        _modify { begin(); yield &read! } // in place: a copy of everything with each page would be slow
+    }
+    private var version: Int64 = 0
+    private var journalSize = 0
     /// The files are there but could not be read; meanwhile, what has changed.
     private var waiting: [Step]?
     /// The last line could not be written whole: everything has to be written anew.
-    private var torn: Bool
+    private var torn = false
     /// When each mark was last touched, counting changes: an answer asked for before that says nothing about it.
     private var touches: [String: Int64] = [:]
     private var tick: Int64 = 0
@@ -106,12 +112,15 @@ public actor Store {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent("\(owner).json"), journal = directory.appendingPathComponent("\(owner).diario")
         self.file = file; self.journal = journal
+    }
+    private func begin() {
+        guard read == nil else { return }
         // A broken end cannot wait for the next change: it would swallow it.
-        let read = Self.read(file, journal), d = read ?? (Contents(), false, 0)
+        let found = Self.read(file, journal), d = found ?? (Contents(), false, 0)
         let anew = (d.torn || d.size > Self.journalLimit) && Self.write(d.contents, to: file, dropping: journal)
-        c = d.contents; torn = d.torn && !anew; journalSize = anew ? 0 : d.size
+        read = d.contents; torn = d.torn && !anew; journalSize = anew ? 0 : d.size
         version = d.contents.uploads.values.map(\.version).max() ?? 0
-        waiting = read == nil ? [] : nil
+        waiting = found == nil ? [] : nil
     }
 
     // MARK: On disk
@@ -140,7 +149,7 @@ public actor Store {
         try? FileManager.default.removeItem(at: journal)
         return true
     }
-    func compact() { if waiting == nil, Self.write(c, to: file, dropping: journal) { torn = false; journalSize = 0 } }
+    func compact() { begin(); if waiting == nil, Self.write(c, to: file, dropping: journal) { torn = false; journalSize = 0 } }
     /// Everything there is, for the tests to compare.
     func snapshot() -> Data { let e = JSONEncoder(); e.outputFormatting = .sortedKeys; return (try? e.encode(c)) ?? Data() }
 
@@ -191,15 +200,25 @@ public actor Store {
         for id in s.unopinions ?? [] { c.opinions?[id] = nil }
         if let new = s.words {
             var all = c.words ?? []
+            // Of one, a look is enough; of thousands, looking at all for each would take seconds.
+            var places = new.count > 8 ? Dictionary(all.map { ($0.id, $0) }) { $1 } : nil, keys = new.count > 8 ? Set(all.map(\.key)) : nil
             for w in new {
-                if let i = all.firstIndex(where: { $0.id == w.id }) { all[i] = w; continue }
-                if all.contains(where: { $0.isSame(as: w) }) { continue }
+                if places.map({ $0[w.id] != nil }) ?? true, let i = all.firstIndex(where: { $0.id == w.id }) { all[i] = w; continue }
+                if let known = keys { if known.contains(w.key) { continue } } else if all.contains(where: { $0.isSame(as: w) }) { continue }
                 all.insert(w, at: all.firstIndex { $0.savedAt <= w.savedAt } ?? all.count)
+                places?[w.id] = w; keys?.insert(w.key)
             }
             c.words = all
         }
         if let gone = s.unwords { c.words?.removeAll { gone.contains($0.id) } }
-        for f in s.finished ?? [] where !(c.finished ?? []).contains(where: { $0.isSame(as: f) }) { c.finished = (c.finished ?? []) + [f] }
+        if let new = s.finished {
+            var all = c.finished ?? []
+            if new.count > 8 {
+                var known = Set(all.map { $0.day + $0.book.id })
+                all += new.filter { known.insert($0.day + $0.book.id).inserted }
+            } else { for f in new where !all.contains(where: { $0.isSame(as: f) }) { all.append(f) } }
+            c.finished = all
+        }
         if let f = s.furthest { c.furthest = (c.furthest ?? [:]).merging(f) { $1.progress > $0.progress ? $1 : $0 } }
     }
 
@@ -240,6 +259,17 @@ public actor Store {
 
     public func position(_ bookId: String) -> Position? { c.positions[bookId]?.position }
     func entry(_ bookId: String) -> Entry? { c.positions[bookId] }
+    /// Many at once: asking one by one costs a trip each.
+    public func positions(of ids: [String]) -> [String: Position] { ids.reduce(into: [:]) { t, id in if let e = c.positions[id] { t[id] = e.position } } }
+    /// With what was read on this device and has not been sent, which is newer than what the server says.
+    public func asTheyStand(_ books: [Book]) -> [Book] {
+        books.map { b in
+            guard let e = c.positions[b.id], e.dirty else { return b }
+            var b = b
+            b.progress = e.position.progress; b.finished = e.position.finished; b.readAt = Double(e.position.updatedAt)
+            return b
+        }
+    }
     public func isDirty(_ bookId: String) -> Bool { c.positions[bookId]?.dirty ?? false }
     /// Progress this device has not sent yet: more recent than anything the server says.
     public func unsentProgress() -> [String: Double] { c.positions.filter(\.value.dirty).mapValues(\.position.progress) }
@@ -343,13 +373,15 @@ public actor Store {
     }
     /// Every highlight on this device, the latest first.
     public func highlights() -> [Mark] { c.marks.values.filter { $0.color != nil }.sorted { ($0.createdAt, $0.id) > ($1.createdAt, $1.id) } }
+    /// The sentence of the day, looked for here and not on the main thread.
+    public func quote(day: String, after n: Int = 0) -> Mark? { Quote.ofTheDay(Array(c.marks.values), day: day, after: n) }
     private func touch(_ id: String) { tick += 1; touches[id] = tick }
     func moment() -> Int64 { tick }
     private func refused(without id: String) -> [String]? { (c.refusedMarks ?? []).contains(id) ? c.refusedMarks!.filter { $0 != id } : nil }
 
     public func put(_ m: Mark) {
         let m = m.fitted()
-        version += 1; touch(m.id)
+        begin(); version += 1; touch(m.id)
         // Put back after removing it: it must not be removed again.
         commit(Step(marks: [m], uploads: [Upload(mark: m, version: version)], deleted: c.deletions.contains(m.id) ? [m.id] : nil, refusedMarks: refused(without: m.id)))
     }
@@ -474,6 +506,8 @@ public actor Store {
     // MARK: Opinions, only on this device
 
     public func opinion(_ bookId: String) -> Opinion? { c.opinions?[bookId] }
+    /// Only those that have some.
+    public func stars(of ids: [String]) -> [String: Int] { ids.reduce(into: [:]) { t, id in if let n = c.opinions?[id]?.stars, n > 0 { t[id] = n } } }
     /// One without stars or words is none. The thumb is not touched here: that is `setLiked`.
     public func setOpinion(_ bookId: String, _ o: Opinion?) {
         let had = opinion(bookId)
@@ -529,34 +563,56 @@ public actor Store {
     // MARK: The same on every device
 
     /// Without the minutes and the pace, which are this device's.
-    private func own() throws -> Data {
+    private func own() throws -> Backup {
+        begin()
         guard waiting == nil else { throw BackupError.notReady }
-        return try Backup(lists: lists(), opinions: c.opinions ?? [:], words: words(), wished: wished(), hidden: c.hidden ?? [], days: [:], finished: c.finished ?? [], pace: nil, likings: c.likings).data()
+        return Backup(lists: lists(), opinions: c.opinions ?? [:], words: words(), wished: wished(), hidden: c.hidden ?? [], days: [:], finished: c.finished ?? [], pace: nil, likings: c.likings)
     }
-    private static func hash(_ d: Data) -> String { String(d.reduce(UInt64(0xcbf2_9ce4_8422_2325)) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }, radix: 16) }
+    /// The version of what this device last had from the server; nil when it had none.
+    func ownVersion() -> Int? { c.ownBase?.version }
     func isBehind(_ version: Int) -> Bool { version != (c.ownBase?.version ?? 0) }
-    /// What another device left on the server. With nothing changed here it takes the place of what there is; otherwise it is added.
+    /// What another device left on the server, put together with what has changed here since the last time.
     func take(_ data: Data, version: Int) throws -> Bool {
-        let before = Self.hash(try own())
-        if c.ownBase?.hash == before { commit(Step(own: try Backup(data))) } else { _ = try restore(data) }
-        let after = Self.hash(try own())
-        // What is here and not there is still to be sent.
-        commit(Step(ownBase: OwnBase(version: version, hash: Self.hash(data))))
-        return after != before
+        let whole = try own(), mine = whole.slim, theirs = try Backup(data).slim
+        var since = c.ownBase?.trace
+        // Versions before this one only wrote down whether anything had changed.
+        if since == nil, let base = c.ownBase, base.hash == OwnTrace.hash(try whole.data()) { since = OwnTrace(mine) }
+        // The server has been put back from a copy: what it lacks is not there because of that, not because someone took it away.
+        if let base = c.ownBase, version < base.version { since = nil }
+        let all = mine.merged(with: theirs, since: since)
+        // In one go. What is here and not there is still to be sent.
+        commit(Step(own: all, ownBase: OwnBase(version: version, hash: OwnTrace.hash(try theirs.data()), trace: OwnTrace(theirs))))
+        return try all.data() != mine.data()
     }
-    /// nil when the server has it all.
-    func toSend() throws -> Data? {
-        let now = try own()
-        if c.ownBase?.hash == Self.hash(now) { return nil }
+    /// nil when the server, which is at this version, has it all.
+    func toSend(at version: Int) throws -> Data? {
+        let now = try own().slim, data = try now.data()
+        if let base = c.ownBase, base.version == version, base.hash == OwnTrace.hash(data) {
+            if base.trace == nil { commit(Step(ownBase: OwnBase(version: version, hash: base.hash, trace: OwnTrace(now)))) }
+            return nil
+        }
         let nothing = try Backup(lists: [], opinions: [:], words: [], wished: [], hidden: [], days: [:], finished: [], pace: nil).data()
-        return c.ownBase == nil && now == nothing ? nil : now
+        return c.ownBase == nil && data == nothing ? nil : data
     }
-    func sentOwn(_ data: Data, version: Int) { commit(Step(ownBase: OwnBase(version: version, hash: Self.hash(data)))) }
+    func sentOwn(_ data: Data, version: Int) throws { commit(Step(ownBase: OwnBase(version: version, hash: OwnTrace.hash(data), trace: OwnTrace(try Backup(data))))) }
+    /// Whether something of one's own has changed and the server has not been told.
+    public func hasOwnToSend() -> Bool { ((try? toSend()) ?? nil) != nil }
+    func toSend() throws -> Data? { try toSend(at: c.ownBase?.version ?? 0) }
+
+    private var turn: Task<Void, Never>?
+    /// One after another: an answer from a moment ago, taken in after a newer one, would undo it.
+    func inTurn<T: Sendable>(_ work: @escaping @Sendable () async throws -> T) async throws -> T {
+        let before = turn
+        let mine = Task { await before?.value; return try await work() }
+        turn = Task { _ = await mine.result }
+        return try await mine.value
+    }
 
     // MARK: Backup
 
     /// What is only on this device, to be kept somewhere else. Neither the session nor a password.
     public func backup() throws -> Data {
+        begin()
         // Better no backup than an empty one that looks right.
         guard waiting == nil else { throw BackupError.notReady }
         return try Backup(lists: lists(), opinions: c.opinions ?? [:], words: words(), wished: wished(), hidden: c.hidden ?? [], days: c.days ?? [:], finished: c.finished ?? [], pace: c.pace, likings: c.likings).data()
@@ -582,10 +638,9 @@ public actor Store {
         step.lists = names; step.listed = books
         let opinions = b.opinions.compactMapValues(\.fitted).filter { opinion($0.key) == nil }
         step.opinions = opinions
-        var words = self.words()
-        let had = words.count
-        for w in b.words.map(\.fitted) where !w.text.isEmpty && !words.contains(where: { $0.id == w.id || $0.isSame(as: w) }) { words.append(w) }
-        step.words = Array(words[had...])
+        var known = Set(self.words().map(\.id)), keys = Set(self.words().map(\.key)), words: [Word] = []
+        for w in b.words.map(\.fitted) where !w.text.isEmpty && !known.contains(w.id) && !keys.contains(w.key) { known.insert(w.id); keys.insert(w.key); words.append(w) }
+        step.words = words
         let wishes = once(b.wished, but: wished().map(\.id)) { $0.id }, hidden = once(b.hidden, but: c.hidden ?? []) { $0 }
         step.wished = wishes; step.hidden = hidden
         let days = b.days.mapValues { min($0, 86_400) }.filter { Day.date($0.key) != nil && $0.value > seconds(on: $0.key) }
@@ -596,7 +651,7 @@ public actor Store {
 
         if c.likings == nil { step.likings = b.likings }
 
-        let count = names.count + books.count + opinions.count + (words.count - had) + wishes.count + hidden.count + days.count + finished.count
+        let count = names.count + books.count + opinions.count + words.count + wishes.count + hidden.count + days.count + finished.count
         if count > 0 || step.pace != nil || step.likings != nil { commit(step) }
         return count
     }

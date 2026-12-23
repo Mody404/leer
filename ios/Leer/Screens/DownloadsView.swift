@@ -22,7 +22,9 @@ struct DownloadsView: View {
     /// What is about to be removed, once confirmed.
     private struct Removal { var ids: Set<String>; var title: String }
 
-    private var shown: [Downloads.Item] {
+    /// In their order. Worked out when it changes, and not each time the screen is drawn.
+    @State private var shown: [Downloads.Item] = []
+    private func sorted() -> [Downloads.Item] {
         func before(_ a: String, _ b: String) -> Bool { a.localizedStandardCompare(b) == .orderedAscending }
         switch order {
         case .recent: return downloads.items
@@ -50,7 +52,13 @@ struct DownloadsView: View {
         .confirmationDialog(asking?.title ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { r in
             Button(tr("Quitar del dispositivo"), role: .destructive) { remove(r.ids) }
         } message: { r in Text(tr("Se liberan \(Format.size(bytes(r.ids))). Podrás volver a descargarlos, y tu progreso y tus subrayados no se borran.")) }
+        .onAppear { shown = sorted() }
+        .onReceive(downloads.$items) { _ in Task { shown = sorted() } } // it is told before the change
+        .onChange(of: order) { _ in shown = sorted() }
         .task(id: "\(model.changes)-\(downloads.items.count)") { await look() }
+        // It goes through the disk: only when there may be something new.
+        .task(id: downloads.items.count) { strays = await downloads.strays() }
+        .settles(on: keepNext)
         .onChange(of: downloads.items.isEmpty) { none in if none { selecting = false } }
     }
 
@@ -59,8 +67,8 @@ struct DownloadsView: View {
             ForEach(downloads.coming) { b in
                 HStack(spacing: 14) {
                     Cover(book: b, width: 42)
-                    VStack(alignment: .leading, spacing: 8) { Text(b.title).font(.callout.weight(.medium)).lineLimit(1); Meter(value: downloads.busy[b.id] ?? 0) }
-                    Button { downloads.cancel(b.id) } label: { Image(systemName: "xmark").foregroundStyle(Color.quiet).frame(width: 44, height: 44) }.buttonStyle(.plain).accessibilityLabel(tr("Cancelar la descarga de \(b.title)"))
+                    VStack(alignment: .leading, spacing: 8) { Text(b.title).font(.callout.weight(.medium)).lineLimit(1); Arrival(b.id) { f in Meter(value: f ?? 0) } }
+                    Button { downloads.cancel(b.id) } label: { Image(systemName: "xmark") }.buttonStyle(.icon).accessibilityLabel(tr("Cancelar la descarga de \(b.title)"))
                 }
             }
             if let batch = downloads.batch {
@@ -111,11 +119,10 @@ struct DownloadsView: View {
 
     private var automatic: some View {
         Section {
-            Toggle(tr("Descargar el siguiente de la serie"), isOn: $keepNext)
-            Toggle(tr("Quitar los libros al terminarlos"), isOn: $removeFinished)
-            Toggle(tr("Solo con Wi-Fi"), isOn: $onlyWifi).disabled(!keepNext)
+            Toggle(tr("Descargar el siguiente de la serie"), isOn: $keepNext).toggleStyle(.soft)
+            Toggle(tr("Quitar los libros al terminarlos"), isOn: $removeFinished).toggleStyle(.soft)
+            if keepNext { Toggle(tr("Solo con Wi-Fi"), isOn: $onlyWifi).toggleStyle(.soft).transition(.opacity) }
         } header: { Text(tr("Automático")) } footer: { Text(tr("El siguiente se descarga cuando te queda poco del que estás leyendo. Los libros que descargas tú usan cualquier conexión.")) }
-        .tint(Color.leaf)
         .listRowBackground(Color.surface)
     }
 
@@ -124,9 +131,9 @@ struct DownloadsView: View {
             if selecting { Button(tr("Listo")) { selecting = false; chosen = [] } }
             else if !downloads.items.isEmpty {
                 Menu {
+                    Section { Button { chosen = []; selecting = true } label: { Label(tr("Elegir varios"), systemImage: "checkmark.circle") } }
                     Picker(tr("Orden"), selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.name).tag($0) } }
-                    Button { chosen = []; selecting = true } label: { Label(tr("Elegir varios"), systemImage: "checkmark.circle") }
-                    if !done.isEmpty { Button(role: .destructive) { ask(done, all: true) } label: { Label(tr("Quitar los terminados (\(done.count))"), systemImage: "trash") } }
+                    if !done.isEmpty { MenuErase(text: tr("Quitar los terminados (\(done.count))")) { ask(done, all: true) } }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .accessibilityLabel(tr("Ordenar y quitar"))
             }
@@ -156,6 +163,5 @@ struct DownloadsView: View {
     private func look() async {
         let books = await model.withProgress(downloads.items.map(\.book))
         if !Task.isCancelled { mine = Dictionary(books.map { ($0.id, $0) }, uniquingKeysWith: { $1 }) }
-        strays = await downloads.strays()
     }
 }

@@ -14,7 +14,7 @@ struct ReviewsCard: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(tr("Lo que dicen otros lectores")).font(.headline)
                     ForEach(whole ? others : Array(others.prefix(3))) { r in ReviewRow(review: r) }
-                    if others.count > 3, !whole { Button(tr("Ver las \(others.count)")) { withAnimation { whole = true } }.font(.subheadline.weight(.medium)).frame(minHeight: 36) }
+                    if others.count > 3, !whole { Button(tr("Ver las \(others.count)")) { withAnimation(.easeOut(duration: 0.2)) { whole = true } }.buttonStyle(.quiet) }
                 }.card()
             }
         }

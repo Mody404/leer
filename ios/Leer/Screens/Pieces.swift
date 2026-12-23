@@ -1,26 +1,6 @@
 import LeerCore
 import SwiftUI
 
-/// Where something that was asked for is.
-enum Doing: Equatable { case nothing, going, done }
-
-/// The words of a button that become a wait and then a tick, always in the same room.
-struct DoingLabel: View {
-    let text: String
-    let state: Doing
-    var tint = Color.ink
-    @Environment(\.accessibilityReduceMotion) private var still
-    var body: some View {
-        Text(text).opacity(state == .nothing ? 1 : 0)
-            .overlay {
-                if state == .going { ProgressView().tint(tint).transition(.opacity) }
-                if state == .done { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(tint).transition(still ? .opacity : .scale(scale: 0.4).combined(with: .opacity)) }
-            }
-            .animation(still ? nil : Motion.touch, value: state)
-            .accessibilityElement(children: .ignore).accessibilityLabel(text)
-    }
-}
-
 extension View {
     /// Moves with what changes, unless the person prefers it not to.
     func settles<V: Equatable>(on value: V) -> some View { modifier(Settles(value: value)) }
@@ -34,7 +14,7 @@ private struct Settles<V: Equatable>: ViewModifier {
 /// Something that went wrong, said inside a form.
 struct Wrong: View {
     let text: String
-    var body: some View { Label(text, systemImage: "exclamationmark.circle").font(.subheadline).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).transition(.opacity) }
+    var body: some View { Label(text, systemImage: "exclamationmark.circle").font(.subheadline).foregroundStyle(Color.danger).fixedSize(horizontal: false, vertical: true).transition(.opacity) }
 }
 
 extension Format {

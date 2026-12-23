@@ -154,7 +154,7 @@ test('what an upload cut short left behind is cleared away', async () => {
 test('a copy that fails leaves the one there was', async () => {
   const dir = join(k.dataDir, 'backups'), name = (await jefa('POST', '/backup')).json().name
   const before = readFileSync(join(dir, name))
-  mkdirSync(join(dir, `${name}.nueva`)) // in the way
+  mkdirSync(join(dir, `${name}.${process.pid}.nueva`)) // in the way
   expect((await jefa('POST', '/backup')).statusCode).toBe(500)
   expect(readFileSync(join(dir, name)).equals(before)).toBe(true)
   expect(backups(dir)).toEqual([name])
@@ -261,7 +261,7 @@ describe('the panel', () => {
 test('a database from the version before keeps its covers', () => {
   const file = join(mkdtempSync(join(tmpdir(), 'leer-')), 'db.sqlite'), db = openDb(file)
   seedBook(db, { id: 'a', title: 'Con portada' }); seedBook(db, { id: 'b', title: 'Sin portada' })
-  db.exec("update books set cover_v = 1 where id = 'a'; drop index books_title; drop index progress_book; drop index reports_book; drop index reading_sessions_started; alter table books drop column own_cover; alter table sessions drop column device; alter table sessions drop column used_at; drop table batches")
+  db.exec("update books set cover_v = 1 where id = 'a'; drop index books_by_title; drop index books_by_author; drop index books_by_added; drop index books_by_category; drop index books_by_series; drop index books_same; alter table books drop column sort_title; alter table books drop column sort_author; create index books_category on books(category); create index books_added on books(added_at); drop index progress_book; drop index reports_book; drop index reading_sessions_started; alter table books drop column own_cover; alter table sessions drop column device; alter table sessions drop column used_at; drop table batches")
   db.pragma('user_version = 5'); db.close()
   expect(openDb(file).prepare('select id, own_cover from books order by id').all()).toEqual([{ id: 'a', own_cover: 1 }, { id: 'b', own_cover: 0 }])
 })
@@ -290,5 +290,5 @@ describe('the devices of an account', () => {
 })
 test('the server says its version to those inside', async () => {
   expect((await k.req('GET', '/about')).statusCode).toBe(401)
-  expect((await k.req('GET', '/about', k.tokens.ana)).json()).toMatchObject({ version: '2.1', database: 6 })
+  expect((await k.req('GET', '/about', k.tokens.ana)).json()).toMatchObject({ version: '2.2', database: 7 })
 })

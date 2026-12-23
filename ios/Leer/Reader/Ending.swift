@@ -6,6 +6,8 @@ struct Ending: View {
     @ObservedObject var model: ReadingModel
     let close: () -> Void
     let open: (Book) -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
         ScrollView {
@@ -19,13 +21,15 @@ struct Ending: View {
                 }
                 .multilineTextAlignment(.center)
                 if !model.highlights.isEmpty { share }
-                if let n = model.next { following(n) }
+                if let n = model.next { following(n).transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity)) }
                 VStack(spacing: 4) {
-                    Button(tr("Cerrar el libro"), action: close).buttonStyle(Filled(secondary: model.next != nil))
-                    Button(tr("Volver a la última página")) { model.ending = false }.font(.subheadline).foregroundStyle(Color.quiet).frame(minHeight: 44)
+                    Button(action: close) { Text(tr("Cerrar el libro")).frame(maxWidth: .infinity) }.buttonStyle(Filled(secondary: model.next != nil))
+                    Button(tr("Volver a la última página")) { model.ending = false }.buttonStyle(.quiet)
                 }
             }
-            .frame(maxWidth: 440).padding(.horizontal, 24).padding(.vertical, 48).frame(maxWidth: .infinity)
+            // What to read next arrives a little later.
+            .animation(still ? .easeOut(duration: 0.2) : Motion.place, value: model.next?.book.id)
+            .frame(maxWidth: 440).padding(.horizontal, 24).padding(.vertical, width == .regular ? 96 : 48).frame(maxWidth: .infinity)
         }
         .background(Color.page.ignoresSafeArea())
         .accessibilityAddTraits(.isModal)
@@ -33,8 +37,8 @@ struct Ending: View {
 
     private var share: some View {
         let n: Int = model.highlights.count
-        let text: String = Format.markdown(title: model.book.title, authors: model.book.authors, marks: Passage.inOrder(model.highlights))
-        return ShareLink(item: text) { Label(n == 1 ? tr("Compartir tu subrayado") : tr("Compartir tus \(n) subrayados"), systemImage: "square.and.arrow.up") }.buttonStyle(Filled(secondary: true))
+        let text: String = Format.markdown(title: model.book.title, authors: model.book.authors, marks: model.ordered.highlights)
+        return ShareLink(item: text) { Label(n == 1 ? tr("Compartir tu subrayado") : tr("Compartir tus \(n) subrayados"), systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }.buttonStyle(.second)
     }
 
     private func following(_ s: Suggestion) -> some View {

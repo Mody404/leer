@@ -36,6 +36,7 @@ struct HomeView: View {
     @State private var ideas: [Suggestion] = []
     @State private var ideasFor = ""
     @State private var thinking = false
+    @State private var asked = 0
     @State private var forgotten: [Book] = []
     /// What had changed when the forgotten ones were last looked for.
     @State private var forgottenAt = -1
@@ -73,7 +74,7 @@ struct HomeView: View {
                 Group { top }.padding(.bottom, Self.gap)
                 ForEach(parts, id: \.self) { p in part(p) }
                 if home != nil {
-                    Button { arranging = true } label: { Label(tr("Elegir qué sale aquí"), systemImage: "slider.horizontal.3").font(.footnote).foregroundStyle(Color.quiet).frame(maxWidth: .infinity, minHeight: 44) }
+                    Button { arranging = true } label: { Label(tr("Elegir qué sale aquí"), systemImage: "slider.horizontal.3").frame(maxWidth: .infinity) }.buttonStyle(.quiet)
                 }
             }
             .buttonStyle(.plain).padding(.vertical, 12).padding(.horizontal, 20)
@@ -81,7 +82,8 @@ struct HomeView: View {
         .background(Color.page)
         .navigationTitle(tr("Leyendo"))
         .toolbar {
-            ToolbarItemGroup(placement: .navigationBarTrailing) { if wide != .regular { ways } }
+            // On an iPad they have room to say what they are.
+            ToolbarItemGroup(placement: .navigationBarTrailing) { if wide == .regular { ways.labelStyle(.titleAndIcon) } else { ways } }
         }
         .sheet(isPresented: $arranging) { ArrangeHome(saved: $saved) }
         .refreshable { await load(again: true) }
@@ -93,12 +95,10 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var top: some View {
-        // On an iPad these have room to say what they are.
-        if wide == .regular { HStack(spacing: 10) { ways.labelStyle(.titleAndIcon).font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(minHeight: 40).foregroundStyle(Color.ink).background(Color.surface, in: Corners.pill) } }
         if !problem.isEmpty { Trouble(text: problem) { await load() } }
         if home == nil && pending == nil && problem.isEmpty { placeholder }
         if let first = current.first {
-            if beside { HStack(alignment: .top, spacing: 16) { hero(first); goalCard(tall: true).frame(width: 260) }.fixedSize(horizontal: false, vertical: true) } else { hero(first) }
+            if beside { HStack(alignment: .top, spacing: 16) { hero(first); goalCard(tall: true).frame(width: 280) }.fixedSize(horizontal: false, vertical: true) } else { hero(first) }
         }
         if home != nil, current.isEmpty { empty }
         if !hintsSeen, home != nil { hints }
@@ -110,61 +110,19 @@ struct HomeView: View {
     }
     @ViewBuilder private func block(_ p: HomePart) -> some View {
         switch p {
-        case .current:
-            if !others.isEmpty {
-                row(tr("También en curso")) {
-                    ForEach(others) { b in
-                        NavigationLink(value: b) { VStack(spacing: 8) { Cover(book: b); Meter(value: progress(b)).frame(width: 104) } }.bookMenu(b).accessibilityValue(Format.percent(progress(b)))
-                    }
-                }
-            }
+        case .current: if !others.isEmpty { row(tr("También en curso")) { shelf(others, meter: true) } }
         case .goal: if home != nil, !beside { goalCard(tall: false) }
-        case .wished:
-            if !model.wished.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    NavigationLink(value: Room.wished) { heading(tr("Quiero leer"), more: true) }
-                    covers { ForEach(model.wished.prefix(15)) { b in NavigationLink(value: b) { Cover(book: b) }.bookMenu(b) } }
-                }
-            }
-        case .series:
-            if !sequels.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    NavigationLink(value: Room.auto(.sequels)) { heading(tr("Sigue tus series"), more: true) }
-                    covers {
-                        ForEach(sequels) { b in
-                            NavigationLink(value: b) {
-                                VStack(alignment: .leading, spacing: 8) { Cover(book: b); Text(b.series ?? "").font(.caption).foregroundStyle(Color.quiet).lineLimit(2).multilineTextAlignment(.leading).frame(width: 104, alignment: .leading) }
-                            }
-                            .bookMenu(b) { leaveOut(b) }
-                        }
-                    }
-                }
-            }
+        case .wished: if !model.wished.isEmpty { row(tr("Quiero leer"), to: .wished) { shelf(Array(model.wished.prefix(15))) } }
+        case .series: if !sequels.isEmpty { row(tr("Sigue tus series"), to: .auto(.sequels)) { shelf(sequels, note: { $0.series ?? "" }, notForMe: leaveOut) } }
         case .ideas: ideasRow
-        case .forgotten:
-            if !forgotten.isEmpty {
-                row(tr("Los dejaste a medias")) {
-                    ForEach(forgotten) { b in
-                        NavigationLink(value: b) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Cover(book: b)
-                                Meter(value: progress(b)).frame(width: 104)
-                                if let at = b.readAt { Text(Date(timeIntervalSince1970: at / 1000).formatted(.relative(presentation: .numeric).locale(Language.locale))).font(.caption).foregroundStyle(Color.quiet).lineLimit(2).frame(width: 104, alignment: .leading) }
-                            }
-                        }.bookMenu(b)
-                    }
-                }
-            }
+        case .forgotten: if !forgotten.isEmpty { row(tr("Los dejaste a medias")) { shelf(forgotten, meter: true, note: Self.since) } }
         case .surprise:
             if home != nil {
-                Button { surprise() } label: { Label(choosing ? tr("Buscando…") : tr("Sorpréndeme con un libro"), systemImage: "shuffle").frame(maxWidth: .infinity) }
-                    .buttonStyle(Filled(secondary: true)).disabled(choosing)
+                Act(text: tr("Sorpréndeme con un libro"), icon: "shuffle", kind: .second, wide: true, state: choosing ? .going : .nothing) { surprise() }
             }
         case .quote, .mine: EmptyView()
         case .new:
-            if let new = home?.recentlyAdded, !new.isEmpty {
-                row(tr("Recién llegados")) { ForEach(new) { b in NavigationLink(value: b) { Cover(book: b) }.bookMenu(b) } }
-            }
+            if let new = home?.recentlyAdded, !new.isEmpty { row(tr("Recién llegados")) { shelf(new) } }
         }
     }
 
@@ -183,16 +141,18 @@ struct HomeView: View {
 
     private var empty: some View {
         Blank(icon: "book", title: tr("Aún no has empezado ningún libro"), text: tr("Elige uno en la Biblioteca.")) {
-            Button(tr("Ver la Biblioteca")) { model.tab = .library }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
+            Button(tr("Ver la Biblioteca")) { model.tab = .library }.buttonStyle(.main).padding(.top, 6)
         }
     }
 
     private var hints: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            hint("hand.tap", tr("Al leer, toca dos veces la página para ver los ajustes, el índice y la búsqueda."))
-            hint("highlighter", tr("Mantén el dedo sobre una palabra para subrayar o añadir una nota."))
-            hint("book.closed", tr("Mantén el dedo sobre una portada para descargarla o guardarla en Quiero leer."))
-            Button(tr("Entendido")) { withAnimation { hintsSeen = true } }.font(.subheadline.weight(.semibold)).frame(minHeight: 36)
+        VStack(alignment: .leading, spacing: 8) {
+            Beside {
+                hint("hand.tap", tr("Al leer, toca dos veces la página para ver los ajustes, el índice y la búsqueda."))
+                hint("highlighter", tr("Mantén el dedo sobre una palabra para subrayar o añadir una nota."))
+                hint("book.closed", tr("Mantén el dedo sobre una portada para descargarla o guardarla en Quiero leer."))
+            }
+            Button(tr("Entendido")) { withAnimation(.easeOut(duration: 0.25)) { hintsSeen = true } }.buttonStyle(.quiet)
         }
         .card()
     }
@@ -201,6 +161,7 @@ struct HomeView: View {
             Image(systemName: icon).foregroundStyle(Color.leaf).frame(width: 24).accessibilityHidden(true)
             Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func hero(_ b: Book) -> some View {
@@ -209,12 +170,12 @@ struct HomeView: View {
         return layout {
             NavigationLink(value: b) { Cover(book: b, width: wide == .regular ? 150 : 116) }.buttonStyle(Pressed()).bookMenu(b)
             VStack(alignment: .leading, spacing: 6) {
-                Text(b.title).font(.title(.title3)).lineLimit(3)
+                Text(b.title).font(.title(wide == .regular ? .title : .title3)).lineLimit(3)
                 Text(b.authors.joined(separator: ", ")).font(.subheadline).foregroundStyle(Color.quiet).lineLimit(2)
                 Spacer(minLength: 6)
                 HStack(spacing: 10) { Meter(value: progress(b)); Text(Format.percent(progress(b))).font(.footnote).monospacedDigit().foregroundStyle(Color.quiet).rolls(on: progress(b)) }
                 if let f = forecast, f.book == b.id { Text(f.left.time).font(.footnote).foregroundStyle(Color.quiet) }
-                Button { model.read(b) } label: { Label(tr("Continuar"), systemImage: "book.fill") }.buttonStyle(Filled()).padding(.top, 6)
+                Button { model.read(b) } label: { Label(tr("Continuar"), systemImage: "book.fill") }.buttonStyle(.main).padding(.top, 6)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -241,8 +202,8 @@ struct HomeView: View {
                     if streak > 0 { Text(streakText).font(.footnote).foregroundStyle(Color.quiet) }
                 }
                 .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                WeekChart(days: week, goal: goal * 60).frame(maxWidth: tall ? .infinity : 128).frame(height: tall ? 92 : 58)
+                if tall { WeekChart(days: week, goal: goal * 60).frame(minHeight: 92, maxHeight: .infinity) }
+                else { Spacer(minLength: 0); WeekChart(days: week, goal: goal * 60).frame(maxWidth: column ? .infinity : 150).frame(height: column ? 92 : 62) }
             }
             .contentShape(Rectangle())
         }
@@ -264,20 +225,10 @@ struct HomeView: View {
                 HStack {
                     heading(tr("Para ti"), more: false)
                     Spacer()
-                    Button { Task { await think(again: true) } } label: { Image(systemName: "arrow.clockwise").foregroundStyle(Color.quiet).frame(width: 44, height: 32).contentShape(Rectangle()) }
-                        .disabled(thinking).opacity(thinking ? 0.4 : 1).accessibilityLabel(tr("Otras sugerencias"))
+                    Button { Task { await think(again: true) } } label: { Label(tr("Otras sugerencias"), systemImage: "arrow.clockwise") }
+                        .buttonStyle(.icon).disabled(thinking).padding(.vertical, -10).padding(.trailing, -10)
                 }
-                covers {
-                    ForEach(ideas) { i in
-                        NavigationLink(value: i.book) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Cover(book: i.book, width: 120)
-                                Text(i.reason).font(.caption).foregroundStyle(Color.quiet).lineLimit(2).multilineTextAlignment(.leading).frame(width: 120, alignment: .leading)
-                            }
-                        }
-                        .bookMenu(i.book) { dismiss(i) }
-                    }
-                }
+                shelf(ideas.map(\.book), cover: 120, note: { b in ideas.first { $0.book.id == b.id }?.reason ?? "" }) { b in if let i = ideas.first(where: { $0.book.id == b.id }) { dismiss(i) } }
             }
         } else if thinking {
             VStack(alignment: .leading, spacing: 12) { heading(tr("Para ti"), more: false); GhostRow(width: 120) }
@@ -285,12 +236,44 @@ struct HomeView: View {
     }
 
     private func heading(_ title: String, more: Bool) -> some View { Heading(title: title, more: more) }
-    private func covers(@ViewBuilder _ content: () -> some View) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) { LazyHStack(alignment: .top, spacing: 16) { content() }.buttonStyle(Pressed()).padding(.horizontal, 20).padding(.bottom, 14) }
-            .padding(.horizontal, -20)
+    private static func since(_ b: Book) -> String {
+        b.readAt.map { Date(timeIntervalSince1970: $0 / 1000).formatted(.relative(presentation: .numeric).locale(Language.locale)) } ?? ""
     }
-    private func row(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 12) { heading(title, more: false); covers(content) }
+    private func row(_ title: String, to room: Room? = nil, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let room { NavigationLink(value: room) { heading(title, more: true) }.buttonStyle(Pressed()) } else { heading(title, more: false) }
+            content()
+        }
+    }
+    /// Covers to go through sideways. A handful of them on an iPad would leave the row empty: there each one says what it is beside its cover.
+    @ViewBuilder private func shelf(_ list: [Book], cover: CGFloat = 104, meter: Bool = false, note: @escaping (Book) -> String = { _ in "" }, notForMe: ((Book) -> Void)? = nil) -> some View {
+        if wide == .regular, list.count <= 4, !letters.isAccessibilitySize {
+            let columns = list.count == 1 ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 300), spacing: 14)]
+            LazyVGrid(columns: columns, spacing: 14) {
+                ForEach(list) { b in
+                    NavigationLink(value: b) { HomeTile(book: b, note: note(b), progress: meter ? progress(b) : nil) }
+                        .buttonStyle(Pressed()).bookMenu(b, notForMe: notForMe.map { f in { f(b) } })
+                }
+            }
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 16) {
+                    ForEach(list) { b in
+                        NavigationLink(value: b) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Cover(book: b, width: cover)
+                                if meter { Meter(value: progress(b)).frame(width: cover) }
+                                if !note(b).isEmpty { Text(note(b)).font(.caption).foregroundStyle(Color.quiet).lineLimit(2).multilineTextAlignment(.leading).frame(width: cover, alignment: .leading) }
+                            }
+                        }
+                        .buttonStyle(Pressed()).bookMenu(b, notForMe: notForMe.map { f in { f(b) } })
+                        .accessibilityValue(meter ? Format.percent(progress(b)) : "")
+                    }
+                }
+                .padding(.horizontal, 20).padding(.bottom, 14)
+            }
+            .padding(.horizontal, -20)
+        }
     }
 
     // MARK: Loading
@@ -340,7 +323,7 @@ struct HomeView: View {
             withAnimation(.easeOut(duration: 0.2)) { home = h; problem = "" }
             seen = (changes, Date())
             // At once: a moment later someone else may have signed in, and the file would be theirs.
-            try? JSONEncoder().encode(h).write(to: model.file("inicio"), options: .atomic)
+            Scribe.shared.write(to: model.file("inicio")) { try? JSONEncoder().encode(h) }
             await loadTime()
             await loadRest(again: again)
         } catch is CancellationError {} catch let e as URLError where e.code == .cancelled {} catch {
@@ -365,7 +348,7 @@ struct HomeView: View {
 
     /// Suggestions cost the server a good few questions: they are asked for once a day, or when what is being read changes.
     private func think(again: Bool) async {
-        guard parts.contains(.ideas), let api = model.api, let store = model.store, !thinking else { return }
+        guard parts.contains(.ideas), let api = model.api, let store = model.store else { return }
         if again { turn += 1 }
         let day = turn == 0 ? Day.today() : "\(Day.today())-\(turn)"
         let tastes = await store.tastes()
@@ -374,19 +357,22 @@ struct HomeView: View {
         let ups: String = tastes.liked.map(\.id).joined(separator: ","), downs: String = tastes.disliked.map(\.id).joined(separator: ",")
         let key: String = "\(day)\(reading)+\(ups)-\(downs)/\(model.tastesChanged)"
         guard again || key != ideasFor else { return }
+        // One that was left half way may still be ending: it has no say in this one.
+        asked += 1
+        let mine = asked
         thinking = true
-        defer { thinking = false }
+        defer { if mine == asked { thinking = false } }
         do {
             let hidden = await store.hiddenSuggestions()
             let list = try await api.suggestions(day: day, hidden: hidden, tastes: tastes)
-            guard !Task.isCancelled else { return } // half of the answers
+            guard !Task.isCancelled, mine == asked else { return } // half of the answers
             withAnimation(.easeOut(duration: 0.2)) { ideas = list }
             ideasFor = key
             keepIdeas()
             if again { Haptic.tap() }
         } catch { if again, !Task.isCancelled { model.say(model.message(error)) } }
     }
-    private func keepIdeas() { try? JSONEncoder().encode(Ideas(key: ideasFor, list: ideas)).write(to: model.file("ideas"), options: .atomic) }
+    private func keepIdeas() { let now = Ideas(key: ideasFor, list: ideas); Scribe.shared.write(to: model.file("ideas")) { try? JSONEncoder().encode(now) } }
 
     private func dismiss(_ s: Suggestion) {
         withAnimation(.easeOut(duration: 0.2)) { ideas.removeAll { $0.id == s.id } }
@@ -429,17 +415,17 @@ private struct WeekChart: View {
                     HStack(alignment: .bottom, spacing: 6) {
                         ForEach(days, id: \.day) { d in
                             RoundedRectangle(cornerRadius: 3)
-                                .fill(d.seconds >= goal ? Color.leaf : Color.leaf.opacity(0.35))
+                                .fill(d.seconds == 0 ? Color.soft : d.seconds >= goal ? Color.leaf : Color.leaf.opacity(0.45))
                                 .frame(maxWidth: .infinity)
                                 .frame(height: max(3, g.size.height * CGFloat(Double(d.seconds) / top)))
                         }
                     }
-                    .frame(height: g.size.height, alignment: .bottom).springs(on: goal)
+                    .frame(height: g.size.height, alignment: .bottom).springs(on: goal).springs(on: days.map(\.seconds))
                     Path { p in p.move(to: CGPoint(x: 0, y: line)); p.addLine(to: CGPoint(x: g.size.width, y: line)) }
                         .stroke(Color.quiet.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
                 }
             }
-            HStack(spacing: 6) { ForEach(days, id: \.day) { d in Text(initial(d.day)).font(.system(size: 10)).foregroundStyle(Color.quiet).frame(maxWidth: .infinity) } }
+            HStack(spacing: 6) { ForEach(days, id: \.day) { d in Text(initial(d.day)).font(.caption2).dynamicTypeSize(...DynamicTypeSize.xxLarge).foregroundStyle(d.day == days.last?.day ? Color.ink : Color.quiet).frame(maxWidth: .infinity) } }
         }
         .accessibilityHidden(true)
     }
@@ -520,6 +506,27 @@ struct BookLine: View {
     }
 }
 
+/// A book in a block of its own, with room for what it is and how far along.
+private struct HomeTile: View {
+    let book: Book
+    var note = ""
+    var progress: Double?
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            Cover(book: book, width: 76).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(book.title).font(.title(.headline)).lineLimit(2)
+                Text(book.authors.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet).lineLimit(1)
+                if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(Color.quiet).lineLimit(2) }
+                Spacer(minLength: 0)
+                if let progress { HStack(spacing: 10) { Meter(value: progress); Text(Format.percent(progress)).font(.caption).monospacedDigit().foregroundStyle(Color.quiet) } }
+            }
+            .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .card(tall: true)
+    }
+}
+
 /// Something underlined some time ago, to come across it again.
 private struct QuoteOfTheDay: View {
     @EnvironmentObject private var model: AppModel
@@ -543,21 +550,24 @@ private struct QuoteOfTheDay: View {
                     }
                     .buttonStyle(.plain).accessibilityHint(tr("Abre el libro por aquí"))
                     HStack(spacing: 4) {
-                        Button { turn += 1; Haptic.tap() } label: { Image(systemName: "arrow.clockwise").frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel(tr("Otra frase"))
-                        if let picture { ShareLink(item: picture, preview: SharePreview(book.title, image: picture)) { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44) }.accessibilityLabel(tr("Compartir la frase")) }
+                        Button { turn += 1; Haptic.tap() } label: { Label(tr("Otra frase"), systemImage: "arrow.clockwise") }
+                        if let picture { ShareLink(item: picture, preview: SharePreview(book.title, image: picture)) { Label(tr("Compartir la frase"), systemImage: "square.and.arrow.up") } }
                     }
-                    .buttonStyle(.plain).foregroundStyle(Color.quiet).padding(.leading, -12).padding(.bottom, -8)
+                    .buttonStyle(.icon).padding(.leading, -12).padding(.bottom, -8)
                 }
                 .frame(maxWidth: 640, alignment: .leading).card().padding(.bottom, HomeView.gap)
             }
         }
         .task(id: "\(model.changes)-\(turn)") {
-            let all = await model.store?.highlights() ?? []
-            guard let m = Quote.ofTheDay(all, day: Day.today(), after: turn) else { if !Task.isCancelled { mark = nil }; return }
+            guard let m = await model.store?.quote(day: Day.today(), after: turn) else { if !Task.isCancelled { mark = nil }; return }
             guard let b = await model.book(m.bookId) else { return }
             guard !Task.isCancelled else { return }
+            if m.id != mark?.id || m.text != mark?.text { picture = nil }
             withAnimation(.easeOut(duration: 0.2)) { mark = m; book = b }
-            picture = QuoteCard.picture(text: m.text ?? "", book: b, dark: scheme == .dark)
+        }
+        // Drawn apart: only when the words or the light change.
+        .task(id: "\(mark?.id ?? "")-\(mark?.text ?? "")-\(scheme == .dark)") {
+            if let mark, let book { picture = QuoteCard.picture(text: mark.text ?? "", book: book, dark: scheme == .dark) }
         }
     }
 }
@@ -566,15 +576,23 @@ private struct QuoteOfTheDay: View {
 private struct NewsOfMine: View {
     let books: [Book]
     @EnvironmentObject private var model: AppModel
+    @Environment(\.horizontalSizeClass) private var wide
     @State private var shown: [Book] = []
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !shown.isEmpty {
                 Heading(title: tr("Novedades de tus autores")).padding(.bottom, 12)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 16) { ForEach(shown) { b in NavigationLink(value: b) { Cover(book: b) }.buttonStyle(Pressed()).bookMenu(b) } }.padding(.horizontal, 20).padding(.bottom, 14)
+                if wide == .regular, shown.count <= 4 {
+                    LazyVGrid(columns: shown.count == 1 ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 300), spacing: 14)], spacing: 14) {
+                        ForEach(shown) { b in NavigationLink(value: b) { HomeTile(book: b) }.buttonStyle(Pressed()).bookMenu(b) }
+                    }
+                    .padding(.bottom, HomeView.gap)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 16) { ForEach(shown) { b in NavigationLink(value: b) { Cover(book: b) }.buttonStyle(Pressed()).bookMenu(b) } }.padding(.horizontal, 20).padding(.bottom, 14)
+                    }
+                    .padding(.horizontal, -20).padding(.bottom, HomeView.gap)
                 }
-                .padding(.horizontal, -20).padding(.bottom, HomeView.gap)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

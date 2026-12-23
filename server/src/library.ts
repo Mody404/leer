@@ -42,6 +42,8 @@ const plain = (s: string) => cleanText(s.replace(/<!\[CDATA\[|\]\]>/g, '').repla
   }).replace(/<[^>]+>/g, ' '))
 const attr = (tag: string, name: string) => plain(new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`, 'i').exec(tag)?.[1] ?? '')
 
+/** The index of a book is text: one of more than this is not one. */
+const INDEX_MOST = 8 * 1_048_576
 export interface Inside { title?: string; authors: string[]; description?: string; language?: string; year?: string; series?: string; cover?: Buffer }
 
 /** What an epub says about itself. Throws, with the reason in plain words, when it could not be read. */
@@ -51,8 +53,8 @@ export function lookInside(file: string): Inside {
   try {
     let opf: string, base: string
     try {
-      const path = attr(/<rootfile\s[^>]*>/i.exec(zip.read('META-INF/container.xml').toString('utf8'))?.[0] ?? '', 'full-path')
-      opf = zip.read(path).toString('utf8'); base = posix.dirname(path)
+      const path = attr(/<rootfile\s[^>]*>/i.exec(zip.read('META-INF/container.xml', INDEX_MOST).toString('utf8'))?.[0] ?? '', 'full-path')
+      opf = zip.read(path, INDEX_MOST).toString('utf8'); base = posix.dirname(path)
     } catch { throw new Error('No es un epub válido: le falta el índice') }
     const all = (tag: string) => [...opf.matchAll(new RegExp(`<(?:dc:)?${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:dc:)?${tag}>`, 'gi'))].map(m => plain(m[1])).filter(Boolean)
     const metas = [...opf.matchAll(/<meta\s[^>]*>/gi)].map(m => m[0]), items = [...opf.matchAll(/<(?:opf:)?item\s[^>]*>/gi)].map(m => m[0])

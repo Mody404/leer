@@ -4,7 +4,8 @@ import { z } from 'zod'
 import type { BookRequest, Recommendation } from '../../../shared/api'
 import type { Ctx } from '../app'
 import { HttpError, ValidationError } from '../errors'
-import { note } from '../library'
+import { first, note } from '../library'
+import { sortKey } from '../order'
 import { ftsQuery, summariesByIds } from './catalog'
 
 const Id = z.string().min(1).max(64)
@@ -23,7 +24,8 @@ const Answer = z.object({ status: z.enum(['pending', 'done', 'refused']), reply:
 const RecommendBody = z.object({ id: Id, to: z.number().int(), bookId: Id, note: z.string().max(500).optional() })
 const OwnBody = z.object({ base: z.number().int().nonnegative(), data: z.record(z.string(), z.unknown()) })
 const MOST_PENDING = 50
-const OWN_LIMIT = 4 * 1_048_576
+const OWN_LIMIT = 16 * 1_048_576
+const JSON_TYPE = 'application/json; charset=utf-8'
 
 const fold = (s: string) => (s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')
 /** "Olmo, Marcos" and "Marcos Olmo" are the same person. */
@@ -33,13 +35,15 @@ const people = (names: string[]) => new Set(names.flatMap(n => fold(n).split(' '
 function arrived(db: Database.Database, title: string, authors: string[]): string | undefined {
   const query = ftsQuery(title)
   if (!query) return undefined
-  const rows = db.prepare('select b.id, b.title, b.authors from books_fts f join books b on b.rowid = f.rowid where books_fts match ? and b.missing = 0 limit 200').all(query) as any[]
   const wanted = people(authors)
-  return rows.find(r => {
+  const its = (r: any) => {
     if (fold(r.title) !== fold(title)) return false
-    const its = people(JSON.parse(r.authors))
-    return !wanted.size || [...wanted].filter(w => its.has(w)).length >= Math.min(2, wanted.size, its.size || 1)
-  })?.id
+    const names = people(JSON.parse(r.authors))
+    return !wanted.size || [...wanted].filter(w => names.has(w)).length >= Math.min(2, wanted.size, names.size || 1)
+  }
+  // Those called just so first: words in many titles could leave it out of the ones looked at.
+  const same = (db.prepare('select id, title, authors from books where missing = 0 and sort_title = ?').all(sortKey(title)) as any[]).find(its)
+  return (same ?? (db.prepare('select b.id, b.title, b.authors from books_fts f join books b on b.rowid = f.rowid where books_fts match ? and b.missing = 0 limit 200').all(query) as any[]).find(its))?.id
 }
 
 export default function socialRoutes(app: FastifyInstance, { db, auth }: Ctx) {
@@ -99,15 +103,25 @@ export default function socialRoutes(app: FastifyInstance, { db, auth }: Ctx) {
   })
 
   // Lists, stars, words and tastes. The app makes sense of them; here they are only kept.
+  const version = (user: number) => (db.prepare('select version from own where user_id = ?').pluck().get(user) as number | undefined) ?? 0
+  /** As it is kept, without going through it: it may be long. */
   const own = (user: number) => {
-    const r = db.prepare('select version, json from own where user_id = ?').get(user) as any
-    return r ? { version: r.version as number, data: JSON.parse(r.json) } : { version: 0, data: null }
+    const r = db.prepare('select version, json from own where user_id = ?').get(user) as { version: number; json: string } | undefined
+    return `{"version":${r?.version ?? 0},"data":${r?.json ?? 'null'}}`
   }
-  app.get('/own', pre, async req => own(req.user.id))
-  app.put('/own', { ...pre, bodyLimit: OWN_LIMIT }, async (req, reply) => {
-    const body = OwnBody.parse(req.body), now = own(req.user.id)
+  app.get('/own', pre, async (req, reply) => {
+    // Whoever says which one they have only gets another.
+    const { have } = first(req.query), now = version(req.user.id)
+    if (have && /^\d+$/.test(have) && Number(have) === now) return { version: now, data: null }
+    return reply.type(JSON_TYPE).send(own(req.user.id))
+  })
+  app.put('/own', {
+    ...pre, bodyLimit: OWN_LIMIT,
+    errorHandler: (e: any, _req, reply) => { if (e.statusCode === 413) reply.status(413).send({ message: 'Tus listas y opiniones ocupan demasiado' }); else throw e },
+  }, async (req, reply) => {
+    const body = OwnBody.parse(req.body), now = { version: version(req.user.id) }
     // Another device wrote first: it gets what there is, to put both together.
-    if (now.version !== body.base) return reply.status(409).send(now)
+    if (now.version !== body.base) return reply.status(409).type(JSON_TYPE).send(own(req.user.id))
     db.prepare(`insert into own(user_id, json, version, updated_at) values (?,?,?,?)
       on conflict(user_id) do update set json = excluded.json, version = excluded.version, updated_at = excluded.updated_at`)
       .run(req.user.id, JSON.stringify(body.data), now.version + 1, Date.now())

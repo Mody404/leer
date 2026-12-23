@@ -34,15 +34,15 @@ export class Zip {
       i += 46 + name + rest
     }
   }
-  read(name: string): Buffer {
+  read(name: string, most = MOST): Buffer {
     const e = this.entries.get(name)
     if (!e) throw new Error(`falta ${name}`)
-    if (e.size > MOST || e.packed > MOST) throw new Error('demasiado grande')
+    if (e.size > most || e.packed > most) throw new Error('demasiado grande')
     const head = this.bytes(e.at, 30)
     if (head.readUInt32LE(0) !== 0x04034b50) throw new Error('incompleto')
     const data = this.bytes(e.at + 30 + head.readUInt16LE(26) + head.readUInt16LE(28), e.packed)
     if (e.method === 0) return data
     if (e.method !== 8) throw new Error('compresión desconocida')
-    return inflateRawSync(data, { maxOutputLength: MOST })
+    return inflateRawSync(data, { maxOutputLength: most })
   }
 }

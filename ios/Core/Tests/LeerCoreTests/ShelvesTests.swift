@@ -82,4 +82,43 @@ final class ShelvesTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(Tone.contrast(Tone.readable(0x101030, on: 0x161615), 0x161615), 3.5)
         XCTAssertEqual(Tone.over(0xF6C945), 0x141414); XCTAssertEqual(Tone.over(0x2F6B47), 0xFFFFFF)
     }
+
+    // MARK: The order of titles, and what a newer server can do
+
+    func testTitlesInTheOrderPeopleExpect() {
+        XCTAssertEqual(["Zorro", "¿Quién?", "Ébano", "…¡Ay!", "ñu", "Élite 2", "¿?"].map(Titles.order), ["zorro", "quien?", "ebano", "ay!", "nu", "elite 2", "¿?"])
+        let list = ["Zorro", "¿Quién mató a Ana?", "Ébano", "Casa", "Tomo 10", "Tomo 9", "Élite"].enumerated().map { book("\($0)", $1) }
+        XCTAssertEqual(Query().answer(from: list).map(\.title), ["Casa", "Ébano", "Élite", "¿Quién mató a Ana?", "Tomo 9", "Tomo 10", "Zorro"])
+    }
+    func testLettersInAServerThatSortsAsPeopleDo() async throws {
+        var titles = (0..<500).map { "\(["Árbol", "Casa", "¿Dónde", "Élite", "Mar", "Ñandú", "Óxido", "Zorro"][$0 % 8]) \(String(format: "%03d", $0))" }
+        titles.sort { Titles.order($0).unicodeScalars.lexicographicallyPrecedes(Titles.order($1).unicodeScalars) }
+        let all = titles.enumerated().map { book("\($0)", $1) }
+        let page: @Sendable (Int) async throws -> BookPage = { p in
+            var r = BookPage(items: Array(all.dropFirst(p * 60).prefix(60)), total: all.count, page: p); r.can = ["fold", "format"]; return r
+        }
+        for (l, start) in [("A", "Árbol"), ("B", "Casa"), ("D", "¿Dónde"), ("E", "Élite"), ("N", "Ñandú"), ("O", "Óxido"), ("P", "Zorro")] {
+            let s = try await Alphabet.find(l, page: page)
+            XCTAssertTrue(s?.items.first?.title.hasPrefix(start) == true, "\(l): \(s?.items.first?.title ?? "nada")")
+        }
+    }
+    func testFormatAndStatusTogether() {
+        var a = book("a", "Uno"), b = book("b", "Dos"), c = book("c", "Tres")
+        a.format = .pdf; b.format = .pdf; b.progress = 0.4; c.progress = 0.4
+        var q = Query(); q.format = .pdf
+        XCTAssertEqual(q.answer(from: [a, b, c]).map(\.id), ["b", "a"])
+        q.status = .inProgress; XCTAssertEqual(q.answer(from: [a, b, c]).map(\.id), ["b"])
+        XCTAssertFalse(q.fits(progress: 1, finished: true)); XCTAssertTrue(q.fits(progress: 0.1, finished: false)); XCTAssertFalse(q.fits(progress: nil, finished: nil))
+    }
+    func testStacksLetGoOfABook() {
+        var s = Stacks([book("1", "Mar", "Ana"), book("2", "Mar", "Ana"), book("3", "Sol", "Ana")])
+        s.remove(["1", "9"]); XCTAssertEqual(s.list.map(\.id), ["2", "3"]); XCTAssertFalse(s.contains("1")); XCTAssertTrue(s.contains("3"))
+        s.add([book("1", "Mar", "Ana")]); XCTAssertEqual(s.list.count, 2); XCTAssertEqual(s.list[0].copies.count, 2)
+    }
+    func testTheQuickWayFoldsTheSame() {
+        for t in ["", "  ", "El Faro", "a-b_c: D (2)", "¿Quién?", "Ángel 3", "--x--", "O'Neill"] {
+            let slow = t.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+            XCTAssertEqual(Titles.fold(t), slow)
+        }
+    }
 }

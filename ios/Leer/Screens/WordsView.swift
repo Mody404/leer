@@ -23,7 +23,8 @@ struct WordsView: View {
     }
 
     var body: some View {
-        List {
+        let shown = self.shown // once, and not for each part of the screen
+        return List {
             if !words.isEmpty {
                 Section {
                     Button { reviewing = true } label: { Label(toReview.isEmpty ? tr("Te las sabes todas") : toReview.count == 1 ? tr("Repasar 1 palabra") : tr("Repasar \(toReview.count) palabras"), systemImage: "rectangle.on.rectangle.angled").frame(maxWidth: .infinity) }
@@ -77,7 +78,8 @@ struct WordsView: View {
         }
         .contextMenu {
             Button { change { await $0.setWordKnown(w.id, !w.known) } } label: { Label(w.known ? tr("Volver a repasarla") : tr("Me la sé"), systemImage: w.known ? "arrow.uturn.backward" : "checkmark") }
-            Button(role: .destructive) { change { await $0.removeWord(w.id) } } label: { Label(tr("Borrar"), systemImage: "trash") }
+            Button { UIPasteboard.general.string = w.text; Haptic.tap() } label: { Label(tr("Copiar"), systemImage: "doc.on.doc") }
+            MenuErase(text: tr("Borrar")) { change { await $0.removeWord(w.id) } }
         }
     }
 
@@ -87,9 +89,13 @@ struct WordsView: View {
     private func load() async {
         words = await model.store?.words() ?? []
         ready = true
-        let all: [(text: String, sentence: String, book: String)] = words.map { (text: $0.text, sentence: $0.sentence, book: $0.bookTitle) }
-        let to = FileManager.default.temporaryDirectory.appendingPathComponent(tr("Mis palabras.md"))
-        do { try Data(Notes.words(all).utf8).write(to: to, options: .atomic); file = to } catch { file = nil }
+        // Not here: with many words it takes a while, and the screen would stop.
+        let all = words, to = FileManager.default.temporaryDirectory.appendingPathComponent(tr("Mis palabras.md"))
+        let done = await Task.detached(priority: .utility) {
+            let list: [(text: String, sentence: String, book: String)] = all.map { (text: $0.text, sentence: $0.sentence, book: $0.bookTitle) }
+            do { try Data(Notes.words(list).utf8).write(to: to, options: .atomic); return true } catch { return false }
+        }.value
+        file = done ? to : nil
     }
 }
 struct Term: Identifiable { let id: String }

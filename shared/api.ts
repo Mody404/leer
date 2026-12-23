@@ -12,7 +12,8 @@ export interface BookSummary {
   readAt?: number
 }
 export interface BookDetail extends BookSummary { description?: string; language?: string; year?: string; sizeBytes: number }
-export interface Page<T> { items: T[]; total: number; page: number }
+/** `can`: what this server does with a list that earlier ones did not. */
+export interface Page<T> { items: T[]; total: number; page: number; can?: string[] }
 export interface Position { location: string; progress: number; updatedAt: number; finished: boolean }
 export const HIGHLIGHT_COLORS = ['amarillo', 'verde', 'azul', 'rosa'] as const
 export type HighlightColor = (typeof HIGHLIGHT_COLORS)[number]

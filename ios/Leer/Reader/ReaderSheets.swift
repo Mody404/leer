@@ -26,39 +26,41 @@ struct MarkSheet: View {
                     }
                 }
                 if mark.location.hasPrefix("{") {
-                    ScrollView(.horizontal, showsIndicators: false) {
+                    ScrollViewReader { strip in ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             ForEach(HighlightStyle.allCases, id: \.self) { s in
-                                Button { mark.style = s; UserDefaults.standard.set(s.rawValue, forKey: "estilo"); model.put(mark) } label: {
+                                Button { mark.style = s; withAnimation(still ? nil : Motion.place) { strip.scrollTo(s, anchor: .center) }; UserDefaults.standard.set(s.rawValue, forKey: "estilo"); model.put(mark) } label: {
                                     VStack(spacing: 8) { StyleSample(style: s, color: mark.color ?? .amarillo); Text(s.name).font(.caption2) }
                                         .padding(.horizontal, 10).frame(minWidth: 78, minHeight: 66)
                                         .background { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.gray.opacity(0.3), lineWidth: 1) }
                                         .overlay { Ring(on: mark.style == s, name: "estilo", space: ring, shape: RoundedRectangle(cornerRadius: 12), width: 2) }.contentShape(Rectangle())
-                                }.buttonStyle(Springy()).accessibilityLabel(tr("Estilo \(s.name)")).accessibilityAddTraits(mark.style == s ? .isSelected : [])
+                                }.buttonStyle(Springy()).accessibilityLabel(tr("Estilo \(s.name)")).accessibilityAddTraits(mark.style == s ? .isSelected : []).id(s)
                             }
                         }.padding(.horizontal, 24)
                     }.padding(.horizontal, -24)
+                    // There are more than fit: the one it has must be in sight.
+                    .onAppear { strip.scrollTo(mark.style, anchor: .center) } }
                 }
-                HStack {
+                HStack(spacing: 8) {
                     action(tr("Nota"), "square.and.pencil") { model.panel = .note(mark) }
                     Menu {
                         Button(tr("Solo el texto")) { copy(mark.text ?? "") }
                         Button(tr("Con el libro y el autor")) { copy(Passage.quote(mark.text ?? "", title: model.book.title, authors: model.book.authors)) }
                     } label: { label(tr("Copiar"), "doc.on.doc") }.buttonStyle(.plain).accessibilityLabel(tr("Copiar"))
-                    if let card {
-                        ShareLink(item: card, preview: SharePreview(model.book.title, image: card)) { label(tr("Imagen"), "photo") }.buttonStyle(.plain)
-                    }
-                    action(tr("Quitar"), "trash") { model.takeAway(mark); dismiss() }
+                    // Its place is kept while the picture is made, or the others would jump aside.
+                    if let card { ShareLink(item: card, preview: SharePreview(model.book.title, image: card)) { label(tr("Imagen"), "photo") }.buttonStyle(Springy()) } else { label(tr("Imagen"), "photo").opacity(0.4).accessibilityHidden(true) }
+                    action(tr("Quitar"), "trash") { model.takeAway(mark); dismiss() }.foregroundStyle(Color.eraseOnBar)
                 }
             }
             .padding(24)
             .animation(still ? nil : Motion.place, value: mark.color).animation(still ? nil : Motion.place, value: mark.style)
         }
-        .presentationDetents([.height(350), .large]).presentationDragIndicator(.visible)
-        .task { card = QuoteCard.picture(text: mark.text ?? "", book: model.book, dark: scheme == .dark) }
+        .presentationDetents([.height(370), .large]).presentationDragIndicator(.visible)
+        // Drawing it takes a moment, and the sheet is still coming up.
+        .task { try? await Task.sleep(for: .milliseconds(450)); if !Task.isCancelled { card = QuoteCard.picture(text: mark.text ?? "", book: model.book, dark: scheme == .dark) } }
     }
     private func copy(_ text: String) { UIPasteboard.general.string = text; dismiss(); model.say(tr("Copiado")) }
-    private func label(_ title: String, _ icon: String) -> some View { VStack(spacing: 6) { Image(systemName: icon).font(.title3).frame(height: 26); Text(title).font(.caption).multilineTextAlignment(.center) }.frame(maxWidth: .infinity, minHeight: 52, alignment: .top).contentShape(Rectangle()) }
+    private func label(_ title: String, _ icon: String) -> some View { VStack(spacing: 6) { Image(systemName: icon).font(.title3).frame(height: 26); Text(title).font(.caption).multilineTextAlignment(.center) }.frame(maxWidth: .infinity, minHeight: 52, alignment: .top).padding(.vertical, 10).background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14)).contentShape(Rectangle()) }
     private func action(_ title: String, _ icon: String, _ run: @escaping () -> Void) -> some View { Button(action: run) { label(title, icon) }.buttonStyle(Springy()) }
 }
 
@@ -103,12 +105,28 @@ struct FootnoteSheet: View {
 
 private struct ContentsRow: View {
     let entry: TocEntry, current: Bool
+    /// Its page or, where there are none, how far into the book it is.
+    let place: String
     var body: some View {
-        HStack {
-            Text(entry.title).fontWeight(current ? .semibold : .regular).padding(.leading, CGFloat(entry.depth) * 16)
-            Spacer()
+        HStack(spacing: 12) {
+            Text(entry.title).fontWeight(current ? .semibold : .regular).foregroundStyle(entry.depth > 0 && !current ? Color.secondary : Color.primary).padding(.leading, CGFloat(min(entry.depth, 4)) * 16)
+            Spacer(minLength: 0)
             if current { Image(systemName: "book.fill").font(.caption).foregroundStyle(Color.leafOnBar).accessibilityLabel(tr("Estás aquí")) }
+            Text(place).font(.footnote).monospacedDigit().foregroundStyle(.secondary).accessibilityHidden(true)
         }
+        .frame(minHeight: 32).contentShape(Rectangle())
+    }
+}
+
+/// Where there is nothing, and how to have something. In the colours of the system, like all the sheets here.
+private struct Nothing: View {
+    let icon: String, text: String
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 30, weight: .light)).accessibilityHidden(true)
+            Text(text).font(.subheadline).multilineTextAlignment(.center)
+        }
+        .foregroundStyle(.secondary).frame(maxWidth: 360).padding(32)
     }
 }
 
@@ -127,9 +145,9 @@ struct ContentsSheet: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     private var colours: [HighlightColor] { HighlightColor.allCases.filter { c in model.highlights.contains { $0.color == c } } }
-    private var bookmarks: [Mark] { Passage.inOrder(Passage.found(model.bookmarks, sought)) }
+    private var bookmarks: [Mark] { Passage.found(model.ordered.bookmarks, sought) }
     /// A colour whose last highlight has gone must not leave the list empty with nothing to press.
-    private var highlights: [Mark] { Passage.inOrder(Passage.found(model.highlights, sought, color: colours.contains { $0 == colour } ? colour : nil)) }
+    private var highlights: [Mark] { Passage.found(model.ordered.highlights, sought, color: colours.contains { $0 == colour } ? colour : nil) }
     private var many: Bool { (tab == 1 ? model.bookmarks.count : tab == 2 ? model.highlights.count : 0) >= 8 || (!sought.isEmpty && (tab == 1 || tab == 2)) }
 
     var body: some View {
@@ -226,9 +244,10 @@ struct ContentsSheet: View {
     }
 
     private var contents: some View {
-        ScrollViewReader { proxy in
+        let here: Int? = model.currentEntry, pdf: PdfModel? = model as? PdfModel
+        return ScrollViewReader { proxy in
             List {
-                if let pdf = model as? PdfModel {
+                if let pdf {
                     HStack {
                         TextField(tr("Ir a la página (1–\(pdf.pageCount))"), text: $typed).keyboardType(.numberPad)
                         Button(tr("Ir")) { if let n = Int(typed), n >= 1, n <= pdf.pageCount { dismiss(); model.jump(to: String(n)) } }.disabled(Int(typed) == nil)
@@ -245,7 +264,7 @@ struct ContentsSheet: View {
                 }
                 if model.toc.isEmpty { Text(model.tocReady ? tr("Este libro no trae índice") : tr("Cargando…")).foregroundStyle(.secondary) }
                 ForEach(model.toc) { e in
-                    Button { dismiss(); e.go() } label: { ContentsRow(entry: e, current: model.isCurrent(e)) }.id(e.id)
+                    Button { dismiss(); e.go() } label: { ContentsRow(entry: e, current: e.id == here, place: Self.place(e, pages: pdf?.pageCount)) }.id(e.id)
                 }
             }
             .listStyle(.plain)
@@ -255,18 +274,22 @@ struct ContentsSheet: View {
         }
     }
 
-    private func show(_ proxy: ScrollViewProxy) { if let now = model.toc.first(where: { model.isCurrent($0) }) { proxy.scrollTo(now.id, anchor: .center) } }
+    private static func place(_ e: TocEntry, pages: Int?) -> String {
+        guard let s = e.start else { return "" }
+        return pages.map { String(Int((s * Double($0)).rounded())) } ?? Format.percent(s)
+    }
+    private func show(_ proxy: ScrollViewProxy) { if let now = model.currentEntry { proxy.scrollTo(now, anchor: .center) } }
 
     private func list(_ marks: [Mark], empty: String, named: Bool = false, @ViewBuilder _ row: @escaping (Mark) -> some View) -> some View {
         List {
-            ForEach(marks) { m in Button { dismiss(); model.jump(to: m.location, text: m.text) } label: { row(m) }.buttonStyle(.plain)
+            ForEach(marks) { m in Button { dismiss(); model.jump(to: m.location, text: m.text) } label: { row(m) }.buttonStyle(Pressed())
                 .swipeActions(edge: .leading) { if named { Button(tr("Nombre")) { name = m.label; naming = m }.tint(Color.leafOnBar) } }
                 .contextMenu { if named { Button { name = m.label; naming = m } label: { Label(tr("Cambiar el nombre"), systemImage: "pencil") } } }
             }
                 .onDelete { for m in $0.map({ marks[$0] }) { model.takeAway(m) } }
         }
         .listStyle(.plain)
-        .overlay { if marks.isEmpty { Text(empty).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(32) } }
+        .overlay { if marks.isEmpty { Nothing(icon: !sought.isEmpty ? "magnifyingglass" : named ? "bookmark" : "highlighter", text: empty) } }
     }
 }
 
@@ -275,6 +298,7 @@ private struct Thumbnails: View {
     @ObservedObject var model: PdfModel
     let done: () -> Void
     private let columns = [GridItem(.adaptive(minimum: 92, maximum: 150), spacing: 14)]
+    @State private var pictures = Pictures()
 
     var body: some View {
         let here: Int = model.page
@@ -282,8 +306,8 @@ private struct Thumbnails: View {
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 16) {
                     ForEach(1...max(1, model.pageCount), id: \.self) { n in
-                        Button { done(); if n != here { model.jump(to: String(n)) } } label: { Thumbnail(desk: model.desk, number: n, current: n == here) }
-                            .buttonStyle(.plain).id(n)
+                        Button { done(); if n != here { model.jump(to: String(n)) } } label: { Thumbnail(desk: model.desk, pictures: pictures, number: n, current: n == here) }
+                            .buttonStyle(Pressed()).id(n)
                     }
                 }
                 .padding(16)
@@ -293,8 +317,18 @@ private struct Thumbnails: View {
     }
 }
 
+/// The small pages seen lately. The rest are let go: those of a book of a thousand pages would take hundreds of megabytes.
+private final class Pictures {
+    private let cache = NSCache<NSNumber, UIImage>()
+    init() { cache.countLimit = 90 }
+    subscript(_ n: Int) -> UIImage? {
+        get { cache.object(forKey: NSNumber(value: n)) }
+        set { if let newValue { cache.setObject(newValue, forKey: NSNumber(value: n)) } }
+    }
+}
+
 private struct Thumbnail: View {
-    let desk: PdfDesk, number: Int, current: Bool
+    let desk: PdfDesk, pictures: Pictures, number: Int, current: Bool
     @State private var image: UIImage?
     var body: some View {
         VStack(spacing: 6) {
@@ -305,7 +339,15 @@ private struct Thumbnail: View {
             .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(current ? Color.leafOnBar : Color.gray.opacity(0.3), lineWidth: current ? 3 : 1))
             Text(String(number)).font(.caption2).monospacedDigit().foregroundStyle(current ? Color.primary : Color.secondary)
         }
-        .task(id: number) { if image == nil { image = await desk.picture(number - 1, size: CGSize(width: 280, height: 380)) } }
+        .task(id: number) {
+            if let ready = pictures[number] { image = ready; return }
+            // One only passed by is not worth drawing.
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled, let new = await desk.picture(number - 1, size: CGSize(width: 280, height: 380)) else { return }
+            pictures[number] = new
+            if !Task.isCancelled { image = new }
+        }
+        .onDisappear { image = nil }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tr("Página \(number)")).accessibilityAddTraits(current ? [.isButton, .isSelected] : .isButton)
     }
@@ -323,14 +365,14 @@ struct WhoSheet: View {
                     Text(tr("Desde el principio hasta esta página. Lo que viene después no se mira.")).font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
                 }
                 ForEach(model.mentions) { h in
-                    Button { dismiss(); h.go() } label: { HitRow(hit: h) }.buttonStyle(.plain)
+                    Button { dismiss(); h.go() } label: { HitRow(hit: h) }.buttonStyle(Pressed())
                 }
                 if model.asking { ProgressView().frame(maxWidth: .infinity) } else if model.mentions.count >= 200 {
                     Text(tr("Solo se muestran las 200 primeras veces.")).font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .listStyle(.plain)
-            .overlay { if !model.asking, model.mentions.isEmpty { Text(tr("«\(model.askedName)» no ha salido hasta esta página")).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(32) } }
+            .overlay { if !model.asking, model.mentions.isEmpty { Nothing(icon: "person", text: tr("«\(model.askedName)» no ha salido hasta esta página")) } }
             .navigationTitle(model.askedName).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Listo")) { dismiss() } } }
         }
@@ -374,12 +416,12 @@ struct SearchSheet: View {
         NavigationStack {
             List {
                 ForEach(model.hits) { h in
-                    Button { dismiss(); h.go() } label: { HitRow(hit: h) }.buttonStyle(.plain)
+                    Button { dismiss(); h.go() } label: { HitRow(hit: h) }.buttonStyle(Pressed())
                 }
                 if model.searching { ProgressView().frame(maxWidth: .infinity) }
             }
             .listStyle(.plain)
-            .overlay { if !model.searched.isEmpty, !model.searching, model.hits.isEmpty { Text(tr("Nada con «\(model.searched)»") + (model is PdfModel ? tr(". Si las páginas son fotos escaneadas, no se puede buscar en ellas.") : "")).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(32) } }
+            .overlay { if !model.searched.isEmpty, !model.searching, model.hits.isEmpty { Nothing(icon: "magnifyingglass", text: tr("Nada con «\(model.searched)»") + (model is PdfModel ? tr(". Si las páginas son fotos escaneadas, no se puede buscar en ellas.") : "")) } }
             // Not the system's: while it is in use it takes away the button that closes this.
             .safeAreaInset(edge: .top, spacing: 0) {
                 SearchBox(title: tr("Buscar en el libro"), typed: $typed, writing: $writing) { model.find(typed) }.padding(.horizontal, 16).padding(.vertical, 8).background(.bar)

@@ -18,9 +18,9 @@ struct AppearanceView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text(tr("Plantillas")).font(.headline)
+                Heading(title: tr("Plantillas"))
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 14)], spacing: 18) { ForEach(Skin.all) { s in template(s) } }.settles(on: look.skin.id)
-                Text(tr("A tu gusto")).font(.headline)
+                Heading(title: tr("A tu gusto"))
                 VStack(alignment: .leading, spacing: 18) {
                     accentRow
                     row(tr("Luz")) { Picker(tr("Luz"), selection: $look.dark) { Text(tr("Automática")).tag(Bool?.none); Text(tr("Día")).tag(Optional(false)); Text(tr("Noche")).tag(Optional(true)) } }.disabled(look.skin.alwaysDark)
@@ -32,7 +32,7 @@ struct AppearanceView: View {
                 .card()
                 if UIApplication.shared.supportsAlternateIcons { icons }
             }
-            .frame(maxWidth: 680).padding(20).frame(maxWidth: .infinity)
+            .foregroundStyle(Color.ink).frame(maxWidth: 680).padding(20).frame(maxWidth: .infinity)
         }
         .background(Color.page)
         .navigationTitle(tr("Aspecto de la app")).navigationBarTitleDisplayMode(.inline)
@@ -100,7 +100,7 @@ struct AppearanceView: View {
     ] }
     private var icons: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(tr("Icono")).font(.headline)
+            Heading(title: tr("Icono"))
             HStack(alignment: .top, spacing: 14) {
                 ForEach(Self.iconLooks, id: \.name) { i in
                     let chosen = icon == i.file
@@ -147,7 +147,8 @@ struct AppearanceView: View {
                     RoundedRectangle(cornerRadius: skin.corners == .square ? 0 : 5.5).fill(c(.ink)).frame(width: 44, height: 11)
                 }
             }
-            .padding(11).frame(maxWidth: .infinity, minHeight: 116, alignment: .topLeading)
+            .padding(11)// All the same height, whatever each one draws: the names under them go in a line.
+            .frame(maxWidth: .infinity).frame(height: 122, alignment: .topLeading)
             .background(c(.page), in: RoundedRectangle(cornerRadius: 14))
         }
         private func line(_ i: Int) -> some View {

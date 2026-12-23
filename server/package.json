@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "esbuild src/server.ts src/cli.ts --bundle --platform=node --format=esm --packages=external --outdir=dist",
+    "build": "esbuild src/server.ts src/cli.ts --bundle --platform=node --format=esm --packages=external --outdir=dist && node -e \"require('node:fs').cpSync('panel','dist/panel',{recursive:true})\"",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

@@ -9,6 +9,10 @@ enum AppTab: Hashable { case reading, discover, library, downloads, recap }
 @MainActor
 final class Route: ObservableObject { @Published var path = NavigationPath() }
 
+/// The few words over the screen.
+@MainActor
+final class Saying: ObservableObject { @Published fileprivate(set) var text: String? }
+
 /// Who is signed in, to which server, and everything that belongs to them on this device.
 @MainActor
 final class AppModel: ObservableObject {
@@ -23,12 +27,13 @@ final class AppModel: ObservableObject {
     /// Goes up when something was read or marked, so the lists know to look again.
     @Published private(set) var changes = 0
     @Published private(set) var day = Day.today()
-    /// A few words shown for a moment over any screen.
-    @Published private(set) var notice: String?
+    /// A few words shown for a moment over any screen. Apart, so that saying something does not draw every screen again.
+    let saying = Saying()
     /// Why the person has to sign in again, if it was not their doing.
     @Published private(set) var expired = false
     /// "Quiero leer", the latest first.
-    @Published private(set) var wished: [Book] = []
+    @Published private(set) var wished: [Book] = [] { didSet { wishes = Set(wished.map(\.id)) } }
+    private var wishes: Set<String> = []
     /// The person's own lists, on this device.
     @Published private(set) var lists: [BookList] = []
     /// The books with a thumb up (true) or down.
@@ -127,13 +132,45 @@ final class AppModel: ObservableObject {
             if await store.likings() == nil { await shareOwn() } // answered on another device, perhaps
             guard self.store === store else { return }
             if await store.likings() == nil, !UserDefaults.standard.bool(forKey: askedKey), !UserDefaults.standard.bool(forKey: "sin-preguntas") { askingTastes = true }
-            await sync.now()
-            await shareOwn()
+            await exchange()
             guard self.store === store else { return }
             reload()
-            await lookForNews()
+            await downloads.findLost { self.known[$0] }
+        }
+    }
+
+    // MARK: With the server
+
+    private var exchanging: Task<Void, Never>?
+    /// When each thing was last done, so as not to ask for it all each time the person looks at something else for a moment.
+    private var lastOwn: Date?, lastNews: Date?
+    private var ownTimer: Task<Void, Never>?
+    /// The server does not take what is one's own any more: it is said once.
+    private var tooMuch = false
+    private static func isRecent(_ d: Date?, _ seconds: Double) -> Bool { d.map { (0..<seconds).contains(Date().timeIntervalSince($0)) } ?? false }
+
+    /// What is pending goes, and what is new comes. Opening the app sets it off twice: the second one waits for the first.
+    private func exchange() async {
+        if let exchanging { await exchanging.value; return }
+        guard let sync, let store else { return }
+        let task = Task {
+            await sync.now()
+            var due = !Self.isRecent(lastOwn, 60)
+            if !due { due = await store.hasOwnToSend() }
+            if due { await shareOwn() }
+            guard self.store === store else { return }
+            if !Self.isRecent(lastNews, 600) { await lookForNews() }
+            guard self.store === store else { return }
             await downloads.catchUp(onlyWifi: Preferences.onlyWifi)
         }
+        exchanging = task
+        await task.value
+        if exchanging == task { exchanging = nil }
+    }
+    /// A list, a star or a wish has changed: it goes to the other devices a little later, together with whatever comes after it.
+    private func ownChanged() {
+        ownTimer?.cancel()
+        ownTimer = Task { try? await Task.sleep(for: .seconds(8)); if !Task.isCancelled { ownTimer = nil; await shareOwn() } }
     }
 
     /// Earlier versions kept these for whoever was signed in. They belong to someone only if the session goes on.
@@ -158,7 +195,11 @@ final class AppModel: ObservableObject {
         if let sync {
             // What is pending goes first, but without waiting for a server that does not answer.
             sending = true
-            Task { await sync.now(); sending = false }
+            Task {
+                await sync.now()
+                if await store?.hasOwnToSend() == true { await shareOwn() }
+                sending = false
+            }
             for _ in 0..<30 where sending { try? await Task.sleep(for: .milliseconds(100)) }
         }
         forget()
@@ -166,6 +207,7 @@ final class AppModel: ObservableObject {
     }
     private func forget() {
         Secret.write(nil)
+        ownTimer?.cancel(); ownTimer = nil; exchanging = nil; lastOwn = nil; lastNews = nil; tooMuch = false
         account = false; askingTastes = false; openAt = nil; opens = []; wished = []; thumbs = [:]; known = BookRecords()
         lists = []; newListWith = nil; asking = nil; recommending = nil; reporting = nil; reading = nil
         Notifier.shared.leave()
@@ -186,21 +228,29 @@ final class AppModel: ObservableObject {
         if user == nil, !expired { resume() }
         newDay()
         returned += 1
-        await sync?.now()
-        await shareOwn()
-        await lookForNews()
-        await downloads.catchUp(onlyWifi: Preferences.onlyWifi)
+        await exchange()
     }
     func lookForNews(aloud: Bool = false) async {
         guard let api, let store else { return }
-        await Notifier.shared.look(api, store, aloud: aloud)
+        // Without connection it does not count: it is asked again as soon as there is.
+        if await Notifier.shared.look(api, store, aloud: aloud), self.store === store { lastNews = Date() }
     }
     /// Lists, stars, words and tastes, the same on every device. A server from before does not know how: nothing is lost.
     func shareOwn() async {
-        guard let api, let store, (try? await Sync.own(store, api)) == true, self.store === store else { return }
-        await showOwn(store)
+        guard let api, let store, !tooMuch else { return }
+        let before = await store.tastes(), changed: Bool
+        do { changed = try await Sync.own(store, api) } catch {
+            if let e = error as? APIError, e.status == 413, e.fromServer, self.store === store { tooMuch = true; say(e.message) }
+            return
+        }
         guard self.store === store else { return }
-        tastesChanged += 1
+        lastOwn = Date()
+        guard changed else { return }
+        await showOwn(store)
+        let after = await store.tastes()
+        guard self.store === store else { return }
+        // What is being suggested starts anew with this: not for a list or a word.
+        if after != before { tastesChanged += 1 }
         reload()
     }
 
@@ -208,15 +258,21 @@ final class AppModel: ObservableObject {
     private func showOwn(_ store: Store) async {
         let w = await store.wished(), l = await store.lists(), t = await store.tastes()
         guard self.store === store else { return }
-        wished = w; lists = l; show(t)
+        if wished != w { wished = w }
+        if lists != l { lists = l }
+        show(t)
     }
-    private func show(_ t: Tastes) { thumbs = Dictionary(t.liked.map { ($0.id, true) } + t.disliked.map { ($0.id, false) }) { $1 } }
-    private func showLists(_ store: Store) async { let l = await store.lists(); if self.store === store { lists = l } }
+    private func show(_ t: Tastes) {
+        let new = Dictionary(t.liked.map { ($0.id, true) } + t.disliked.map { ($0.id, false) }) { $1 }
+        if thumbs != new { thumbs = new }
+    }
+    private func showLists(_ store: Store) async { let l = await store.lists(); if self.store === store { lists = l; ownChanged() } }
 
     /// Turns an error into something to show. An expired session goes back to signing in.
     func message(_ error: Error) -> String {
         if let e = error as? APIError {
             if e.status == 401, e.fromServer, reading == nil, user != nil { forget(); expired = true }
+            if e.status == 507, e.fromServer { return e.message } // the server has no room left
             return e.status >= 500 || !e.fromServer ? tr("El servidor no responde bien ahora mismo. Inténtalo dentro de un rato.") : e.message
         }
         if error is DecodingError { return tr("El servidor ha contestado algo que esta versión de la app no entiende.") }
@@ -224,11 +280,11 @@ final class AppModel: ObservableObject {
     }
 
     func say(_ text: String) {
-        notice = text
+        saying.text = text
         said += 1
         let mine = said // the same words may be said again before the first ones go
         UIAccessibility.post(notification: .announcement, argument: text)
-        Task { try? await Task.sleep(for: .seconds(3)); if said == mine { notice = nil } }
+        Task { try? await Task.sleep(for: .seconds(3)); if said == mine { saying.text = nil } }
     }
 
     // MARK: Changes
@@ -309,17 +365,19 @@ final class AppModel: ObservableObject {
     }
 
     func mark(_ b: Book, done: Bool) async {
+        guard let sync, let store else { return }
         if !done {
             // It takes the book back to the beginning. What says it is finished may be old, or about someone else: only what is known now counts.
-            guard await sync?.open(b.id).position?.finished == true else { say(tr("Este libro no consta como terminado")); touched(b.id); return }
+            guard await sync.open(b.id).position?.finished == true else { say(tr("Este libro no consta como terminado")); touched(b.id); return }
         }
         Haptic.done()
         // Where it was left may only be known by the server, if it was read on another device. Without a place, it opens at the beginning.
-        let place = done ? await sync?.open(b.id).position?.location ?? "" : ""
-        await store?.save(b.id, location: place, progress: done ? 1 : 0, finished: done)
+        let place = done ? await sync.open(b.id).position?.location ?? "" : ""
+        await store.save(b.id, location: place, progress: done ? 1 : 0, finished: done)
+        guard self.store === store else { return } // someone else has come in
         touched(b.id)
         if done { finished(b) }
-        await sync?.now()
+        await sync.now()
         touched(b.id)
         if done { await fetchNext(after: b) }
     }
@@ -327,7 +385,7 @@ final class AppModel: ObservableObject {
     /// Several at once, with a single trip to the server at the end.
     func markFinished(_ books: [Book]) async {
         guard let sync, let store else { return }
-        said += 1; notice = tr("Marcando…")
+        said += 1; saying.text = tr("Marcando…")
         // Eight at a time: each may wait a while for a server that does not answer.
         var places: [String: String] = [:], rest = books[...]
         while !rest.isEmpty {
@@ -337,7 +395,7 @@ final class AppModel: ObservableObject {
             }
             rest = rest.dropFirst(8)
         }
-        guard self.store === store else { notice = nil; return }
+        guard self.store === store else { saying.text = nil; return }
         for b in books {
             await store.save(b.id, location: places[b.id] ?? "", progress: 1, finished: true)
             finished(b)
@@ -349,22 +407,18 @@ final class AppModel: ObservableObject {
     }
 
     func stars(of ids: [String]) async -> [String: Int] {
-        guard let store else { return [:] }
-        var out: [String: Int] = [:]
-        for id in ids { if let o = await store.opinion(id), o.stars > 0 { out[id] = o.stars } }
-        return out
+        await store?.stars(of: ids) ?? [:]
     }
 
     /// Books as they stand for this person. What is downloaded is shared by everyone on the device, and says nothing of who read it.
     func withProgress(_ books: [Book]) async -> [Book] {
-        var out: [Book] = []
-        for b in books {
+        let here = await store?.positions(of: books.map(\.id)) ?? [:]
+        return books.map { b in
             var b = b
-            if let p = await store?.position(b.id) { b.progress = p.progress; b.finished = p.finished }
+            if let p = here[b.id] { b.progress = p.progress; b.finished = p.finished }
             else if let k = known[b.id] { b.progress = k.progress; b.finished = k.finished }
-            out.append(b)
+            return b
         }
-        return out
     }
 
     // MARK: Lists
@@ -414,6 +468,7 @@ final class AppModel: ObservableObject {
         var goals = 0
         for (year, goal) in BackupGoals.read(data) where self.goal(of: year) == 0 { setGoal(goal, of: year); goals += 1 }
         await showOwn(store)
+        ownChanged()
         reload()
         return n + goals
     }
@@ -434,12 +489,13 @@ final class AppModel: ObservableObject {
 
     // MARK: Quiero leer
 
-    func isWished(_ id: String) -> Bool { wished.contains { $0.id == id } }
+    func isWished(_ id: String) -> Bool { wishes.contains(id) }
     func wish(_ book: Book, _ on: Bool, quietly: Bool = false) {
         wished.removeAll { $0.id == book.id }
         if on { wished.insert(book, at: 0) }
         if !quietly { Haptic.done(); say(on ? tr("Guardado en Quiero leer") : tr("Quitado de Quiero leer")) }
         Task { [store] in await store?.setWished(book, on) }
+        ownChanged()
     }
 
     /// Shows an opinion to the others, or takes away the one they were seeing. False when it was not possible.
@@ -458,6 +514,7 @@ final class AppModel: ObservableObject {
         Haptic.tap()
         say(next == nil ? tr("Quitado") : up ? tr("Te sugeriremos más como este") : tr("Te sugeriremos menos como este"))
         Task { [store] in await store?.setLiked(book, next); note(book.id) }
+        ownChanged()
     }
     func readThumbs() async {
         guard let store else { return }
@@ -519,7 +576,8 @@ final class AppModel: ObservableObject {
         Task {
             try? await Task.sleep(for: .milliseconds(200)) // the open book puts its reading time away first
             await sync.now()
-            await shareOwn()
+            if await store?.hasOwnToSend() == true { await shareOwn() }
+            await Task.detached { Scribe.shared.finish() }.value
             if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
         }
     }

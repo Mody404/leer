@@ -78,16 +78,41 @@ enum PencilText {
 // MARK: Writing on a PDF
 
 /// What is written by hand on each page of a book. It is kept apart: the file is never changed.
-struct InkDrawer {
+/// Writing it down is done out of the way, in order: with a page full of strokes it would hold up the pencil.
+@MainActor
+final class InkDrawer {
     private let folder: URL
+    private let line = DispatchQueue(label: "tinta", qos: .userInitiated)
+    /// On its way to the disk, and which time it was.
+    private var going: [Int: (drawing: PKDrawing, time: Int)] = [:]
+    private var times = 0
     init(folder: URL) { self.folder = folder }
     private func file(_ page: Int) -> URL { folder.appendingPathComponent("\(page).tinta") }
-    func load(_ page: Int) -> PKDrawing? { (try? Data(contentsOf: file(page))).flatMap { try? PKDrawing(data: $0) } }
-    func save(_ d: PKDrawing, page: Int) throws {
-        if d.strokes.isEmpty { try? FileManager.default.removeItem(at: file(page)); return }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try d.dataRepresentation().write(to: file(page), options: .atomic)
+    func load(_ page: Int) -> PKDrawing? {
+        if let g = going[page] { return g.drawing }
+        return (try? Data(contentsOf: file(page))).flatMap { try? PKDrawing(data: $0) }
     }
+    func save(_ d: PKDrawing, page: Int, failed: @escaping @MainActor () -> Void) {
+        times += 1
+        let mine = times, file = file(page), folder = folder
+        going[page] = (d, mine)
+        line.async {
+            var good = true
+            if d.strokes.isEmpty { try? FileManager.default.removeItem(at: file) } else {
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    try d.dataRepresentation().write(to: file, options: .atomic)
+                } catch { good = false }
+            }
+            let done = good
+            Task { @MainActor in
+                // What could not be written stays at hand while the book is open.
+                if !done { failed() } else if self.going[page]?.time == mine { self.going[page] = nil }
+            }
+        }
+    }
+    /// Waits for what is on its way: the app may be put to sleep, or the book closed.
+    func flush() { line.sync {} }
     /// The pages that have something written.
     var pages: Set<Int> { Set(((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).compactMap { $0.hasSuffix(".tinta") ? Int($0.dropLast(6)) : nil }) }
 }
@@ -180,20 +205,24 @@ final class InkGlass: NSObject, PKCanvasViewDelegate {
 /// Above the page while writing.
 struct WritingBar: View {
     @ObservedObject var model: PdfModel
+    /// The page changes here.
+    @ObservedObject var spot: Spot
     var body: some View {
         HStack(spacing: 0) {
-            Button(tr("Listo")) { model.stopWriting() }.font(.subheadline.weight(.semibold)).padding(.horizontal, 12).frame(minHeight: 48)
+            Button { model.stopWriting() } label: { Text(tr("Listo")).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).frame(minHeight: 48).contentShape(Rectangle()) }
             Spacer(minLength: 0)
             // On an iPad the tools have their own.
             if UIDevice.current.userInterfaceIdiom == .phone {
                 icon("arrow.uturn.backward", tr("Deshacer")) { model.undoWriting() }
                 icon("arrow.uturn.forward", tr("Rehacer")) { model.redoWriting() }
             }
-            icon("chevron.left", tr("Página anterior")) { model.write(ahead: false) }.disabled(model.page <= 1)
-            icon("chevron.right", tr("Página siguiente")) { model.write(ahead: true) }.disabled(model.page >= model.pageCount)
+            // Each on the side where that page lies.
+            if model.readsLeftward { ahead("chevron.left"); behind("chevron.right") } else { behind("chevron.left"); ahead("chevron.right") }
         }
         .buttonStyle(Springy()).foregroundStyle(Color.primary).padding(.horizontal, 4).background(.bar).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
+    private func behind(_ name: String) -> some View { icon(name, tr("Página anterior")) { model.write(ahead: false) }.disabled(model.page <= 1) }
+    private func ahead(_ name: String) -> some View { icon(name, tr("Página siguiente")) { model.write(ahead: true) }.disabled(model.page >= model.pageCount) }
     private func icon(_ name: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: name).font(.system(size: 18)).frame(width: 46, height: 48).contentShape(Rectangle()) }.accessibilityLabel(label)
     }

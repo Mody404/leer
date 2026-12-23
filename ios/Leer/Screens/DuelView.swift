@@ -59,6 +59,7 @@ struct DuelView: View {
         .scaleEffect(!still && picked == b.id ? 1.04 : 1).opacity(picked == nil || picked == b.id ? 1 : 0.2)
         .id(b.id).transition(.opacity)
         .contextMenu { Button { model.go(b, in: .discover) } label: { Label(tr("Ver la ficha"), systemImage: "info.circle") } }
+        .accessibilityAction(named: Text(tr("Ver la ficha"))) { model.go(b, in: .discover) }
     }
 
     private func end(_ d: Duel, _ w: Book) -> some View {
@@ -84,9 +85,8 @@ struct DuelView: View {
 
     private func choose(_ b: Book) {
         guard picked == nil else { return }
-        picked = b.id
         Haptic.tap()
-        withAnimation(.easeOut(duration: 0.18)) { picked = b.id }
+        withAnimation(still ? nil : Motion.touch) { picked = b.id }
         Task {
             if !still { try? await Task.sleep(for: .milliseconds(260)) }
             withAnimation(still ? nil : .easeOut(duration: 0.25)) { duel?.choose(b.id); picked = nil }

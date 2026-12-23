@@ -7,6 +7,7 @@ import type { FastifyInstance, LightMyRequestResponse } from 'fastify'
 import { openDb } from './db'
 import { buildApp } from './app'
 import { createUser } from './auth'
+import { sortKeys } from './order'
 
 export const API = '/leer/api'
 
@@ -48,11 +49,11 @@ export interface SeedBook {
 
 export function seedBook(db: Database.Database, b: SeedBook) {
   const authors = b.authors ?? []
-  db.prepare(`insert into books(id, path, category, title, authors, author_sort, series, description, language, year, format, size_bytes, has_cover, added_at, missing)
-    values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+  db.prepare(`insert into books(id, path, category, title, authors, author_sort, series, description, language, year, format, size_bytes, has_cover, added_at, missing, sort_title, sort_author)
+    values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
     b.id, b.path ?? `${b.category ?? 'General'}/${b.id}/${b.id}.${b.format ?? 'epub'}`, b.category ?? 'General', b.title,
     JSON.stringify(authors), b.authorSort ?? authors.join(' & '), b.series ?? null, null, 'es', null,
-    b.format ?? 'epub', b.sizeBytes ?? 1000, b.hasCover ?? 0, b.addedAt ?? 1000, b.missing ?? 0)
+    b.format ?? 'epub', b.sizeBytes ?? 1000, b.hasCover ?? 0, b.addedAt ?? 1000, b.missing ?? 0, ...Object.values(sortKeys({ title: b.title, author_sort: b.authorSort ?? authors.join(' & ') })))
   const { rowid } = db.prepare('select rowid from books where id = ?').get(b.id) as any
   db.prepare('insert into books_fts(rowid, title, authors, series) values (?,?,?,?)').run(rowid, b.title, authors.join(' '), b.series ?? '')
 }

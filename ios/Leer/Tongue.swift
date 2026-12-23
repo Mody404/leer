@@ -38,10 +38,6 @@ struct TongueView: View {
         .navigationTitle(tr("Idioma de la app"))
     }
     private func row(_ name: String, _ code: String?) -> some View {
-        let on = tongue.chosen == code
-        return Button { tongue.chosen = code } label: {
-            HStack { Text(name).foregroundStyle(Color.ink); Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Color.leaf) } }.contentShape(Rectangle())
-        }
-        .accessibilityAddTraits(on ? .isSelected : [])
+        PickLine(title: name, on: tongue.chosen == code) { tongue.chosen = code }
     }
 }

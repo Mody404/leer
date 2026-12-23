@@ -17,8 +17,8 @@ public enum Sequels {
     /// None when another of them is half read, or there is nothing left.
     public static func next(after book: Book, in all: [Book]) -> Book? {
         // Another file of something already finished, opened once, is not a book half read.
-        let done = all.filter { $0.finished == true }
-        if all.contains(where: { isHalfRead($0) && Stacks.copies(of: $0, in: done).isEmpty }) { return nil }
+        let done = Stacks.Known(all.filter { $0.finished == true })
+        if all.contains(where: { isHalfRead($0) && !done.hasCopy(of: $0) }) { return nil }
         guard let next = Series.next(after: book, in: all) else { return nil }
         // Of several files of the same book, the one that suits any screen.
         return next.format == .epub ? next : Stacks.copies(of: next, in: all).first { $0.format == .epub && $0.finished != true } ?? next

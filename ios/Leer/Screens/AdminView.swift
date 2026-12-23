@@ -65,9 +65,9 @@ struct AdminView: View {
     @State private var problem = ""
     @State private var old = false
     @State private var scanning = false
-    @State private var backing = false
-
-    private func size(_ b: Double) -> String { ByteCountFormatter.string(fromByteCount: Int64(b), countStyle: .file) }
+    @State private var backing = Doing.nothing
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         PageList {
@@ -75,10 +75,7 @@ struct AdminView: View {
             if old { Text(tr("Tu servidor es de una versión anterior: actualízalo para usar todo el panel.")).foregroundStyle(Color.quiet) }
             if let o = now { tiles(o); attention(o) }
             library
-            Section(tr("Personas")) {
-                NavigationLink(value: Office.users) { Label(tr("Usuarios e invitaciones"), systemImage: "person.2") }
-                if let o = now { row(tr("Reseñas publicadas"), "text.bubble", o.reviews, quiet: true, to: .reviews); NavigationLink(value: Office.activity) { Label(tr("Actividad"), systemImage: "chart.bar") } }
-            }
+            people
             if let o = now { server(o) }
         }
         .settles(on: now)
@@ -91,23 +88,36 @@ struct AdminView: View {
     }
     private func tiles(_ o: Overview) -> some View {
         Section {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 12)], spacing: 12) {
-                tile(o.books.formatted(), tr("libros"), tr("\(o.epub.formatted()) epub, \(o.pdf.formatted()) PDF"))
+            // Four side by side or two and two, never three and a loose one.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: type.isAccessibilitySize ? 1 : width >= 600 ? 4 : 2), spacing: 12) {
+                tile(o.books.formatted(), o.books == 1 ? tr("libro") : tr("libros"), tr("\(o.epub.formatted()) epub, \(o.pdf.formatted()) PDF"))
                 tile(o.users.formatted(), o.users == 1 ? tr("usuario") : tr("usuarios"), tr("\(o.activeUsers) esta semana"))
-                tile("\(Int(o.secondsWeek / 3600)) h", tr("leídas esta semana"), tr("entre todos"))
-                tile(size(o.bytes), tr("ocupan los libros"), tr("quedan \(size(o.freeBytes)) libres"))
-            }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                tile(o.secondsWeek > 0 && o.secondsWeek < 3600 ? Format.duration(o.secondsWeek) : "\(Int(o.secondsWeek / 3600).formatted()) h", tr("leídas esta semana"), tr("entre todos"))
+                tile(Format.size(o.bytes), tr("ocupan los libros"), tr("quedan \(Format.size(o.freeBytes)) libres"))
+            }
+            .background { GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { width = $0 } } }
+            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
         }
     }
+    /// Only what waits for someone. The rest stays in its place, further down.
     private func attention(_ o: Overview) -> some View {
-        Section(tr("Por atender")) {
-            row(tr("Avisos de libros"), "exclamationmark.bubble", o.reports, to: .reports)
-            row(tr("Peticiones de libros"), "text.badge.plus", o.requests, to: .requests)
-            row(tr("Libros por publicar o retirados"), "eye.slash", o.hidden, to: .books(.hidden))
-            row(tr("Libros dañados"), "exclamationmark.triangle", o.faults, to: .books(.faults))
-            // Uploads stop with less than one.
-            if o.freeBytes < 5_000_000_000 { Label(tr("Queda poco sitio en el servidor"), systemImage: "externaldrive.badge.exclamationmark").foregroundStyle(.red) }
-            if (o.backupAge(today: Day.today()) ?? 99) > 7 { Label(o.lastBackup == nil ? tr("No hay ninguna copia de seguridad") : tr("Hace más de una semana de la última copia"), systemImage: "clock.badge.exclamationmark").foregroundStyle(.red) }
+        let age = o.backupAge(today: Day.today()), stale = (age ?? 99) > 7, full = o.freeBytes < 5_000_000_000 // uploads stop with less than one
+        return Section(tr("Por atender")) {
+            if o.reports > 0 { row(tr("Avisos de libros"), "exclamationmark.bubble", o.reports, to: .reports) }
+            if o.requests > 0 { row(tr("Peticiones de libros"), "text.badge.plus", o.requests, to: .requests) }
+            if o.hidden > 0 { row(tr("Libros por publicar o retirados"), "eye.slash", o.hidden, to: .books(.hidden)) }
+            if o.faults > 0 { row(tr("Libros dañados"), "exclamationmark.triangle", o.faults, to: .books(.faults)) }
+            if full { Label(tr("Queda poco sitio en el servidor"), systemImage: "externaldrive.badge.exclamationmark").foregroundStyle(Color.danger) }
+            if stale {
+                Button { backup() } label: {
+                    HStack {
+                        Label(o.lastBackup == nil ? tr("No hay ninguna copia de seguridad") : tr("Hace más de una semana de la última copia"), systemImage: "clock.badge.exclamationmark").foregroundStyle(Color.danger)
+                        Spacer(minLength: 8)
+                        DoingLabel(text: tr("Hacer ahora"), state: backing).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).fixedSize()
+                    }
+                }.disabled(backing != .nothing)
+            }
+            if o.reports + o.requests + o.hidden + o.faults == 0, !full, !stale { Label(tr("Todo al día"), systemImage: "checkmark").foregroundStyle(Color.quiet) }
         }
     }
     private var library: some View {
@@ -118,24 +128,47 @@ struct AdminView: View {
             Button { rescan() } label: { HStack { Label(tr("Buscar libros nuevos en la carpeta"), systemImage: "arrow.clockwise"); if scanning { Spacer(); ProgressView() } } }.disabled(scanning)
         }
     }
-    private func server(_ o: Overview) -> some View {
-        Section(tr("Servidor")) {
-            Button { backing = true; act(tr("Copia guardada")) { try await $0.backupServer() } } label: { HStack { Label(tr("Hacer una copia de seguridad"), systemImage: "externaldrive"); if backing { Spacer(); ProgressView() } } }.disabled(backing)
-            if let d = o.lastBackup { LabeledContent(tr("Última copia"), value: d) }
-            NavigationLink(value: Office.log) { Label(tr("Registro de cambios"), systemImage: "list.bullet.rectangle") }
+    private var people: some View {
+        Section(tr("Personas")) {
+            NavigationLink(value: Office.users) { Label(tr("Usuarios e invitaciones"), systemImage: "person.2") }
+            if let o = now {
+                if o.requests == 0 { row(tr("Peticiones de libros"), "text.badge.plus", 0, to: .requests) }
+                if o.reports == 0 { row(tr("Avisos de libros"), "exclamationmark.bubble", 0, to: .reports) }
+                row(tr("Reseñas publicadas"), "text.bubble", o.reviews, quiet: true, to: .reviews)
+                NavigationLink(value: Office.activity) { Label(tr("Actividad"), systemImage: "chart.bar") }
+            }
         }
+    }
+    private func server(_ o: Overview) -> some View {
+        Section {
+            Button { backup() } label: { HStack { Label(tr("Hacer una copia de seguridad"), systemImage: "externaldrive"); if backing == .going { Spacer(); ProgressView() } } }.disabled(backing != .nothing)
+            NavigationLink(value: Office.log) { Label(tr("Registro de cambios"), systemImage: "list.bullet.rectangle") }
+        } header: { Text(tr("Servidor")) } footer: { if let d = o.lastBackup { Text(tr("Última copia: \(DayBars.name(d))")) } }
     }
     private func tile(_ n: String, _ what: String, _ more: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) { Text(n).font(.title(.title2)).foregroundStyle(Color.ink).contentTransition(.numericText()); Text(what).font(.subheadline).foregroundStyle(Color.ink); Text(more).font(.caption).foregroundStyle(Color.quiet) }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(14).background(Color.surface, in: RoundedRectangle(cornerRadius: Appearance.shared.corners.block)).accessibilityElement(children: .combine)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(n).font(.title(.title2)).foregroundStyle(Color.ink).contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(what).font(.subheadline).foregroundStyle(Color.ink)
+            Text(more).font(.caption).foregroundStyle(Color.quiet)
+        }.card().accessibilityElement(children: .combine)
     }
+    /// Without a number when there is nothing.
     private func row(_ name: String, _ icon: String, _ n: Int, quiet: Bool = false, to: Office) -> some View {
         NavigationLink(value: to) {
-            HStack { Label(name, systemImage: icon); Spacer(); Text(n.formatted()).font(.callout.weight(n > 0 && !quiet ? .semibold : .regular)).monospacedDigit().contentTransition(.numericText()).foregroundStyle(n > 0 && !quiet ? Color.leaf : Color.quiet) }
+            HStack {
+                Label(name, systemImage: icon)
+                if n > 0 { Spacer(); Text(n.formatted()).font(.callout.weight(quiet ? .regular : .semibold)).monospacedDigit().contentTransition(.numericText()).foregroundStyle(quiet ? Color.quiet : Color.leaf) }
+            }
         }
     }
-    private func act(_ done: String, _ work: @escaping (API) async throws -> Void) {
-        Task { defer { backing = false }; do { if let api = model.api { try await work(api); Haptic.done(); model.say(done) } } catch { model.say(model.message(error)) }; await load() }
+    private func backup() {
+        guard backing == .nothing, let api = model.api else { return }
+        backing = .going
+        Task {
+            do { try await api.backupServer(); backing = .done; Haptic.done(); model.say(tr("Copia guardada")); try? await Task.sleep(for: .milliseconds(700)) } catch { model.say(model.message(error)) }
+            backing = .nothing
+            await load()
+        }
     }
     private func rescan() {
         scanning = true
@@ -175,6 +208,7 @@ struct ManagedBookView: View {
     @State private var round: Round?
     @State private var saving = Doing.nothing
     @State private var moving = false
+    @State private var leaving = false
     private var here: String { current ?? id }
     private var edit: BookEdit? { book.map { BookEdit(from: $0, title: title, authors: authors, category: category, series: series, description: about, language: language, year: year) } }
     private var changed: Bool { edit?.isEmpty == false }
@@ -188,6 +222,8 @@ struct ManagedBookView: View {
         .disabled(!busy.isEmpty || saving == .going || moving)
         .overlay { if !busy.isEmpty { ProgressView(busy).padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18)).transition(.opacity) } }
         .settles(on: busy).settles(on: problem)
+        // What has been written is not lost by going back without noticing.
+        .navigationBarBackButtonHidden(changed).interactiveDismissDisabled(changed || !busy.isEmpty)
         .navigationTitle(tr("Editar")).navigationBarTitleDisplayMode(.inline)
         .toolbar { tools }
         .task { await load() }
@@ -197,6 +233,12 @@ struct ManagedBookView: View {
         .confirmationDialog(tr("¿Borrar «\(title)»?"), isPresented: $erasing, titleVisibility: .visible) { Button(tr("Borrar para siempre"), role: .destructive) { erase() } } message: { Text(tr("Se borran el archivo, sus reseñas y sus avisos. No se puede deshacer.")) }
     }
     @ToolbarContentBuilder private var tools: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            if changed {
+                Button(tr("Cancelar")) { leaving = true }
+                    .confirmationDialog(tr("¿Salir sin guardar los cambios?"), isPresented: $leaving, titleVisibility: .visible) { Button(tr("Descartar los cambios"), role: .destructive) { dismiss() } }
+            }
+        }
         ToolbarItem(placement: .primaryAction) { Button { Task { await save() } } label: { DoingLabel(text: tr("Guardar"), state: saving) }.disabled(!changed) }
         ToolbarItemGroup(placement: .bottomBar) {
             if let round, let n = round.place(here), round.total > 1 {
@@ -213,15 +255,15 @@ struct ManagedBookView: View {
             HStack(alignment: .top, spacing: 16) {
                 Cover(book: b.book, width: 84)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text([b.format == .epub ? "epub" : "PDF", b.sizeBytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }].compactMap { $0 }.joined(separator: ", ")).font(.subheadline)
+                    Text([b.format == .epub ? "epub" : "PDF", b.sizeBytes.map { Format.size($0) }].compactMap { $0 }.joined(separator: ", ")).font(.subheadline)
                     Text(b.readers == 1 ? tr("1 persona lo ha abierto") : tr("\(b.readers) personas lo han abierto")).font(.footnote).foregroundStyle(Color.quiet)
-                    if let f = b.fault { Label(f, systemImage: "exclamationmark.triangle").font(.footnote.weight(.medium)).foregroundStyle(.red) }
+                    if let f = b.fault { Label(f, systemImage: "exclamationmark.triangle").font(.footnote.weight(.medium)).foregroundStyle(Color.danger) }
                     PhotosPicker(selection: $picture, matching: .images) { Text(tr("Cambiar la portada")).font(.subheadline.weight(.semibold)) }.buttonStyle(.borderless)
                 }
             }.padding(.vertical, 4)
         }
         if b.state == .hidden { Section { Button { change(BookEdit(hidden: false), tr("Publicado")) } label: { Label(tr("Publicar en la biblioteca"), systemImage: "eye") } } footer: { Text(tr("Ahora solo lo ven quienes administran.")) } }
-        if b.reports > 0 { Section { NavigationLink(value: Office.reports) { Label(b.reports == 1 ? tr("Tiene 1 aviso") : tr("Tiene \(b.reports) avisos"), systemImage: "exclamationmark.bubble").foregroundStyle(.red) } } }
+        if b.reports > 0 { Section { NavigationLink(value: Office.reports) { Label(b.reports == 1 ? tr("Tiene 1 aviso") : tr("Tiene \(b.reports) avisos"), systemImage: "exclamationmark.bubble").foregroundStyle(Color.danger) } } }
     }
     @ViewBuilder private var fields: some View {
         Section(tr("Título")) { TextField(tr("Título"), text: $title, axis: .vertical) }
@@ -248,8 +290,14 @@ struct ManagedBookView: View {
             if b.sent { Button(role: .destructive) { erasing = true } label: { Label(tr("Borrar para siempre"), systemImage: "trash") } }
         } footer: { Text(tr("Al cambiar el archivo se conserva por dónde iba cada persona, aunque el sitio puede variar si el texto es otro. En la biblioteca es «\(b.path)».")) }
     }
-    private func fill(_ b: ManagedBook) {
+    /// `keeping`: what was being written and is not saved yet stays.
+    private func fill(_ b: ManagedBook, keeping: Bool = false) {
+        let typed = keeping ? edit : nil
         book = b; title = b.title; authors = b.authors.joined(separator: "\n"); category = b.category; series = b.series ?? ""; about = b.description ?? ""; language = b.language ?? ""; year = b.year ?? ""
+        if let t = typed {
+            title = t.title ?? title; authors = t.authors?.joined(separator: "\n") ?? authors; category = t.category ?? category; series = t.series ?? series
+            about = t.description ?? about; language = t.language ?? language; year = t.year ?? year
+        }
         Covers.shared.hear(b.book)
         if b.state == .visible { model.remember(b.book) }
     }
@@ -258,10 +306,10 @@ struct ManagedBookView: View {
         if round == nil, let r = Desk.shared.round, r.place(id) != nil { round = r }
         do { if let b = try await model.api?.managed(here) { fill(b) }; categories = (try? await model.api?.categories().map(\.name)) ?? [] } catch { if !Task.isCancelled { problem = model.message(error) } }
     }
-    private func work(_ doing: String, _ done: String, _ what: @escaping (API) async throws -> ManagedBook) {
+    private func work(_ doing: String, _ done: String, keeping: Bool = false, _ what: @escaping (API) async throws -> ManagedBook) {
         guard let api = model.api else { return }
         busy = doing; problem = ""
-        Task { defer { busy = "" }; do { fill(try await what(api)); Haptic.done(); model.say(done); model.touched(here) } catch { problem = model.message(error) } }
+        Task { defer { busy = "" }; do { fill(try await what(api), keeping: keeping); Haptic.done(); model.say(done); model.touched(here) } catch { problem = model.message(error) } }
     }
     /// Says whether it went well. With nothing to save, it does.
     @discardableResult private func save() async -> Bool {
@@ -313,13 +361,13 @@ struct ManagedBookView: View {
         let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
         let small = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.88) { _ in i.draw(in: CGRect(origin: .zero, size: size)) }
         let n = here
-        work(tr("Cambiando la portada…"), tr("Portada cambiada")) { try await $0.setCover(n, small) }
+        work(tr("Cambiando la portada…"), tr("Portada cambiada"), keeping: true) { try await $0.setCover(n, small) }
     }
     private func replace(_ u: URL) async {
         guard let api = model.api else { return }
         busy = tr("Enviando el archivo…"); problem = ""
         defer { busy = "" }
-        do { fill(try JSONDecoder().decode(ManagedBook.self, from: try await Sender.send(u, api.replaceRequest(here)) { _ in })); Haptic.done(); model.say(tr("Archivo cambiado")); model.touched(here) } catch { problem = model.message(error) }
+        do { fill(try JSONDecoder().decode(ManagedBook.self, from: try await Sender.send(u, api.replaceRequest(here)) { p in Task { @MainActor in if !busy.isEmpty { busy = p >= 1 ? tr("Revisándolo…") : "\(tr("Enviando el archivo…")) \(Format.percent(p))" } } }), keeping: true); Haptic.done(); model.say(tr("Archivo cambiado")); model.touched(here) } catch { problem = model.message(error) }
     }
     private func erase() {
         busy = tr("Borrando…")
@@ -362,14 +410,14 @@ struct UploadView: View {
                             NavigationLink(value: Managing(id: b.id)) {
                                 VStack(alignment: .leading, spacing: 8) {
                                     ManagedRow(book: b)
-                                    if let s = i.similar.first { Label(tr("Puede que ya esté: «\(s.title)»"), systemImage: "square.on.square").font(.footnote).foregroundStyle(.red) }
+                                    if let s = i.similar.first { Label(tr("Puede que ya esté: «\(s.title)»"), systemImage: "square.on.square").font(.footnote).foregroundStyle(Color.danger) }
                                 }
                             }
                         } else {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(i.file.lastPathComponent).font(.callout).lineLimit(2)
                                 if i.problem.isEmpty { Meter(value: i.part); Text(i.part >= 1 ? tr("Revisándolo…") : i.part > 0 ? "\(Int(i.part * 100)) %" : tr("En espera")).font(.caption.monospacedDigit()).foregroundStyle(Color.quiet) }
-                                else { HStack { Text(i.problem).font(.footnote).foregroundStyle(.red); Spacer(); Button(tr("Reintentar")) { again(i.id) }.font(.footnote.weight(.semibold)).buttonStyle(.borderless) } }
+                                else { HStack { Text(i.problem).font(.footnote).foregroundStyle(Color.danger); Spacer(); Button(tr("Reintentar")) { again(i.id) }.font(.footnote.weight(.semibold)).buttonStyle(.borderless) } }
                             }.padding(.vertical, 4)
                         }
                     }

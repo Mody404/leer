@@ -7,7 +7,7 @@ import { sessionId, setPassword } from '../auth'
 import { HttpError } from '../errors'
 
 /** Goes up when the apps have something new to expect from it. */
-export const VERSION = '2.1'
+export const VERSION = '2.2'
 
 const Login = z.object({ username: z.string().min(1).max(64), password: z.string().min(1).max(200) })
 const WithCode = z.object({ code: z.string().min(4).max(40), username: z.string().max(64).optional(), password: z.string().max(200).optional() })

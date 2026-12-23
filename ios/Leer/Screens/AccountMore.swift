@@ -23,6 +23,7 @@ struct DevicesView: View {
                 Section { ForEach(others) { row($0) } } header: { Text(tr("Los demás")) } footer: { Text(tr("Si no reconoces alguno, ciérralo y cambia la contraseña.")) }
                 if others.count > 1 { Section { Button(tr("Cerrar todas las demás"), role: .destructive) { closingAll = true } } }
             }
+            if ready { Section { NavigationLink(value: Office.link) { Label(tr("Vincular otro dispositivo"), systemImage: "qrcode") } } }
         }
         .settles(on: all)
         .navigationTitle(tr("Dispositivos con tu cuenta")).navigationBarTitleDisplayMode(.inline)
@@ -45,7 +46,7 @@ struct DevicesView: View {
             if !d.current { Button(tr("Cerrar")) { closing = d }.font(.footnote.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 44).accessibilityLabel(tr("Cerrar la sesión en \(d.device ?? tr("Otro dispositivo"))")) }
         }
     }
-    private func icon(_ d: Device) -> String { let n = d.device ?? ""; return n.hasPrefix("iPad") ? "ipad" : n.hasPrefix("iPhone") ? "iphone" : "laptopcomputer.and.iphone" }
+    private func icon(_ d: Device) -> String { let n = d.device ?? ""; return n.hasPrefix("iPad") ? "ipad" : n.hasPrefix("iPhone") ? "iphone" : "ipad.and.iphone" }
     private func act(_ work: @escaping (API) async throws -> Void) {
         Task { do { if let api = model.api { try await work(api) }; Haptic.done(); model.say(tr("Sesión cerrada")) } catch { model.say(model.message(error)) }; await load() }
     }

@@ -27,6 +27,15 @@ final class EpubModel: ReadingModel {
     /// Pages still to turn: to the right if positive. Taps that come while one is being turned wait here.
     private var pending = 0
     private var turning = false
+    /// Counts the jumps, to other places and by turning the device: a page still being turned when one comes must not move it afterwards.
+    private var jumps = 0
+    /// Where a jump is going, until the page says it is there.
+    private var heading: Locator?
+    /// The jump has been made, and only the page has to say so.
+    private var made = false
+    /// Where each bookmark is, once read.
+    private var bookmarkPlaces: [String: (href: String, at: Double)?] = [:]
+    private var read: [String: Locator] = [:]
     /// When there was no page left to turn to.
     private var stuck: TimeInterval = 0
     /// Where the voice went on to with the screen locked.
@@ -194,19 +203,20 @@ final class EpubModel: ReadingModel {
 
     /// Where each entry of the contents begins. When several point into the same file, it has to be opened to tell them apart.
     private func beginnings(_ links: [Link]) async -> [Double?] {
-        var uses: [String: [(index: Int, anchor: String)]] = [:], out: [Double?] = []
+        var uses: [String: [(index: Int, anchor: String)]] = [:], times: [String: Int] = [:], out: [Double?] = []
+        // Looked up, and not gone through once for each: a book may have a thousand files and as many chapters.
+        let files = Dictionary(parts.enumerated().map { ($0.element.href, $0.offset) }) { a, _ in a }
         for (i, link) in links.enumerated() {
             let url = link.url(), href = url.removingFragment().string
-            out.append(parts.first { $0.href == href }?.start)
+            times[href, default: 0] += 1
+            out.append(files[href].map { parts[$0].start })
             if let a = url.fragment { uses[href, default: []].append((i, a)) }
         }
         for (href, list) in uses {
-            let shared = links.filter { $0.url().removingFragment().string == href }.count > 1
-            guard shared, let part = parts.first(where: { $0.href == href }), let link = publication.readingOrder.first(where: { $0.url().removingFragment().string == href }),
-                  let html = try? await publication.get(link)?.read().asString().get() else { continue }
-            let anchors = list.map(\.anchor)
-            let offsets: [Double?] = await Task.detached(priority: .utility) { anchors.map { ChapterList.offset(of: $0, in: html) } }.value
-            for (n, item) in list.enumerated() { if let o = offsets[n] { out[item.index] = part.start + min(o, 0.9999) * (part.end - part.start) } }
+            guard times[href, default: 0] > 1, let i = files[href], let html = try? await publication.get(publication.readingOrder[i])?.read().asString().get() else { continue }
+            let part = parts[i], anchors = Set(list.map(\.anchor))
+            let offsets: [String: Double] = await Task.detached(priority: .utility) { ChapterList.offsets(of: anchors, in: html) }.value
+            for item in list { if let o = offsets[item.anchor] { out[item.index] = part.start + min(o, 0.9999) * (part.end - part.start) } }
         }
         return out
     }
@@ -222,14 +232,23 @@ final class EpubModel: ReadingModel {
     @discardableResult
     private func visit(_ l: Locator) async -> Bool {
         guard publication.linkWithHREF(l.href) != nil else { return false }
-        trip += 1
+        trip += 1; jumps += 1
         let mine = trip
-        pending = 0; steady = nil; settlingUntil = nil; heardAt = nil
-        travel = .jumped; landed = nil
+        pending = 0; heardAt = nil
+        heading = l; made = false
         pace.pause()
         turner?.settle()
+        // The device is being turned: the text is about to be laid out again, and would lose the place just found.
+        if let until = settlingUntil, Date() < until {
+            steady = l
+            try? await Task.sleep(for: .milliseconds(700))
+            if mine != trip { return true }
+        }
+        steady = nil; settlingUntil = nil
+        travel = .jumped; landed = nil
         for _ in 0..<60 {
             if await navigator.go(to: l, options: .none) {
+                if mine == trip { made = true }
                 // Or the voice would bring the page back to where it was.
                 if voice?.playing == true { voice?.start() }
                 return true
@@ -237,6 +256,7 @@ final class EpubModel: ReadingModel {
             try? await Task.sleep(for: .milliseconds(50))
             if mine != trip { return true }
         }
+        heading = nil
         return false
     }
 
@@ -274,6 +294,8 @@ final class EpubModel: ReadingModel {
         Task { if let data = try? await publication.get(link)?.read().get(), bars { offered = UIImage(data: data) } }
     }
     private func pressed(_ key: Key) -> Bool {
+        // The closing screen lies over the page, which must stay where it is.
+        if ending { return false }
         let onward = rightToLeft ? -1 : 1
         travel = .turned
         switch key {
@@ -293,7 +315,7 @@ final class EpubModel: ReadingModel {
         // A key held down asks for more than can be turned, and they must not go on by themselves once it is let go.
         pending = min(8, max(-8, pending + n))
         trip += 1 // a jump still on its way would undo this
-        steady = nil; settlingUntil = nil; heardAt = nil
+        steady = nil; settlingUntil = nil; heardAt = nil; heading = nil
         travel = .turned
         guard !turning else { return }
         turning = true
@@ -308,8 +330,11 @@ final class EpubModel: ReadingModel {
         }
     }
     private func turnOnce(toRight right: Bool) async -> Bool {
+        let mine = jumps
         // A chapter still loading looks as if it had a single page, and would be skipped.
         await loaded()
+        // Went elsewhere meanwhile: this page is no longer the one to turn.
+        guard mine == jumps else { return false }
         let onward = right != rightToLeft
         // When several are waiting, only the last one is worth showing.
         let style: PageTurn = pending == 0 && !scrolls ? PageTurner.style(settings.turn) : .none
@@ -319,6 +344,7 @@ final class EpubModel: ReadingModel {
             moved = right ? await navigator.goRight(options: .none) : await navigator.goLeft(options: .none)
             if moved || isAtEdge(onward) { break }
             try? await Task.sleep(for: .milliseconds(40))
+            guard mine == jumps else { turner?.settle(); return false }
         }
         guard moved else {
             stuck = ProcessInfo.processInfo.systemUptime
@@ -388,7 +414,8 @@ final class EpubModel: ReadingModel {
         return (max(safe.top, pad ? 48 : 28), max(safe.bottom, pad ? 20 : 0) + 34)
     }
     override var step: Double { total > 0 ? 1.5 / Double(total) : 0.002 }
-    override var canListen: Bool { PublicationSpeechSynthesizer.canSpeak(publication: publication) }
+    override var canListen: Bool { canSpeak }
+    private lazy var canSpeak = PublicationSpeechSynthesizer.canSpeak(publication: publication)
 
     /// Short enough for the server, and without the text around it: that is only of use for a highlight.
     private static func write(_ l: Locator, keepText: Bool = false) -> String? {
@@ -499,7 +526,10 @@ final class EpubModel: ReadingModel {
     /// The device is being turned, or the window changes size. The place is found again once it is done, always from the same
     /// spot: turning it back and forth must not make the book slip back.
     fileprivate func resizing() {
-        guard let here = steady ?? navigator.currentLocation else { return }
+        // On its way somewhere, that is the place to be once the device has been turned, and not the one left behind.
+        guard let here = heading ?? steady ?? navigator.currentLocation else { return }
+        let jumping = heading != nil
+        jumps += 1
         turner?.settle()
         steady = here
         settlingUntil = Date().addingTimeInterval(1.6)
@@ -512,8 +542,10 @@ final class EpubModel: ReadingModel {
             let before = applied
             applySettings()
             if applied != before { try? await Task.sleep(for: .milliseconds(200)) }
+            // The place of a jump has not been written down yet: it is as soon as the page says it is there.
+            if jumping, mine == trip { settlingUntil = nil; travel = .jumped; landed = nil }
             for _ in 0..<20 where mine == trip {
-                if await navigator.go(to: here, options: .none) { break }
+                if await navigator.go(to: here, options: .none) { made = jumping; break }
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
@@ -526,7 +558,9 @@ final class EpubModel: ReadingModel {
         drawing = Task {
             var tints: [Decoration] = [], lines: [Decoration] = []
             for m in list {
-                guard let l = await Self.locator(m.location, text: m.text, progress: nil, in: publication) else { continue }
+                let name = m.location + (m.text ?? ""), known = read[name]
+                guard let l = known != nil ? known : await Self.locator(m.location, text: m.text, progress: nil, in: publication) else { continue }
+                read[name] = l
                 if Task.isCancelled { return }
                 let tint = UIColor(rgb: (m.color ?? .amarillo).rgb)
                 tints.append(Decoration(id: m.id, locator: l, style: .init(id: Self.drawn, config: m.style.css((m.color ?? .amarillo).rgb))))
@@ -611,8 +645,13 @@ final class EpubModel: ReadingModel {
         }
     }
     override func isHere(_ m: Mark) -> Bool {
-        guard let v = navigator.viewport?.resources.first, let l = try? Locator(jsonString: m.location), let p = l.locations.progression,
-              l.href.removingFragment().string == v.href.removingFragment().string else { return m.location == currentPlace?.location }
+        let known: (href: String, at: Double)?
+        if let k = bookmarkPlaces[m.location] { known = k } else {
+            known = (try? Locator(jsonString: m.location)).flatMap { l in l.locations.progression.map { (l.href.removingFragment().string, $0) } }
+            bookmarkPlaces[m.location] = .some(known)
+        }
+        guard let v = navigator.viewport?.resources.first, let known, known.href == v.href.removingFragment().string else { return m.location == currentPlace?.location }
+        let p = known.at
         // The same page may begin at another letter since the text was made larger.
         return p >= v.progression.lowerBound - 0.0005 && (p < v.progression.upperBound - 0.0005 || p == v.progression.lowerBound)
     }
@@ -797,16 +836,18 @@ final class EpubModel: ReadingModel {
         let size = Double(total)
         let inChapter = PaceMeter.minutes(positions: (end - p) * size, secondsPerPosition: secondsPerPosition)
         let inBook = PaceMeter.minutes(positions: (1 - p) * size, secondsPerPosition: secondsPerPosition)
-        let bookTime = LeerCore.Format.duration(Double(inBook * 60))
-        let chapterTime = LeerCore.Format.duration(Double(inChapter * 60))
-        let at = PaceMeter.end(positions: (end - p) * size, secondsPerPosition: secondsPerPosition)?.formatted(date: .omitted, time: .shortened)
-        if total == 0 || inBook == 0 { remaining = "" } else if let at, inChapter > 0, inChapter < inBook { remaining = tr("Acabas el capítulo a las \(at). Quedan \(bookTime) de libro") } else if inChapter > 0, inChapter < inBook { remaining = tr("\(chapterTime) de capítulo, \(bookTime) de libro") } else { remaining = tr("\(bookTime) para acabar el libro") }
+        func time(_ minutes: Int) -> String { LeerCore.Format.duration(Double(minutes * 60)) }
+        // It is worked out again when the bars come up, so with them away it can wait.
+        if bars {
+            let at = PaceMeter.end(positions: (end - p) * size, secondsPerPosition: secondsPerPosition)?.formatted(date: .omitted, time: .shortened)
+            if total == 0 || inBook == 0 { remaining = "" } else if let at, inChapter > 0, inChapter < inBook { remaining = tr("Acabas el capítulo a las \(at). Quedan \(time(inBook)) de libro") } else if inChapter > 0, inChapter < inBook { remaining = tr("\(time(inChapter)) de capítulo, \(time(inBook)) de libro") } else { remaining = tr("\(time(inBook)) para acabar el libro") }
+        }
         switch settings.foot {
         case .none: foot = ""
         case .percent: foot = LeerCore.Format.percent(p)
         case .pages: if let n = l.locations.position, total > 0 { foot = tr("\(n) de \(total)") } else { foot = pageLabel(at: p) }
-        case .time: foot = inChapter > 0 ? tr("\(chapterTime) para acabar el capítulo") : ""
-        case .book: foot = inBook > 0 && total > 0 ? tr("\(bookTime) para acabar el libro") : ""
+        case .time: foot = inChapter > 0 ? tr("\(time(inChapter)) para acabar el capítulo") : ""
+        case .book: foot = inBook > 0 && total > 0 ? tr("\(time(inBook)) para acabar el libro") : ""
         }
     }
 }
@@ -819,6 +860,7 @@ extension EpubModel: EPUBNavigatorDelegate {
     func navigator(_ navigator: Navigator, locationDidChange l: Locator) {
         if let until = settlingUntil, Date() < until { describe(l); return }
         steady = nil; settlingUntil = nil
+        if made { heading = nil; made = false }
         // VoiceOver, and a finger that starts on a highlight, move the pages without any touch being heard of.
         if Date() < quietUntil, travel == .none { firstSeen = l }
         if travel == .none, let f = firstSeen, f.href != l.href || f.locations.progression != l.locations.progression { travel = .turned }
@@ -842,7 +884,7 @@ extension EpubModel: EPUBNavigatorDelegate {
         pace.pause()
         // It is a jump like any other: a note at the end of the book must not pass for having read that far.
         travel = .jumped; landed = nil
-        trip += 1; pending = 0; steady = nil; settlingUntil = nil; heardAt = nil
+        trip += 1; jumps += 1; pending = 0; steady = nil; settlingUntil = nil; heardAt = nil; heading = nil
         // Or the voice would bring the page back at once.
         if voice?.playing == true { voice?.toggle() }
         return true

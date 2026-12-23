@@ -28,6 +28,16 @@ enum Panel: Identifiable {
     }
 }
 
+/// Where the page is. It changes with every one of them, so it is kept apart: only what shows it is drawn again, and not the whole screen.
+@MainActor
+final class Spot: ObservableObject {
+    @Published var progress = 0.0
+    @Published var chapter = ""
+    @Published var foot = ""
+    /// How long is left, for the bar at the bottom.
+    @Published var remaining = ""
+}
+
 /// What both readers share: where the reader is, what is saved, and the way back after a jump.
 @MainActor
 class ReadingModel: ObservableObject {
@@ -35,21 +45,49 @@ class ReadingModel: ObservableObject {
     let app: AppModel
     @Published var bars = false { didSet { if bars { fresh = nil; if !oldValue { refresh() } } } }
     @Published var panel: Panel?
-    @Published var settings: ReaderSettings { didSet { if settings != oldValue { settings.save(for: ownSettings ? book.id : nil); night = settings.isNight; applySettings() } } }
+    @Published var settings: ReaderSettings {
+        didSet {
+            guard settings != oldValue else { return }
+            keepSettingsSoon()
+            let now = settings.isNight
+            if now != night { night = now }
+            // The brightness, for one, comes in dozens of steps and changes nothing in the page itself.
+            if !settings.showsSame(as: oldValue) { applySettings() }
+        }
+    }
     /// What is changed here stays in this book.
     @Published private(set) var ownSettings: Bool
-    @Published var progress = 0.0
-    @Published var chapter = ""
-    @Published var foot = ""
-    /// How long is left, for the bar at the bottom.
-    @Published var remaining = ""
+    let spot = Spot()
+    var progress: Double { get { spot.progress } set { if newValue != spot.progress { spot.progress = newValue } } }
+    var chapter: String { get { spot.chapter } set { if newValue != spot.chapter { spot.chapter = newValue } } }
+    var foot: String { get { spot.foot } set { if newValue != spot.foot { spot.foot = newValue } } }
+    var remaining: String { get { spot.remaining } set { if newValue != spot.remaining { spot.remaining = newValue } } }
     @Published var toc: [TocEntry] = []
     /// The contents have been looked for, whether there were any or not.
     @Published var tocReady = false
     /// Where another device has got to while this one was away.
     @Published var elsewhere: Position?
     @Published var chapters = ChapterList([])
-    @Published var marks: [Mark] = [] { didSet { drawMarks() } }
+    @Published var marks: [Mark] = [] {
+        didSet {
+            let before = highlights
+            bookmarks = marks.filter { $0.color == nil }
+            highlights = marks.filter { $0.color != nil }
+            inOrder = nil
+            // A bookmark is not drawn on the page.
+            if highlights != before { drawMarks() }
+        }
+    }
+    private(set) var bookmarks: [Mark] = []
+    private(set) var highlights: [Mark] = []
+    private var inOrder: (bookmarks: [Mark], highlights: [Mark])?
+    /// As they come in the book. Finding out takes reading the place of each one, so it is done once.
+    var ordered: (bookmarks: [Mark], highlights: [Mark]) {
+        if let inOrder { return inOrder }
+        let all = (bookmarks: Passage.inOrder(bookmarks), highlights: Passage.inOrder(highlights))
+        inOrder = all
+        return all
+    }
     @Published var hits: [Hit] = []
     @Published var searching = false
     @Published var searched = ""
@@ -76,7 +114,7 @@ class ReadingModel: ObservableObject {
     @Published var asksPlace = false
     /// What the page says, on its way to the translator of the system.
     @Published var translating: String?
-    var deviceIsDark = false { didSet { if deviceIsDark != oldValue { applySettings() } } }
+    @Published var deviceIsDark = false { didSet { if deviceIsDark != oldValue { applySettings() } } }
     @Published private(set) var night = false
     /// What shows around the page.
     var around: Int { paper.background }
@@ -111,6 +149,7 @@ class ReadingModel: ObservableObject {
     private var recapTimer: Task<Void, Never>?
     private var turnsWithOffer = 0
     private var gathering = false
+    private var settingsTimer: Task<Void, Never>?
     private var sitting = Sitting()
     /// The end was reached since it was opened.
     private var reachedEnd = false
@@ -145,6 +184,16 @@ class ReadingModel: ObservableObject {
         let all = list.filter { !changed.contains($0.id) } + mine
         if all != marks { marks = all }
     }
+    /// A slider under the finger changes them many times a second: they are written down when it rests.
+    private func keepSettingsSoon() {
+        settingsTimer?.cancel()
+        settingsTimer = Self.after(0.4) { [weak self] in self?.keepSettingsNow() }
+    }
+    private func keepSettingsNow() {
+        guard settingsTimer != nil else { return }
+        settingsTimer?.cancel(); settingsTimer = nil
+        settings.save(for: ownSettings ? book.id : nil)
+    }
     private func lookAtTheTime() {
         guard settings.warm == .hours else { return }
         let now = settings.isNight
@@ -158,6 +207,8 @@ class ReadingModel: ObservableObject {
     /// The page says where it is a little after being turned, and the app may be put to sleep before that.
     private func goingAway() {
         away = Date()
+        keepSettingsNow()
+        keepWriting()
         putAwayTime()
         let system = UIApplication.shared
         var id = UIBackgroundTaskIdentifier.invalid
@@ -192,6 +243,8 @@ class ReadingModel: ObservableObject {
     }
     func keepSettings(here: Bool) {
         guard here != ownSettings else { return }
+        // What was changed before this belongs where it was changed.
+        keepSettingsNow()
         ownSettings = here
         if here { settings.save(for: book.id) } else {
             ReaderSettings.forgetOwn(book.id)
@@ -209,6 +262,8 @@ class ReadingModel: ObservableObject {
     /// How much of the book the smallest step is, to tell the start of a chapter from what follows.
     var step: Double { 0.001 }
     func applySettings() {}
+    /// Puts away at once what is written by hand.
+    func keepWriting() {}
     /// Works out again what depends on the time of day.
     func refresh() {}
     /// What was read right before the page in sight. Empty when there is nothing.
@@ -276,6 +331,7 @@ class ReadingModel: ObservableObject {
 
     func close() {
         guard !closed else { return }
+        keepSettingsNow()
         for t in [search, freshTimer, asker, toastTimer, undoTimer, recapTimer] { t?.cancel() }
         ScreenLock.hold(.free)
         putAwayTime()
@@ -374,11 +430,12 @@ class ReadingModel: ObservableObject {
         }
     }
     func chapterTitle(at p: Double) -> String { chapters.index(at: p).map { chapters.items[$0].title } ?? "" }
-    func isCurrent(_ e: TocEntry) -> Bool {
-        guard let i = chapters.index(at: progress) else { return false }
+    /// The line of the contents the page is in.
+    var currentEntry: Int? {
+        guard let i = chapters.index(at: progress) else { return nil }
         let start = chapters.items[i].start
         // Several can begin at the same spot; only the last of them is the chapter.
-        return toc.last { t in t.start.map { abs($0 - start) < 0.00001 } ?? false }?.id == e.id
+        return toc.last { t in t.start.map { abs($0 - start) < 0.00001 } ?? false }?.id
     }
     func offerWayBack(_ previous: Position?) {
         guard let previous else { return }
@@ -397,8 +454,6 @@ class ReadingModel: ObservableObject {
 
     // MARK: Bookmarks
 
-    var bookmarks: [Mark] { marks.filter { $0.color == nil } }
-    var highlights: [Mark] { marks.filter { $0.color != nil } }
     var bookmarkHere: Mark? {
         bookmarks.first { isHere($0) }
     }
@@ -456,7 +511,7 @@ class ReadingModel: ObservableObject {
         put(m)
     }
     /// Something to do in a while, unless it is cancelled first.
-    private static func after(_ seconds: Double, _ work: @escaping @MainActor () -> Void) -> Task<Void, Never> {
+    fileprivate static func after(_ seconds: Double, _ work: @escaping @MainActor () -> Void) -> Task<Void, Never> {
         Task { try? await Task.sleep(for: .seconds(seconds)); if !Task.isCancelled { work() } }
     }
 
@@ -535,13 +590,7 @@ class ReadingModel: ObservableObject {
         panel = .who
         asker = Task { [weak self] in
             guard let stream = self?.mentions(of: name) else { return }
-            var n = 0
-            for await h in stream {
-                if Task.isCancelled { return }
-                self?.mentions.append(h)
-                n += 1
-                if n >= 200 { break }
-            }
+            await Self.pour(stream, most: 200) { self?.mentions += $0 }
             if !Task.isCancelled { self?.asking = false }
         }
     }
@@ -558,6 +607,33 @@ class ReadingModel: ObservableObject {
 
     // MARK: Search
 
+    /// Hands over what is found: the first at once, and then in handfuls, so that the list is not drawn again for each one.
+    private static func pour(_ stream: AsyncStream<Hit>, most: Int, into add: @escaping @MainActor ([Hit]) -> Void) async {
+        let bucket = Bucket(add)
+        var n = 0
+        for await h in stream {
+            if Task.isCancelled { break }
+            bucket.take(h)
+            n += 1
+            if n >= most { break }
+        }
+        bucket.empty(keeping: !Task.isCancelled)
+    }
+    @MainActor private final class Bucket {
+        private var hits: [Hit] = [], timer: Task<Void, Never>?, first = true
+        private let add: @MainActor ([Hit]) -> Void
+        init(_ add: @escaping @MainActor ([Hit]) -> Void) { self.add = add }
+        func take(_ h: Hit) {
+            hits.append(h)
+            if first { first = false; empty(keeping: true) } else if timer == nil { timer = ReadingModel.after(0.12) { [weak self] in self?.empty(keeping: true) } }
+        }
+        func empty(keeping: Bool) {
+            timer?.cancel(); timer = nil
+            if keeping, !hits.isEmpty { add(hits) }
+            hits = []
+        }
+    }
+
     func find(_ query: String) {
         search?.cancel()
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -565,13 +641,7 @@ class ReadingModel: ObservableObject {
         guard !q.isEmpty else { return }
         search = Task { [weak self] in
             guard let stream = self?.results(for: q) else { return }
-            var n = 0
-            for await h in stream {
-                if Task.isCancelled { return }
-                self?.hits.append(h)
-                n += 1
-                if n >= 300 { break }
-            }
+            await Self.pour(stream, most: 300) { self?.hits += $0 }
             if !Task.isCancelled { self?.searching = false }
         }
     }

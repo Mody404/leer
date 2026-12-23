@@ -31,7 +31,7 @@ struct HealthView: View {
     @ViewBuilder private func lists(_ o: Overview) -> some View {
         let all = matters(o), some = all.filter { $0.count != 0 }, none = all.filter { $0.count == 0 }
         if !some.isEmpty { Section { ForEach(some) { row($0) } } header: { Text(tr("Se puede mejorar")) } footer: { Text(tr("Toca una lista para arreglar sus libros uno tras otro, o varios a la vez.")) } }
-        if !none.isEmpty { Section(tr("En orden")) { ForEach(none) { m in Label(m.filter.name, systemImage: "checkmark").foregroundStyle(Color.quiet) } } }
+        if !none.isEmpty { Section(tr("En orden")) { Label(none.map(\.filter.name).joined(separator: "\n"), systemImage: "checkmark").font(.callout).foregroundStyle(Color.quiet) } }
         if let n = o.unread, n > 0 { Section { row(Matter(filter: .unread, icon: "book.closed", count: n)) } footer: { Text(tr("Libros que nadie ha abierto todavía.")) } }
     }
     private func row(_ m: Matter) -> some View {
@@ -99,6 +99,8 @@ struct ManagedBooksView: View {
     @State private var problem = ""
     /// The server knows the filters and the changes in several.
     @State private var modern = false
+    /// The page that did not come, to ask for that one again.
+    @State private var failed = 0
     @State private var choosing = false
     @State private var chosen: Set<String> = []
     @State private var changing = false
@@ -111,7 +113,7 @@ struct ManagedBooksView: View {
 
     var body: some View {
         PageList {
-            if !problem.isEmpty { Trouble(text: problem) { await load(0) } }
+            if !problem.isEmpty { Trouble(text: problem) { await load(failed) } }
             undoRow
             if let total { count(total) }
             ForEach(items) { b in
@@ -172,8 +174,8 @@ struct ManagedBooksView: View {
         }
     }
     @ViewBuilder private var menu: some View {
-        if modern { Button { choosing = true } label: { Label(tr("Elegir varios"), systemImage: "checkmark.circle") } }
-        Picker(tr("Mostrar"), selection: $filter) { ForEach(BookFilter.allCases.filter { modern || !$0.isNew }, id: \.self) { Text($0.name).tag($0) } }
+        if modern { Section { Button { choosing = true } label: { Label(tr("Elegir varios"), systemImage: "checkmark.circle") } } }
+        Picker(tr("Mostrar"), selection: $filter) { ForEach(BookFilter.allCases.filter { modern || !$0.isNew }, id: \.self) { Text($0.name).tag($0) } }.pickerStyle(.menu)
         if modern {
             Picker(tr("Categoría"), selection: $category) { Text(tr("Todas")).tag(String?.none); ForEach(categories, id: \.self) { Text($0).tag(Optional($0)) } }.pickerStyle(.menu)
             Picker(tr("Ordenar"), selection: $sort) { ForEach(ManagedSort.allCases, id: \.self) { Text($0.name).tag($0) } }.pickerStyle(.menu)
@@ -183,7 +185,7 @@ struct ManagedBooksView: View {
         HStack(spacing: 14) {
             let all = min(total ?? 0, API.mostAtOnce)
             Button { chosen.isEmpty ? gather() : (chosen = []) } label: { DoingLabel(text: chosen.isEmpty ? tr("Elegir \(all.formatted())") : tr("Ninguno"), state: gathering ? .going : .nothing) }.font(.subheadline.weight(.medium)).frame(minHeight: 44).disabled(gathering || all == 0)
-            Button { changing = true } label: { Text(tr("Cambiar")).frame(maxWidth: .infinity) }.buttonStyle(Filled()).disabled(chosen.isEmpty)
+            Button { changing = true } label: { Text(tr("Cambiar")).frame(maxWidth: .infinity) }.buttonStyle(.main).disabled(chosen.isEmpty)
         }
         .padding(.horizontal, 20).padding(.vertical, 10).background(Color.page).transition(.move(edge: .bottom).combined(with: .opacity))
     }
@@ -231,7 +233,7 @@ struct ManagedBooksView: View {
                 new += p.items.filter { b in !new.contains { $0.id == b.id } }; all = p.total
                 if p.items.isEmpty { break }
             }
-        } catch { if !Task.isCancelled { problem = model.message(error) }; return }
+        } catch { if !Task.isCancelled { failed = 0; problem = model.message(error) }; return }
         guard what == asked, !Task.isCancelled else { return }
         items = new; total = all; page = upTo; problem = ""
         share()
@@ -249,7 +251,7 @@ struct ManagedBooksView: View {
             items = n == 0 ? p.items : items + p.items.filter { b in !items.contains { $0.id == b.id } }
             total = p.total; page = n; problem = ""
             share()
-        } catch { if !Task.isCancelled { problem = model.message(error) } }
+        } catch { if !Task.isCancelled, what == asked { failed = n; problem = model.message(error) } }
     }
 }
 extension ManagedSort {
@@ -268,7 +270,7 @@ struct ManagedRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(book.title).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(2)
                 Text(book.authors.isEmpty ? tr("Sin autor") : book.authors.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet).lineLimit(1)
-                if !marks.isEmpty { Text(marks).font(.caption.weight(.medium)).foregroundStyle(book.fault == nil && book.reports == 0 ? Color.leaf : .red).lineLimit(2) }
+                if !marks.isEmpty { Text(marks).font(.caption.weight(.medium)).foregroundStyle(book.fault == nil && book.reports == 0 ? Color.leaf : Color.danger).lineLimit(2) }
             }
         }
     }
@@ -331,7 +333,7 @@ private struct SeveralSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("Cancelar")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button { apply() } label: { DoingLabel(text: tr("Aplicar"), state: state) }.disabled(edit.isEmpty) }
             }
-            .interactiveDismissDisabled(state == .going)
+            .interactiveDismissDisabled(state == .going || !edit.isEmpty)
         }
     }
     private func apply() {

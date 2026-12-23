@@ -24,12 +24,12 @@ struct Skin: Identifiable {
     }
     private static let midnight = [0x0F1626, 0x1A2338, 0xF1EAD9, 0xA3ABBD, 0x2A3550, 0xD9B26A]
     static let all: [Skin] = [
-        Skin(id: "piedra", title: Phrase("Piedra"), light: [0xF2F1EE, 0xFFFFFF, 0x1C1C1A, 0x6A6964, 0xE8E6E1, 0x5C6955], dark: [0x161615, 0x222220, 0xECEAE4, 0xA3A19A, 0x2C2B28, 0x9DAC93]),
-        Skin(id: "papel", title: Phrase("Papel"), light: [0xF5EEDF, 0xFFFBF2, 0x2E2519, 0x75674F, 0xE9DFCB, 0x8A5A2B], dark: [0x1D1812, 0x2A241C, 0xEFE5D3, 0xAD9F88, 0x362E24, 0xD3A26B], shelf: .big),
-        Skin(id: "bosque", title: Phrase("Bosque"), light: [0xE9EFE8, 0xFFFFFF, 0x16241B, 0x5A6B5F, 0xDAE4DA, 0x2F6B47], dark: [0x0F1712, 0x1A241D, 0xE3ECE4, 0x93A598, 0x25322A, 0x7FBF97]),
+        Skin(id: "piedra", title: Phrase("Piedra"), light: [0xF2F1EE, 0xFFFFFF, 0x1C1C1A, 0x676661, 0xE8E6E1, 0x5C6955], dark: [0x161615, 0x222220, 0xECEAE4, 0xA3A19A, 0x2C2B28, 0x9DAC93]),
+        Skin(id: "papel", title: Phrase("Papel"), light: [0xF5EEDF, 0xFFFBF2, 0x2E2519, 0x6F614A, 0xE9DFCB, 0x8A5A2B], dark: [0x1D1812, 0x2A241C, 0xEFE5D3, 0xAD9F88, 0x362E24, 0xD3A26B], shelf: .big),
+        Skin(id: "bosque", title: Phrase("Bosque"), light: [0xE9EFE8, 0xFFFFFF, 0x16241B, 0x57685C, 0xDAE4DA, 0x2F6B47], dark: [0x0F1712, 0x1A241D, 0xE3ECE4, 0x93A598, 0x25322A, 0x7FBF97]),
         Skin(id: "mar", title: Phrase("Mar"), light: [0xE8EEF4, 0xFFFFFF, 0x13212E, 0x566675, 0xD8E2EB, 0x1F5F93], dark: [0x0E151C, 0x19232D, 0xE2EAF1, 0x91A2B2, 0x243240, 0x7DB3DE], face: .sans, shelf: .list),
-        Skin(id: "rosa", title: Phrase("Rosa"), light: [0xF7ECEE, 0xFFFFFF, 0x2C1A1F, 0x7A5F66, 0xEEDCE0, 0xA8425F], dark: [0x1A1214, 0x281C20, 0xF2E4E7, 0xB3989F, 0x37272C, 0xE594AB], face: .rounded, shelf: .big),
-        Skin(id: "lavanda", title: Phrase("Lavanda"), light: [0xEFECF6, 0xFFFFFF, 0x211B30, 0x675F7A, 0xE1DCED, 0x6550A3], dark: [0x14111C, 0x201C2B, 0xE9E5F2, 0xA098B3, 0x2E293C, 0xB19FE6], face: .rounded),
+        Skin(id: "rosa", title: Phrase("Rosa"), light: [0xF7ECEE, 0xFFFFFF, 0x2C1A1F, 0x775D64, 0xEEDCE0, 0xA8425F], dark: [0x1A1214, 0x281C20, 0xF2E4E7, 0xB3989F, 0x37272C, 0xE594AB], face: .rounded, shelf: .big),
+        Skin(id: "lavanda", title: Phrase("Lavanda"), light: [0xEFECF6, 0xFFFFFF, 0x211B30, 0x655D78, 0xE1DCED, 0x6550A3], dark: [0x14111C, 0x201C2B, 0xE9E5F2, 0xA098B3, 0x2E293C, 0xB19FE6], face: .rounded),
         Skin(id: "tinta", title: Phrase("Tinta"), light: [0xFFFFFF, 0xF2F2F2, 0x000000, 0x4A4A4A, 0xE2E2E2, 0x000000], dark: [0x000000, 0x161616, 0xFFFFFF, 0xB5B5B5, 0x2A2A2A, 0xFFFFFF], face: .sans, shelf: .list),
         Skin(id: "medianoche", title: Phrase("Medianoche"), light: midnight, dark: midnight, shelf: .big, alwaysDark: true),
         Skin(id: "cartel", title: Phrase("Cartel"), light: [0xF5C83B, 0xFFE9A8, 0x141414, 0x4F4210, 0xDDB02A, 0x9E1F17], dark: [0x141414, 0x211F18, 0xF5C83B, 0xC2AC66, 0x39331F, 0xFF7A5C],
@@ -91,6 +91,8 @@ final class Appearance: ObservableObject {
         if skin.alwaysDark { return .dark }
         return dark.map { $0 ? .dark : .light }
     }
+    /// How the titles were last dressed: it is asked each time the root is drawn.
+    private var titled = ""
     /// Everything that is on screen is drawn again when this changes.
     var signature: String { "\(skin.id)-\(face.rawValue)-\(corners.rawValue)-\(accent ?? -1)" }
     private func save() {
@@ -107,6 +109,9 @@ final class Appearance: ObservableObject {
     }
     /// The large title at the top of each screen, in the letter of the rest. Bars take it when they are made.
     @MainActor func dressTitles() {
+        let now = signature + UIApplication.shared.preferredContentSizeCategory.rawValue
+        guard titled != now else { return }
+        titled = now
         let base = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .largeTitle)
         let shaped = base.withDesign(face.systemDesign) ?? base
         let weight: UIFont.Weight = skin.heavy ? .black : .bold
@@ -131,6 +136,13 @@ extension Color {
         let s = Appearance.shared.skin, ink = Skin.Part.ink.rawValue
         return pair(Tone.over(s.light[ink]), s.dark[0])
     }
+    /// For what is erased and what went wrong. The red of the system cannot be read as words on a light page, least of all on a yellow one.
+    static var danger: Color {
+        let s = Appearance.shared.skin
+        // On the darkest thing it lies on by day and the lightest by night, so that it can be read on all of them.
+        let ground = Skin.Part.soft.rawValue
+        return pair(Tone.readable(0xB3261E, on: s.light[ground], least: 4.6), Tone.readable(0xFF8A80, on: s.dark[ground], least: 4.6))
+    }
     /// For what is written on top of `leaf`.
     static var onLeaf: Color { let l = Appearance.shared.leaf; return pair(Tone.over(l.light), Tone.over(l.dark)) }
 }
@@ -143,22 +155,6 @@ extension Font {
     static func title(size: CGFloat, weight: Font.Weight = .medium) -> Font {
         let look = Appearance.shared
         return .system(size: size, weight: look.skin.heavy ? .black : weight, design: look.face.design)
-    }
-}
-
-struct Filled: ButtonStyle {
-    var secondary = false
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.accessibilityReduceMotion) private var still
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.callout.weight(.semibold))
-            .padding(.horizontal, 18).padding(.vertical, 8).frame(minHeight: 48)
-            .background(secondary ? Color.surface : Color.ink, in: Corners.pill)
-            .foregroundStyle(secondary ? Color.ink : Color.onInk)
-            .scaleEffect(configuration.isPressed && !still ? 0.96 : 1)
-            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.8 : 1)
-            .animation(still ? nil : Motion.touch, value: configuration.isPressed)
     }
 }
 
@@ -180,6 +176,7 @@ struct Cover: View {
         return Color(rgb: colors[hash % colors.count])
     }
     private var color: Color { Self.tone(book.id) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Appearance.shared.corners.cover(width)) }
     private var size: Int { width > 150 ? 480 : 240 }
 
     var body: some View {
@@ -199,8 +196,9 @@ struct Cover: View {
             }
         }
         .frame(width: width, height: width * 1.5)
-        .clipShape(RoundedRectangle(cornerRadius: Appearance.shared.corners.cover(width)))
-        .shadow(color: .black.opacity(0.16), radius: width / 14, y: width / 20)
+        .clipShape(shape)
+        // Under it and not of it: the shadow of a plain shape does not have to be worked out again as it scrolls.
+        .background { shape.inset(by: 0.5).fill(color).shadow(color: .black.opacity(0.16), radius: width / 14, y: width / 20) }
         .task(id: "\(book.id)-\(size)-\(book.coverV ?? 0)") { await load() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(book.title)
@@ -274,11 +272,11 @@ struct Blank<Action: View>: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: icon).font(.system(size: 34, weight: .light)).foregroundStyle(Color.quiet).accessibilityHidden(true)
-            Text(title).font(.headline)
+            Text(title).font(.title(.title3)).foregroundStyle(Color.ink)
             if !text.isEmpty { Text(text).font(.subheadline).foregroundStyle(Color.quiet) }
             action()
         }
-        .multilineTextAlignment(.center).padding(32).frame(maxWidth: .infinity)
+        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 420).padding(32).frame(maxWidth: .infinity)
     }
 }
 extension Blank where Action == EmptyView {
@@ -307,42 +305,13 @@ struct Trouble: View {
         HStack(spacing: 12) {
             Text(text).font(.subheadline).foregroundStyle(Color.quiet).frame(maxWidth: .infinity, alignment: .leading)
             Button {
+                guard !trying else { return }
                 trying = true
                 Task { await retry(); trying = false }
-            } label: { Text(tr("Reintentar")).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).frame(minHeight: 44) }
-                .buttonStyle(.plain).disabled(trying).opacity(trying ? 0.4 : 1)
+            } label: { DoingLabel(text: tr("Reintentar"), state: trying ? .going : .nothing) }
+                .buttonStyle(.quiet)
         }
         .card()
-    }
-}
-
-/// A small button with a word or two: a way in, or a filter that can be taken off.
-struct Chip: View {
-    let text: String
-    var icon: String?
-    var removes = false
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) { ChipLabel(text: text, icon: icon, removes: removes) }
-            .buttonStyle(Pressed())
-            .accessibilityLabel(removes ? tr("Quitar el filtro \(text)") : text)
-    }
-}
-struct ChipLabel: View {
-    let text: String
-    var icon: String?
-    var removes = false
-    var body: some View {
-        HStack(spacing: 6) {
-            if let icon { Image(systemName: icon).imageScale(.small) }
-            Text(text).lineLimit(1)
-            if removes { Image(systemName: "xmark").imageScale(.small) }
-        }
-        .font(.subheadline.weight(.medium))
-        .foregroundStyle(removes ? Color.onInk : Color.ink)
-        .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 38)
-        .background(removes ? Color.ink : Color.surface, in: Corners.pill)
-        .contentShape(Rectangle())
     }
 }
 
@@ -358,21 +327,23 @@ extension View {
             .navigationDestination(for: SeriesRoom.self) { SeriesView(name: $0.name) }
     }
     /// What can be done with a book by holding its cover.
-    func bookMenu(_ b: Book, notForMe: (() -> Void)? = nil) -> some View { modifier(BookMenu(book: b, notForMe: notForMe)) }
-    func card() -> some View { modifier(Card()) }
+    func bookMenu(_ b: Book, notForMe: (() -> Void)? = nil) -> some View { modifier(BookActions(book: b, notForMe: notForMe)) }
+    /// `tall` takes all the height it is given, to end level with the block beside it.
+    func card(tall: Bool = false) -> some View { modifier(Card(tall: tall)) }
 }
 
 private struct Card: ViewModifier {
+    var tall = false
     func body(content: Content) -> some View {
         let look = Appearance.shared
         let shape = RoundedRectangle(cornerRadius: look.corners.block)
         switch look.skin.blocks {
         case .filled:
-            content.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.surface, in: shape)
+            content.foregroundStyle(Color.ink).environment(\.onSurface, true).padding(16).frame(maxWidth: .infinity, maxHeight: tall ? .infinity : nil, alignment: .topLeading).background(Color.surface, in: shape)
         case .outlined:
-            content.padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.surface, in: shape).overlay(shape.strokeBorder(Color.ink, lineWidth: 2))
+            content.foregroundStyle(Color.ink).environment(\.onSurface, true).padding(16).frame(maxWidth: .infinity, maxHeight: tall ? .infinity : nil, alignment: .topLeading).background(Color.surface, in: shape).overlay(shape.strokeBorder(Color.ink, lineWidth: 2))
         case .ruled:
-            content.padding(.vertical, 16).frame(maxWidth: .infinity, alignment: .leading)
+            content.foregroundStyle(Color.ink).padding(.vertical, 16).frame(maxWidth: .infinity, maxHeight: tall ? .infinity : nil, alignment: .topLeading)
                 .overlay(alignment: .top) { Rectangle().fill(Color.ink).frame(height: 1) }
         }
     }
@@ -381,11 +352,11 @@ private struct Card: ViewModifier {
 /// A form, or a list, on the paper of the app and not on the grey of the system.
 struct PageForm<Content: View>: View {
     @ViewBuilder var content: () -> Content
-    var body: some View { Form { Group { content() }.listRowBackground(Color.surface) }.scrollContentBackground(.hidden).background(Color.page) }
+    var body: some View { Form { Group { content() }.environment(\.onSurface, true).listRowBackground(Color.surface) }.scrollContentBackground(.hidden).background(Color.page) }
 }
 struct PageList<Content: View>: View {
     @ViewBuilder var content: () -> Content
-    var body: some View { List { Group { content() }.listRowBackground(Color.surface) }.scrollContentBackground(.hidden).background(Color.page) }
+    var body: some View { List { Group { content() }.environment(\.onSurface, true).listRowBackground(Color.surface) }.scrollContentBackground(.hidden).background(Color.page) }
 }
 
 /// Screens that do not depend on a book.
@@ -418,42 +389,4 @@ struct Shelf: Hashable {
     var title: String
     var author: String?, series: String?, category: String?
     var query: Query { Query(category: category, author: author, series: series) }
-}
-
-private struct BookMenu: ViewModifier {
-    let book: Book
-    let notForMe: (() -> Void)?
-    @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var downloads: Downloads
-
-    func body(content: Content) -> some View { content.contextMenu { items } }
-
-    @ViewBuilder private var items: some View {
-        Button { model.read(book) } label: { Label((book.progress ?? 0) > 0 ? tr("Continuar") : tr("Leer"), systemImage: "book") }
-        wish
-        ListMenu(books: [book])
-        download
-        Button { Task { await model.mark(book, done: book.finished != true) } } label: {
-            Label(book.finished == true ? tr("Marcar como no leído") : tr("Marcar como terminado"), systemImage: book.finished == true ? "arrow.uturn.backward" : "checkmark")
-        }
-        ThumbMenu(book: book)
-        Button { model.recommending = book } label: { Label(tr("Recomendar a alguien"), systemImage: "paperplane") }
-        if let notForMe { Button(action: notForMe) { Label(tr("No me interesa"), systemImage: "eye.slash") } }
-    }
-    @ViewBuilder private var wish: some View {
-        if model.isWished(book.id) {
-            Button { model.wish(book, false) } label: { Label(tr("Quitar de Quiero leer"), systemImage: "bookmark.slash") }
-        } else if book.finished != true {
-            Button { model.wish(book, true) } label: { Label(tr("Quiero leer"), systemImage: "bookmark") }
-        }
-    }
-    @ViewBuilder private var download: some View {
-        if downloads.has(book.id) {
-            Button(role: .destructive) { downloads.remove(book.id) } label: { Label(tr("Quitar descarga"), systemImage: "trash") }
-        } else if downloads.busy[book.id] != nil {
-            Button { downloads.cancel(book.id) } label: { Label(tr("Cancelar descarga"), systemImage: "xmark") }
-        } else {
-            Button { model.keep(book) } label: { Label(tr("Descargar"), systemImage: "arrow.down.circle") }
-        }
-    }
 }

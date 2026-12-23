@@ -1,6 +1,7 @@
-import { mkdirSync, readdirSync, renameSync, rmSync, unlinkSync } from 'node:fs'
+import { mkdirSync, readdirSync, renameSync, rmSync, statSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
+import { sortKeys } from './order'
 
 const MIGRATIONS = [`
 create table users (
@@ -176,6 +177,22 @@ create table batches (
   before text not null,
   at integer not null
 );
+`, `
+alter table books add column sort_title text not null default '';
+alter table books add column sort_author text not null default '';
+drop index books_title;
+drop index books_category;
+drop index books_added;
+create index books_by_title on books(sort_title, title, id, missing);
+create index books_by_author on books(sort_author, sort_title, id, missing);
+create index books_by_added on books(added_at desc, sort_title, id, missing);
+create index books_by_category on books(category, missing, sort_title, title, id);
+create index books_by_series on books(series) where series is not null;
+create index books_same on books(sort_title, sort_author, missing);
+drop index reading_sessions_user_day;
+create index reading_sessions_user_day on reading_sessions(user_id, day, book_id, seconds);
+drop index reading_sessions_started;
+create index reading_sessions_started on reading_sessions(started_at, day, user_id, book_id, seconds);
 `]
 
 export function openDb(path: string): Database.Database {
@@ -189,18 +206,37 @@ export function openDb(path: string): Database.Database {
       db.pragma(`user_version = ${i + 1}`)
     })()
   }
+  settleOrder(db)
   return db
+}
+/** Every book knows its place in the order, also those written by an earlier version of the server. */
+function settleOrder(db: Database.Database) {
+  const late = (db.prepare('select id, title, author_sort, sort_title, sort_author from books').all() as any[])
+    .flatMap(b => { const k = sortKeys(b); return k.sort_title === b.sort_title && k.sort_author === b.sort_author ? [] : [{ id: b.id, ...k }] })
+  if (!late.length) return
+  const put = db.prepare('update books set sort_title = @sort_title, sort_author = @sort_author where id = @id')
+  db.transaction(() => { for (const b of late) put.run(b) })()
 }
 
 const KEEP = 14
 const COPY = /^leer-\d{4}-\d{2}-\d{2}\.sqlite$/
 export const backups = (folder: string): string[] => { try { return readdirSync(folder).filter(f => COPY.test(f)).sort().reverse() } catch { return [] } }
-/** One a day; the last fourteen are kept. */
-export async function backup(db: Database.Database, folder: string): Promise<string> {
+const copying = new WeakMap<Database.Database, Promise<string>>()
+/** One a day; the last fourteen are kept. Whoever asks while one is being made gets that one. */
+export function backup(db: Database.Database, folder: string): Promise<string> {
+  const now = copying.get(db)
+  if (now) return now
+  const work = copy(db, folder).finally(() => copying.delete(db))
+  copying.set(db, work)
+  return work
+}
+async function copy(db: Database.Database, folder: string): Promise<string> {
   mkdirSync(folder, { recursive: true })
+  // Left behind by one that was cut short. A day is more than any takes.
+  for (const f of readdirSync(folder)) if (f.endsWith('.nueva')) { try { if (statSync(join(folder, f)).mtimeMs < Date.now() - 86_400_000) unlinkSync(join(folder, f)) } catch { /* gone already */ } }
   const name = `leer-${new Date().toISOString().slice(0, 10)}.sqlite`
   // Beside the one there may be: a copy that stops halfway must not pass for a good one, nor take its place.
-  const file = join(folder, name), fresh = `${file}.nueva`
+  const file = join(folder, name), fresh = `${file}.${process.pid}.nueva`
   try { await db.backup(fresh); renameSync(fresh, file) } catch (e) { try { rmSync(fresh, { force: true }) } catch { /* it was not ours */ } throw e }
   for (const f of backups(folder).slice(KEEP)) unlinkSync(join(folder, f))
   return name

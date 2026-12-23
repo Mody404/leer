@@ -103,14 +103,15 @@ public struct OwnAnswer: Sendable {
     public init(version: Int, data: Data?) { self.version = version; self.data = data }
 }
 public protocol OwnAPI: Sendable {
-    func own() async throws -> OwnAnswer
+    /// `have` is the version this device already knows: with that same one there may be no need to send it all again.
+    func own(have: Int?) async throws -> OwnAnswer
     /// nil when another device wrote first.
     func putOwn(_ data: Data, base: Int) async throws -> Int?
 }
 extension API: OwnAPI {
-    public func own() async throws -> OwnAnswer {
+    public func own(have: Int?) async throws -> OwnAnswer {
         struct Answer: Decodable { var version: Int; var data: Backup? }
-        let a: Answer = try await get("/own")
+        let a: Answer = try await get("/own", have.map { [URLQueryItem(name: "have", value: String($0))] } ?? [])
         return OwnAnswer(version: a.version, data: try a.data?.data())
     }
     public func putOwn(_ data: Data, base: Int) async throws -> Int? {
@@ -124,15 +125,17 @@ extension Sync {
     /// Brings what other devices changed and sends what this one did. Says whether anything here is different now.
     @discardableResult
     public static func own(_ store: Store, _ api: OwnAPI) async throws -> Bool {
-        var changed = false
-        for _ in 0..<4 {
-            let there = try await api.own()
-            if let data = there.data, await store.isBehind(there.version) { if try await store.take(data, version: there.version) { changed = true } }
-            guard let mine = try await store.toSend() else { return changed }
-            guard let v = try await api.putOwn(mine, base: there.version) else { continue }
-            await store.sentOwn(mine, version: v)
+        try await store.inTurn {
+            var changed = false
+            for _ in 0..<4 {
+                let there = try await api.own(have: await store.ownVersion())
+                if let data = there.data, await store.isBehind(there.version) { if try await store.take(data, version: there.version) { changed = true } }
+                guard let mine = try await store.toSend(at: there.version) else { return changed }
+                guard let v = try await api.putOwn(mine, base: there.version) else { continue }
+                try await store.sentOwn(mine, version: v)
+                return changed
+            }
             return changed
         }
-        return changed
     }
 }

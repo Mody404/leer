@@ -41,6 +41,8 @@ public struct Book: Codable, Identifiable, Hashable, Sendable {
 
 public struct BookPage: Codable, Sendable {
     public var items: [Book]; public var total: Int; public var page: Int
+    /// What this server knows how to do that others did not. nil from one before.
+    public var can: [String]?
     public init(items: [Book], total: Int, page: Int) { self.items = items; self.total = total; self.page = page }
 }
 public struct Home: Codable, Sendable { public var continueReading: [Book]; public var recentlyAdded: [Book] }
@@ -64,7 +66,7 @@ public enum HighlightStyle: String, CaseIterable, Sendable { case relleno, marca
 extension Mark {
     /// Kept inside the place, where every server lets it through. Only this app's own places have room for it.
     public var style: HighlightStyle {
-        get { (place?["estilo"] as? String).flatMap(HighlightStyle.init) ?? .relleno }
+        get { !location.utf8.has("estilo") ? .relleno : (place?["estilo"] as? String).flatMap(HighlightStyle.init) ?? .relleno }
         set {
             guard var p = place else { return }
             p["estilo"] = newValue.rawValue
@@ -141,3 +143,11 @@ public struct AdminUser: Codable, Identifiable, Sendable {
 public struct ScanResult: Codable, Sendable { public var added: Int; public var updated: Int; public var missing: Int }
 
 public func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+extension String.UTF8View {
+    /// Quicker than understanding the whole of it, when there are thousands to go through.
+    func has(_ word: StaticString) -> Bool {
+        let n = word.utf8CodeUnitCount
+        return withContiguousStorageIfAvailable { b in b.count >= n && memmem(b.baseAddress!, b.count, word.utf8Start, n) != nil } ?? true
+    }
+}

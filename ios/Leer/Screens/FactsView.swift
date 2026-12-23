@@ -64,9 +64,15 @@ actor Learned {
 struct ThumbButtons: View {
     let book: Book
     @EnvironmentObject private var model: AppModel
+    @Environment(\.onSurface) private var onSurface
     @State private var taps = [true: 0, false: 0]
     var body: some View {
-        HStack(spacing: 12) { thumb(true); thumb(false) }
+        HStack(spacing: 0) {
+            thumb(true)
+            Rectangle().fill(Color.quiet.opacity(0.25)).frame(width: 1, height: 20)
+            thumb(false)
+        }
+        .background(onSurface ? Color.soft : Color.surface, in: Corners.pill)
     }
     private func thumb(_ up: Bool) -> some View {
         let on = model.thumbs[book.id] == up
@@ -74,7 +80,7 @@ struct ThumbButtons: View {
         return Button { taps[up, default: 0] += 1; model.like(book, up) } label: {
             Label { Text(up ? tr("Me gusta") : tr("No me gusta")) } icon: { Image(systemName: on ? icon + ".fill" : icon).morphs().hop(on: taps[up] ?? 0) }
                 .font(.subheadline.weight(on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
-                .foregroundStyle(on ? Color.leaf : Color.quiet).padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+                .foregroundStyle(on ? Color.leaf : Color.quiet).padding(.horizontal, 16).frame(minHeight: 44).contentShape(Rectangle())
                 .springs(on: on, Motion.touch)
         }
         .buttonStyle(Pressed()).accessibilityAddTraits(on ? .isSelected : [])
@@ -122,7 +128,7 @@ private struct Folded: View {
     private var long: Bool { text.count > lines * 45 || text.filter { $0 == "\n" }.count >= lines }
     var body: some View {
         Text(text).font(.system(.body, design: .serif)).lineSpacing(4).lineLimit(open || !long ? nil : lines).textSelection(.enabled)
-        if long { Button(open ? tr("Ver menos") : tr("Ver más")) { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } }.font(.subheadline.weight(.semibold)).frame(minHeight: 36) }
+        if long { Button(open ? tr("Ver menos") : tr("Ver más")) { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } }.buttonStyle(.quiet) }
     }
 }
 
@@ -133,7 +139,7 @@ struct SummaryCard: View {
     let genres: [String]
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(tr("Resumen")).font(.headline)
+            Text(tr("Resumen")).font(.headline).accessibilityAddTraits(.isHeader)
             Folded(text: text, lines: 9)
             if !genres.isEmpty { Text(genres.prefix(3).joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet) }
             if let source { Origin(name: source, link: link) }

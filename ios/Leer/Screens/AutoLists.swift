@@ -147,12 +147,6 @@ extension AppModel {
     }
 
     /// With what was read on this device and has not been sent, which is newer than what the server says.
-    nonisolated static func asItStands(_ books: [Book], _ store: Store) async -> [Book] {
-        var out = books
-        for i in out.indices {
-            guard await store.isDirty(out[i].id), let p = await store.position(out[i].id) else { continue }
-            out[i].progress = p.progress; out[i].finished = p.finished; out[i].readAt = Double(p.updatedAt)
-        }
-        return out
-    }
+    nonisolated static func asItStands(_ books: [Book], _ store: Store) async -> [Book] { await store.asTheyStand(books) }
+    func asItStands(_ books: [Book]) async -> [Book] { await store?.asTheyStand(books) ?? books }
 }

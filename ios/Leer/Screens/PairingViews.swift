@@ -38,11 +38,12 @@ private struct CodeCard: View {
                     Text(code.code).font(.system(size: 34, weight: .semibold, design: .monospaced)).foregroundStyle(Color.ink).textSelection(.enabled)
                         .accessibilityLabel(code.code.map(String.init).joined(separator: " "))
                     TimelineView(.periodic(from: .now, by: 1)) { t in
-                        let left = Int(code.expiresAt / 1000 - t.date.timeIntervalSince1970)
-                        if left <= 0 { Button(tr("Ha caducado. Crear otro")) { Task { await load() } }.buttonStyle(Filled()) }
+                        // By the clock of the server: with this one ahead, a new code looked already out of date.
+                        let left = Int(code.expiresAt / 1000 - t.date.timeIntervalSince1970 - Double(model.api?.clockOffset ?? 0) / 1000)
+                        if left <= 0 { Button(tr("Ha caducado. Crear otro")) { Task { await load() } }.buttonStyle(.main) }
                         else { Text(left > 86_400 ? tr("Vale 7 días y una sola vez") : tr("Caduca en \(left / 60):\(String(format: "%02d", left % 60))")).font(.footnote.monospacedDigit()).foregroundStyle(Color.quiet) }
                     }
-                    if let share { ShareLink(item: tr("\(share)\n\(pairing.url.absoluteString)\n\nServidor: \(pairing.server)\nCódigo: \(code.code)")) { Label(tr("Enviar la invitación"), systemImage: "square.and.arrow.up") }.buttonStyle(Filled()) }
+                    if let share { ShareLink(item: tr("\(share)\n\(pairing.url.absoluteString)\n\nServidor: \(pairing.server)\nCódigo: \(code.code)")) { Label(tr("Enviar la invitación"), systemImage: "square.and.arrow.up") }.buttonStyle(.main) }
                 } else if !problem.isEmpty { Trouble(text: problem) { await load() } } else { ProgressView().frame(height: 252) }
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(Array(steps.enumerated()), id: \.offset) { i, s in
@@ -64,18 +65,30 @@ private struct CodeCard: View {
 
 struct LinkDeviceView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
     @State private var others = 0
     @State private var closing = false
     var body: some View {
         CodeCard(make: { try await $0.myCode() }, steps: [tr("Abre Leer en el otro dispositivo."), tr("Toca «Entrar con un código»."), tr("Escanea este código, o escríbelo. Entrarás con tu cuenta.")])
             .safeAreaInset(edge: .bottom) {
-                if others > 0 { Button(others == 1 ? tr("Cerrar la sesión en el otro dispositivo") : tr("Cerrar la sesión en los otros \(others) dispositivos")) { closing = true }.font(.subheadline.weight(.medium)).padding(14).frame(maxWidth: .infinity).background(Color.page) }
+                if others > 0 { Button(others == 1 ? tr("Cerrar la sesión en el otro dispositivo") : tr("Cerrar la sesión en los otros \(others) dispositivos")) { closing = true }.buttonStyle(.quiet).padding(.vertical, 6).padding(.horizontal, 20).frame(maxWidth: .infinity).background(Color.page) }
             }
             .navigationTitle(tr("Vincular un dispositivo")).navigationBarTitleDisplayMode(.inline)
-            .task { others = (try? await model.api?.otherSessions()) ?? 0 }
+            .task { await watch() }
             .confirmationDialog(tr("¿Cerrar las demás sesiones?"), isPresented: $closing, titleVisibility: .visible) {
                 Button(tr("Cerrar sesiones"), role: .destructive) { Task { do { try await model.api?.closeOtherSessions(); others = 0; model.say(tr("Sesiones cerradas")) } catch { model.say(model.message(error)) } } }
             } message: { Text(tr("Habrá que volver a entrar en ellos. En este sigues dentro.")) }
+    }
+    /// Says so when the other one comes in: the code is of no more use, and nothing else would tell.
+    private func watch() async {
+        var before = try? await model.api?.otherSessions()
+        others = before ?? 0
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, let now = try? await model.api?.otherSessions() else { continue }
+            if let b = before, now > b { Haptic.done(); model.say(tr("Dispositivo vinculado")); dismiss(); return }
+            before = now; others = now
+        }
     }
 }
 struct InviteView: View {

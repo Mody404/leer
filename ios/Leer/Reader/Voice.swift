@@ -54,6 +54,8 @@ final class Voice: NSObject, ObservableObject {
     /// Stopped by a call or by another app, to go on afterwards.
     private var interrupted = false
     private var over = false
+    /// The last thing asked for was the sentence before.
+    private var backwards = false
 
     init?(publication: Publication, navigator: EPUBNavigatorViewController, book: Book, rate: Double, ended: @escaping (String?) -> Void) {
         let rater = Rater(rate: rate)
@@ -89,13 +91,18 @@ final class Voice: NSObject, ObservableObject {
         center.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main).sink { [weak self] n in self?.interruption(n.userInfo ?? [:]) }.store(in: &watchers)
         center.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main).sink { [weak self] n in
             // Headphones unplugged: better silence than the whole bus listening along.
-            if (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { self?.synthesizer.pause() }
+            if (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+                // Nor may it go on by itself, out loud, when the call that had stopped it ends.
+                self?.interrupted = false
+                self?.synthesizer.pause()
+            }
         }.store(in: &watchers)
     }
 
     private func interruption(_ info: [AnyHashable: Any]) {
         let type = (info[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:))
-        if type == .began { interrupted = playing; synthesizer.pause(); return }
+        // One may come on top of another, with the voice already silent.
+        if type == .began { interrupted = interrupted || playing; synthesizer.pause(); return }
         let options = AVAudioSession.InterruptionOptions(rawValue: info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
         if type == .ended, interrupted, options.contains(.shouldResume) { synthesizer.resume() }
         interrupted = false
@@ -106,11 +113,11 @@ final class Voice: NSObject, ObservableObject {
     private func takeControls() {
         let center = MPRemoteCommandCenter.shared()
         let list: [(MPRemoteCommand, @MainActor () -> Void)] = [
-            (center.playCommand, { [weak self] in self?.synthesizer.resume() }),
-            (center.pauseCommand, { [weak self] in self?.synthesizer.pause() }),
-            (center.togglePlayPauseCommand, { [weak self] in self?.synthesizer.pauseOrResume() }),
-            (center.nextTrackCommand, { [weak self] in self?.synthesizer.next() }),
-            (center.previousTrackCommand, { [weak self] in self?.synthesizer.previous() }),
+            (center.playCommand, { [weak self] in self?.interrupted = false; self?.synthesizer.resume() }),
+            (center.pauseCommand, { [weak self] in self?.interrupted = false; self?.synthesizer.pause() }),
+            (center.togglePlayPauseCommand, { [weak self] in self?.toggle() }),
+            (center.nextTrackCommand, { [weak self] in self?.next() }),
+            (center.previousTrackCommand, { [weak self] in self?.previous() }),
         ]
         for (command, action) in list {
             command.isEnabled = true
@@ -139,18 +146,24 @@ final class Voice: NSObject, ObservableObject {
 
     func start(from l: Locator? = nil) {
         starting?.cancel()
+        interrupted = false
         starting = Task {
             var from = l
             if from == nil { from = await navigator.firstVisibleElementLocator() }
             if Task.isCancelled || over { return }
-            chapter = nil
+            chapter = nil; backwards = false
             // Without a place it would begin at the cover.
             synthesizer.start(from: from ?? navigator.currentLocation)
         }
     }
-    func toggle() { synthesizer.pauseOrResume() }
-    func next() { synthesizer.next() }
-    func previous() { synthesizer.previous() }
+    func toggle() {
+        interrupted = false
+        // Silenced before it said a word, there is nothing for it to go on with.
+        if sentence == nil, !playing { start() } else { synthesizer.pauseOrResume() }
+    }
+    /// Moving by hand to another chapter is not coming to the end of this one.
+    func next() { backwards = false; chapter = nil; synthesizer.next() }
+    func previous() { backwards = true; chapter = nil; synthesizer.previous() }
     func stop() {
         starting?.cancel()
         synthesizer.stop()
@@ -213,6 +226,8 @@ extension Voice: PublicationSpeechSynthesizerDelegate {
         guard !over else { return }
         switch state {
         case .stopped:
+            // There is nothing before the first sentence: it is said again, instead of falling silent and going away.
+            if backwards, let sentence { start(from: sentence); return }
             if let sentence { onEnd?(sentence) }
             finish()
         case .paused: playing = false
@@ -221,7 +236,7 @@ extension Voice: PublicationSpeechSynthesizerDelegate {
             if sleep == .chapter, let chapter, chapter != here { sleep = .off; self.chapter = here; synthesizer.pause(); return }
             chapter = here
             if sentence != u.locator {
-                sentence = u.locator
+                sentence = u.locator; backwards = false
                 place = u.locator.locations.totalProgression ?? place
                 onHeard?(u.locator)
                 navigator.apply(decorations: [Decoration(id: "frase", locator: u.locator, style: .highlight(tint: UIColor(rgb: 0x8A9A80)))], in: "voz")

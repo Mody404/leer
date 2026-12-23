@@ -37,10 +37,14 @@ final class ServerClock: @unchecked Sendable {
         guard let date = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Date"), let o = Self.offset(date: date, now: nowMs()) else { return }
         lock.lock(); known = o; lock.unlock()
     }
-    static func offset(date: String, now: Int64) -> Int64? {
+    /// Making one costs more than using it a hundred times.
+    private static let format: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "GMT"); f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
-        return f.date(from: date).map { Int64($0.timeIntervalSince1970 * 1000) - now }
+        return f
+    }()
+    static func offset(date: String, now: Int64) -> Int64? {
+        format.date(from: date).map { Int64($0.timeIntervalSince1970 * 1000) - now }
     }
 }
 
@@ -51,6 +55,8 @@ public struct Query: Equatable, Sendable {
     public var category: String?
     public var author: String?
     public var series: String?
+    /// Only for a server that can leave the others out: see `BookPage.can`.
+    public var format: BookFormat?
     public init(category: String? = nil, author: String? = nil, series: String? = nil) {
         self.category = category; self.author = author; self.series = series
     }
@@ -151,7 +157,7 @@ public struct API: SyncAPI {
     public func books(_ q: Query, page: Int) async throws -> BookPage {
         var items = [URLQueryItem(name: "page", value: String(page)), URLQueryItem(name: "sort", value: q.sort.rawValue),
                      URLQueryItem(name: "status", value: q.status.rawValue)]
-        for (name, value) in [("q", q.text.trimmingCharacters(in: .whitespaces)), ("category", q.category), ("author", q.author), ("series", q.series)] as [(String, String?)] {
+        for (name, value) in [("q", q.text.trimmingCharacters(in: .whitespaces)), ("category", q.category), ("author", q.author), ("series", q.series), ("format", q.format?.rawValue)] as [(String, String?)] {
             if let value, !value.isEmpty { items.append(URLQueryItem(name: name, value: value)) }
         }
         return try await get("/books", items)

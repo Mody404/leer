@@ -64,7 +64,6 @@ struct RootView: View {
     @EnvironmentObject private var look: Appearance
     @ObservedObject private var tongue = Tongue.shared
     @ObservedObject private var shortcuts = Shortcuts.shared
-    @Environment(\.accessibilityReduceMotion) private var still
     @State private var listName = ""
     @State private var listBooks: [Book] = []
     private var naming: Binding<Bool> { Binding<Bool>(get: { model.newListWith != nil }, set: { if !$0 { model.newListWith = nil } }) }
@@ -76,15 +75,18 @@ struct RootView: View {
         }
         .id(look.signature + tongue.code)
         .tint(Color.ink)
-        .overlay(alignment: .bottom) { notice }
-        .animation(still ? nil : .easeOut(duration: 0.25), value: model.notice)
+        .overlay(alignment: .bottom) { Notice(saying: model.saying, foot: 78) }
     }
     /// What opens over everything does not take the looks of what is under it by itself.
-    private func over<V: View>(_ v: V) -> some View { v.environmentObject(model).environmentObject(model.downloads).environmentObject(look).tint(Color.ink).toggleStyle(.soft) }
+    /// It says for itself what the app has to say: what is written under it cannot be seen.
+    private func over<V: View>(_ v: V) -> some View {
+        v.overlay(alignment: .bottom) { Notice(saying: model.saying, foot: 28) }
+            .environmentObject(model).environmentObject(model.downloads).environmentObject(look).tint(Color.ink).toggleStyle(.soft)
+    }
     var body: some View {
         let _ = look.dressTitles()
         dressed
-        .sheet(isPresented: $model.account) { over(AccountView()) }
+        .sheet(isPresented: $model.account) { over(AccountView()).roomy() }
         .background { Color.clear.sheet(item: $model.recommending) { b in over(RecommendSheet(book: b)) } }
         .background { Color.clear.sheet(item: $model.reporting) { b in over(ReportSheet(book: b)) } }
         .onOpenURL { u in
@@ -111,18 +113,6 @@ struct RootView: View {
         .onChange(of: shortcuts.asked) { asked in follow(asked) }
     }
 
-    @ViewBuilder private var notice: some View {
-        if let text = model.notice {
-            Text(text)
-                .font(.subheadline.weight(.medium)).foregroundStyle(Color.onInk).multilineTextAlignment(.center)
-                .padding(.horizontal, 18).padding(.vertical, 12)
-                .background(Color.ink, in: RoundedRectangle(cornerRadius: look.corners == .square ? 0 : 22))
-                .padding(.horizontal, 24).padding(.bottom, 78)
-                .allowsHitTesting(false)
-                .transition(.opacity)
-        }
-    }
-
     /// A downloaded book chosen in the search of the device.
     private func found(_ a: NSUserActivity) {
         guard let id = a.userInfo?[CSSearchableItemActivityIdentifier] as? String, model.user != nil, model.reading == nil else { return }
@@ -147,6 +137,28 @@ struct RootView: View {
         case .search: if model.reading == nil { model.search() }
         case .continueReading: if model.reading == nil, let b = model.lastBook { model.read(b) }
         }
+    }
+}
+
+/// A few words at the foot of the screen, for a moment. It listens by itself, so that saying something does not draw anything else again.
+private struct Notice: View {
+    @ObservedObject var saying: Saying
+    let foot: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        ZStack {
+            if let text = saying.text {
+                Text(text)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Color.onInk).multilineTextAlignment(.center)
+                    .padding(.horizontal, 18).padding(.vertical, 12)
+                    .background(Color.ink, in: RoundedRectangle(cornerRadius: Appearance.shared.corners == .square ? 0 : 22))
+                    .frame(maxWidth: 480)
+                    .padding(.horizontal, 24).padding(.bottom, foot)
+                    .transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(still ? .easeOut(duration: 0.2) : Motion.place, value: saying.text)
+        .allowsHitTesting(false)
     }
 }
 

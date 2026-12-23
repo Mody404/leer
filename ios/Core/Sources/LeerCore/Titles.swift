@@ -18,6 +18,8 @@ public struct Series: Equatable, Sendable {
     /// "Faros, libro 2" → "Faros", 2
     static func split(_ text: String) -> (String, Double?) {
         let t = text.trimmingCharacters(in: .whitespaces)
+        // Most have no number, and looking for one takes its time.
+        guard t.utf8.contains(where: { (48...57).contains($0) || $0 == 73 || $0 == 86 || $0 == 88 }) else { return (t, nil) } // 0–9, I, V, X
         if let m = volume.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)), let a = Range(m.range(at: 1), in: t), let b = Range(m.range(at: 2), in: t) {
             return (String(t[a]).trimmingCharacters(in: CharacterSet(charactersIn: " ,.:;(-–#")), Double(t[b].replacingOccurrences(of: ",", with: ".")))
         }
@@ -44,7 +46,40 @@ extension Query {
 enum Titles {
     /// Without accents, capitals or signs.
     static func fold(_ s: String) -> String {
-        s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+        // The plain ones, which are most of them, letter by letter: the system's way is ten times slower.
+        if let quick = plain(s) { return quick }
+        return s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+    }
+    private static func plain(_ s: String) -> String? {
+        var out: [UInt8] = [], gap = false
+        out.reserveCapacity(s.utf8.count)
+        for c in s.utf8 {
+            switch c {
+            case 128...: return nil
+            case 65...90, 97...122, 48...57:
+                if gap, !out.isEmpty { out.append(32) }
+                gap = false; out.append(c >= 65 && c <= 90 ? c + 32 : c)
+            default: gap = true
+            }
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
+
+    /// By what a title is sorted, the same as in the server: without accents, capitals, or the signs it opens with.
+    static func order(_ s: String) -> String {
+        if s.utf8.allSatisfy({ $0 < 128 }) {
+            let low = s.utf8.map { $0 >= 65 && $0 <= 90 ? $0 + 32 : $0 }
+            let rest = low.drop { !(97...122).contains($0) && !(48...57).contains($0) }
+            return String(decoding: rest.isEmpty ? low[...] : rest, as: UTF8.self)
+        }
+        func isMark(_ c: Unicode.Scalar) -> Bool { switch c.properties.generalCategory { case .nonspacingMark, .spacingMark, .enclosingMark: return true; default: return false } }
+        func counts(_ c: Unicode.Scalar) -> Bool {
+            switch c.properties.generalCategory { case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .decimalNumber, .letterNumber, .otherNumber: return true; default: return false }
+        }
+        var bare = String.UnicodeScalarView()
+        for c in s.decomposedStringWithCanonicalMapping.unicodeScalars where !isMark(c) { bare.append(c) }
+        let low = String(bare).lowercased(), rest = low.unicodeScalars.drop { !counts($0) }
+        return rest.isEmpty ? low : String(rest)
     }
 
     struct Key {
@@ -54,9 +89,12 @@ enum Titles {
         let people: Set<Substring>
         let volume: Double?
         init(_ b: Book) {
-            let t = b.title.replacingOccurrences(of: #"(\s*[(\[](\d+|[^)\]]*(edition|edición|copia|epub|pdf|retail|c\.\d)[^)\]]*)[)\]])+\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+            // Only those with something in brackets at the end have anything to take off, and only those with one of these signs a subtitle.
+            let last = b.title.last { !$0.isWhitespace }
+            let t = last != ")" && last != "]" ? b.title : b.title.replacingOccurrences(of: #"(\s*[(\[](\d+|[^)\]]*(edition|edición|copia|epub|pdf|retail|c\.\d)[^)\]]*)[)\]])+\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
             full = Titles.fold(t.isEmpty ? b.title : t)
-            let head = Titles.fold(t.range(of: #"\s*[:(]|\s+[-–—]\s+"#, options: .regularExpression).map { String(t[..<$0.lowerBound]) } ?? t)
+            let cut = t.contains { ":(-–—".contains($0) } ? t.range(of: #"\s*[:(]|\s+[-–—]\s+"#, options: .regularExpression) : nil
+            let head = cut.map { Titles.fold(String(t[..<$0.lowerBound])) } ?? full
             main = head.count < 3 ? full : head
             people = Set(b.authors.flatMap { Titles.fold($0).split(separator: " ") }.filter { $0.count > 2 })
             volume = b.volume

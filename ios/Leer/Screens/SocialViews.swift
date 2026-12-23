@@ -23,7 +23,7 @@ struct RequestsView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Color.quiet).accessibilityHidden(true)
                         TextField(tr("Título, autor o serie"), text: $typed).focused($writing).autocorrectionDisabled().submitLabel(.search)
-                        if looking { ProgressView() } else if !typed.isEmpty { Button { typed = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Color.quiet).frame(width: 32, height: 44) }.buttonStyle(.plain).accessibilityLabel(tr("Borrar lo escrito")) }
+                        if looking { ProgressView() } else if !typed.isEmpty { Button { typed = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Color.quiet).frame(width: 44, height: 44) }.buttonStyle(.plain).accessibilityLabel(tr("Borrar lo escrito")) }
                     }.frame(minHeight: 40)
                 }
                 if !text.isEmpty {
@@ -57,7 +57,7 @@ struct RequestsView: View {
             Spacer(minLength: 0)
             if let here { NavigationLink(value: here) { Text(tr("Ya está")).font(.footnote.weight(.semibold)).foregroundStyle(Color.leaf) }.fixedSize() }
             else if let asked { Text(asked.status == .refused ? tr("No se pudo") : tr("Pedido")).font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet) }
-            else { Button(tr("Pedir")) { ask(w.request) }.buttonStyle(.borderedProminent).tint(Color.ink).foregroundStyle(Color.onInk).font(.footnote.weight(.semibold)).accessibilityLabel(tr("Pedir \(w.title)")) }
+            else { Button(tr("Pedir")) { ask(w.request) }.buttonStyle(.quiet).padding(.horizontal, 12).background(Color.soft, in: Corners.pill).accessibilityLabel(tr("Pedir \(w.title)")) }
         }
         .padding(.vertical, 2)
     }

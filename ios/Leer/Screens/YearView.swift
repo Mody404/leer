@@ -24,17 +24,18 @@ struct YearView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 HStack {
-                    Button { year -= 1 } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel(tr("Año anterior"))
+                    Button { year -= 1 } label: { Label(tr("Año anterior"), systemImage: "chevron.left") }
                     Spacer()
-                    Text(String(year)).font(.title(.title2)).monospacedDigit()
+                    Text(String(year)).font(.title(.title2)).foregroundStyle(Color.ink).monospacedDigit().rolls(on: year)
                     Spacer()
-                    Button { year += 1 } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.disabled(year > now).accessibilityLabel(tr("Año siguiente"))
+                    Button { year += 1 } label: { Label(tr("Año siguiente"), systemImage: "chevron.right") }.disabled(year > now)
                 }
+                .buttonStyle(.icon)
                 challenge
                 if !problem.isEmpty { Trouble(text: problem) { await load() } }
                 if ready { finished } else if problem.isEmpty { Ghost(width: 120, height: 24); GhostRow(width: 72); GhostRow(width: 72) }
             }
-            .frame(maxWidth: 620).padding(20).frame(maxWidth: .infinity)
+            .frame(maxWidth: 760).padding(20).frame(maxWidth: .infinity)
         }
         .background(Color.page)
         .navigationTitle(tr("Tu año en libros")).navigationBarTitleDisplayMode(.inline)
@@ -77,7 +78,7 @@ struct YearView: View {
         }
         ForEach(Array(some)) { m in
             VStack(alignment: .leading, spacing: 10) {
-                HStack { Text(Self.names[m.id - 1]).font(.headline); Spacer(); Text(m.books.count == 1 ? tr("1 libro") : tr("\(m.books.count) libros")).font(.footnote).foregroundStyle(Color.quiet) }
+                HStack(alignment: .firstTextBaseline) { Text(Self.names[m.id - 1]).font(.title(.headline)).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader); Spacer(); Text(m.books.count == 1 ? tr("1 libro") : tr("\(m.books.count) libros")).font(.footnote).foregroundStyle(Color.quiet) }
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) { ForEach(m.books) { b in NavigationLink(value: b) { Cover(book: b, width: 72) }.buttonStyle(Pressed()).bookMenu(b) } }.padding(.horizontal, 20).padding(.bottom, 10)
                 }
@@ -167,6 +168,7 @@ struct AchievementsView: View {
     @EnvironmentObject private var model: AppModel
     @State private var all: [Achievement] = []
     @State private var problem = ""
+    @State private var seen = -1
 
     var body: some View {
         List {
@@ -179,7 +181,8 @@ struct AchievementsView: View {
         .navigationTitle(tr("Logros")).navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .whenBack(!problem.isEmpty) { await load() }
-        .task { await load() }
+        // It goes through every book finished and every year: once, unless something has changed.
+        .task(id: model.changes) { if seen != model.changes { await load() } }
     }
 
     private func row(_ a: Achievement) -> some View {
@@ -196,7 +199,7 @@ struct AchievementsView: View {
 
     private func load() async {
         guard let api = model.api else { return }
-        let saved = model.file("logros")
+        let saved = model.file("logros"), changes = model.changes
         if all.isEmpty { all = (try? JSONDecoder().decode([Achievement].self, from: Data(contentsOf: saved))) ?? [] }
         do {
             var q = Query(); q.status = .finished; q.sort = .added
@@ -211,7 +214,7 @@ struct AchievementsView: View {
                 year -= 1
             }
             guard !Task.isCancelled else { return }
-            all = Achievement.all(finished: done, days: days, seconds: seconds); problem = ""
+            all = Achievement.all(finished: done, days: days, seconds: seconds); problem = ""; seen = changes
             try? JSONEncoder().encode(all).write(to: saved, options: .atomic)
         } catch { if !Task.isCancelled { problem = model.message(error) } }
     }

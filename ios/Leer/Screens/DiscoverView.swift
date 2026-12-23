@@ -32,6 +32,8 @@ struct DiscoverView: View {
     @State private var problem = ""
     @State private var likings = Likings()
     @State private var leaving = false
+    /// A finger is on the card. The system may take the gesture away without saying that it ended.
+    @GestureState private var held = false
     @Namespace private var space
     /// For which day and tastes the ones on screen were chosen.
     @State private var dealt = ""
@@ -39,7 +41,7 @@ struct DiscoverView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 0) { moods; if wide == .regular { HStack(spacing: 10) { ways.frame(width: 44, height: 40).foregroundStyle(Color.ink).background(Color.surface, in: Corners.pill) }.padding(.horizontal, 20) } }
+            HStack(spacing: 0) { moods; if wide == .regular { HStack(spacing: 10) { ways.buttonStyle(.framedIcon) }.padding(.horizontal, 20) } }
             GeometryReader { g in
                 ZStack {
                     if let c = cards.first {
@@ -48,6 +50,8 @@ struct DiscoverView: View {
                             .overlay(alignment: .top) { verdict }
                             .offset(x: drag.width, y: drag.height * 0.15).rotationEffect(.degrees(still ? 0 : Double(drag.width / 28)))
                             .simultaneousGesture(swipe(g.size.width)).id(c.id)
+                            // After the end of the gesture has been told, if it is.
+                            .onChange(of: held) { h in if !h { Task { if !held, !leaving, drag != .zero { settle() } } } }
                             .accessibilityElement(children: .contain)
                             .accessibilityAction(named: Text(tr("Me interesa"))) { choose(true) }
                             .accessibilityAction(named: Text(tr("Pasar"))) { choose(false) }
@@ -71,7 +75,7 @@ struct DiscoverView: View {
             ToolbarItemGroup(placement: .navigationBarTrailing) { if wide != .regular { ways } }
         }
         // Coming back from the page of a book, or from another tab, goes on where it was.
-        .task(id: deal) { if dealt == deal, !cards.isEmpty || over { await fill() } else { await start() } }
+        .task(id: deal) { if !cards.isEmpty || over, await stillGood() { dealt = deal; await fill() } else { await start() } }
         .whenBack(!problem.isEmpty) { await start() }
     }
 
@@ -182,16 +186,20 @@ struct DiscoverView: View {
 
     private func swipe(_ width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 18)
+            .updating($held) { _, h, _ in h = true }
             .onChanged { d in
+                // The one before is still on its way out: this finger came too soon to be about the next.
+                guard !leaving else { return }
                 // Up and down is for reading the summary.
                 if drag != .zero || abs(d.translation.width) > abs(d.translation.height) * 1.3 { drag = d.translation }
             }
             .onEnded { d in
-                guard drag != .zero else { return }
+                guard drag != .zero, !leaving else { return }
                 if abs(d.translation.width) > width * 0.28 || abs(d.predictedEndTranslation.width) > width * 0.8 { choose(d.translation.width > 0) }
-                else { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { drag = .zero } }
+                else { settle() }
             }
     }
+    private func settle() { withAnimation(still ? nil : Motion.place) { drag = .zero } }
     private func choose(_ wanted: Bool) {
         guard let c = cards.first, !leaving else { return }
         leaving = true
@@ -201,11 +209,14 @@ struct DiscoverView: View {
         likings.learn(c.kinds, wanted: wanted)
         let learned = likings
         Task {
-            if wanted { model.wish(c.book, true, quietly: true); model.say(tr("Guardado en Quiero leer")) } else { await model.store?.hideSuggestion(c.id) }
-            await model.store?.setLikings(learned)
+            // It is written down meanwhile: the next one does not wait for it.
+            let store = model.store
+            let writing = Task { if !wanted { await store?.hideSuggestion(c.id) }; await store?.setLikings(learned) }
+            if wanted { model.wish(c.book, true, quietly: true); model.say(tr("Guardado en Quiero leer")) }
             if !still { try? await Task.sleep(for: .milliseconds(190)) }
             if cards.first?.id == c.id { cards.removeFirst() }
             last = (c, wanted, before); drag = .zero; leaving = false
+            await writing.value
             await fill()
         }
     }
@@ -224,6 +235,19 @@ struct DiscoverView: View {
     }
 
     // MARK: Fetching
+
+    /// Whether the ones on screen will do. What came from another device is most times a list or a word, and says nothing of tastes:
+    /// it would be a pity to take away the card being read.
+    private func stillGood() async -> Bool {
+        if dealt == deal { return true }
+        guard dealt.hasPrefix(model.day + "-"), let store = model.store else { return false }
+        var now = await store.tastes().likings ?? Likings(), then = likings
+        now.lean = [:]; then.lean = [:]
+        guard now == then else { return false }
+        let hidden = await store.hiddenSuggestions()
+        cards.removeAll { hidden.contains($0.id) }; rest.removeAll { hidden.contains($0.id) }
+        return !(cards.isEmpty && rest.isEmpty)
+    }
 
     private func start() async {
         guard let api = model.api, let store = model.store else { return }

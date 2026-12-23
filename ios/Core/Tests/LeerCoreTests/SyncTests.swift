@@ -42,6 +42,25 @@ final class FakeAPI: SyncAPI, @unchecked Sendable {
 }
 
 final class SyncTests: XCTestCase {
+    func testItTriesAgainByItselfWhenTheConnectionComesBack() async throws {
+        let s = Sync(store: store, api: api, waits: [.milliseconds(40)])
+        api.failure = URLError(.notConnectedToInternet)
+        await store.save("b", location: "3", progress: 0.3)
+        await s.now()
+        XCTAssertNil(api.positions["b"])
+        api.failure = nil
+        for _ in 0..<50 where api.positions["b"] == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(api.positions["b"]?.location, "3")
+    }
+    func testWithTheSessionGoneItDoesNotInsist() async throws {
+        let s = Sync(store: store, api: api, waits: [.milliseconds(20)])
+        api.failure = APIError(status: 401, message: "")
+        await store.save("b", location: "3", progress: 0.3)
+        await s.now()
+        let n = api.asked
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(api.asked, n)
+    }
     var dir: URL!, api: FakeAPI!, store: Store!, sync: Sync!
     override func setUp() {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

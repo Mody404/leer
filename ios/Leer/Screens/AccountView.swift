@@ -27,10 +27,9 @@ struct AccountView: View {
         NavigationStack {
             PageForm {
                 Section {
-                    LabeledContent(tr("Usuario"), value: model.user?.username ?? "")
-                    LabeledContent(tr("Servidor"), value: model.lastServer)
+                    who
                     NavigationLink(value: Office.link) { Label(tr("Vincular otro dispositivo"), systemImage: "qrcode") }
-                    NavigationLink(value: Office.devices) { Label(tr("Dispositivos con tu cuenta"), systemImage: "laptopcomputer.and.iphone") }
+                    NavigationLink(value: Office.devices) { Label(tr("Dispositivos con tu cuenta"), systemImage: "ipad.and.iphone") }
                     NavigationLink(value: Office.password) { Label(tr("Cambiar la contraseña"), systemImage: "key") }
                     if model.user?.role == .admin { NavigationLink(value: Office.admin) { Label(tr("Administración"), systemImage: "slider.horizontal.3") } }
                 }
@@ -60,7 +59,7 @@ struct AccountView: View {
                     } else { Text(tr("Un aviso al día para leer un rato. Lo pone el propio dispositivo.")) }
                 }
                 Section {
-                    Button(role: .destructive) { leaving = true; Task { await model.signOut() } } label: { DoingLabel(text: tr("Cerrar sesión"), state: leaving ? .going : .nothing, tint: .red) }.disabled(leaving)
+                    Button(role: .destructive) { leaving = true; Task { await model.signOut() } } label: { DoingLabel(text: tr("Cerrar sesión"), state: leaving ? .going : .nothing, tint: .danger) }.disabled(leaving)
                 } footer: { Text(tr("Tus descargas y tu progreso se quedan guardados en este dispositivo. Para usar otro servidor, cierra sesión y escribe su dirección al entrar.")) }
             }
             .settles(on: reminder).settles(on: refused)
@@ -76,6 +75,15 @@ struct AccountView: View {
         }
     }
 
+    private var who: some View {
+        HStack(spacing: 14) {
+            Initial(name: model.user?.username ?? "", size: 46)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.user?.username ?? "").font(.title(.title3)).foregroundStyle(Color.ink).lineLimit(1)
+                Text(model.lastServer).font(.footnote).foregroundStyle(Color.quiet).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+            }
+        }.padding(.vertical, 4).accessibilityElement(children: .combine)
+    }
     private func turn(_ on: Bool) {
         refused = false
         reminder = on

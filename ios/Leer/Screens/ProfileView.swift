@@ -18,10 +18,10 @@ struct ProfileView: View {
         ScrollView {
             VStack(spacing: 14) {
                 if let p = profile { content(p) } else if !problem.isEmpty {
-                    Blank(icon: "wifi.slash", title: tr("No se ha podido cargar tu perfil"), text: problem) { Button(tr("Reintentar")) { Task { await load() } }.buttonStyle(Filled(secondary: true)).padding(.top, 6) }
+                    Blank(icon: "wifi.slash", title: tr("No se ha podido cargar tu perfil"), text: problem) { Button(tr("Reintentar")) { Task { await load() } }.buttonStyle(.second).padding(.top, 6) }
                 } else { VStack(spacing: 14) { Ghost(height: 130); Ghost(height: 220) }.accessibilityElement(children: .ignore).accessibilityLabel(tr("Cargando")) }
             }
-            .frame(maxWidth: 620).padding(.horizontal, 20).padding(.bottom, 24).frame(maxWidth: .infinity)
+            .frame(maxWidth: 1100).padding(.horizontal, 20).padding(.bottom, 24).frame(maxWidth: .infinity)
         }
         .background(Color.page)
         .navigationTitle(tr("Tu perfil de lector"))
@@ -42,12 +42,17 @@ struct ProfileView: View {
                 }.padding(22).padding(.bottom, 30).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        likings(tr("Géneros"), Array(p.genres.prefix(5)))
-        likings(tr("Autores"), Array(p.authors.prefix(5)))
+        Beside(even: true) {
+            likings(tr("Géneros"), Array(p.genres.prefix(5)))
+            likings(tr("Autores"), Array(p.authors.prefix(5)))
+        }
         if let change { moved(change) }
-        if picking && chosen.isEmpty { Ghost(height: 220).accessibilityLabel(tr("Buscando libros para ti")) }
-        row(tr("Elegidos para ti"), chosen)
-        row(tr("Para cambiar un poco"), different)
+        if picking && chosen.isEmpty { Ghost(height: 220).accessibilityHidden(false).accessibilityLabel(tr("Buscando libros para ti")) }
+        if !problem.isEmpty { Trouble(text: problem) { await load() } }
+        Beside(even: true) {
+            row(tr("Elegidos para ti"), chosen)
+            row(tr("Para cambiar un poco"), different)
+        }
     }
 
     private func title(_ k: ReaderProfile.Kind?) -> String {
@@ -77,19 +82,19 @@ struct ProfileView: View {
                 Text(name).font(.headline).accessibilityAddTraits(.isHeader)
                 ForEach(list) { l in
                     VStack(spacing: 6) {
-                        HStack { Text(l.name); Spacer(); Text(l.books == 1 ? tr("1 libro") : tr("\(l.books) libros")).foregroundStyle(Color.quiet) }.font(.subheadline)
+                        HStack(alignment: .firstTextBaseline) { Text(l.name); Spacer(minLength: 12); Text(l.books == 1 ? tr("1 libro") : tr("\(l.books) libros")).foregroundStyle(Color.quiet) }.font(.subheadline)
                         Meter(value: Double(l.books) / Double(most))
                     }.accessibilityElement(children: .combine)
                 }
-            }.card()
+            }.card(tall: true)
         }
     }
     @ViewBuilder private func row(_ name: String, _ list: [Suggestion]) -> some View {
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(name).font(.headline).accessibilityAddTraits(.isHeader)
-                ForEach(list) { s in NavigationLink(value: s.book) { BookLine(book: s.book, detail: s.reason).contentShape(Rectangle()) }.buttonStyle(.plain).bookMenu(s.book) }
-            }.card()
+                ForEach(list) { s in NavigationLink(value: s.book) { BookLine(book: s.book, detail: s.reason).contentShape(Rectangle()) }.buttonStyle(.row).bookMenu(s.book) }
+            }.card(tall: true)
         }
     }
 
@@ -148,6 +153,10 @@ struct ProfileView: View {
             // One in both places would be the same book twice.
             chosen = Array(found.0.prefix(8)); different = found.1.filter { s in !chosen.contains { $0.id == s.id } }; picking = false
             seen = changes
-        } catch { if !Task.isCancelled, profile == nil { problem = model.message(error) } }
+        } catch {
+            guard !Task.isCancelled else { return }
+            // Without this the place of the books to come would be waiting for ever.
+            picking = false; problem = model.message(error)
+        }
     }
 }

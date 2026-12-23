@@ -114,15 +114,6 @@ struct Painted<Content: View>: View {
     }
 }
 
-/// Gives way a little under the finger.
-struct Pressed: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var still
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(configuration.isPressed && !still ? 0.96 : 1).opacity(configuration.isPressed ? 0.88 : 1)
-            .animation(still ? nil : Motion.touch, value: configuration.isPressed)
-    }
-}
-
 /// Three books that open like a hand of cards.
 struct Fan: View {
     @State private var open = false

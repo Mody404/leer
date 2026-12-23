@@ -5,11 +5,14 @@ import UIKit
 /// One line of a highlight on the page of a PDF. It is only drawn: the file is never changed.
 final class PdfInk: PDFAnnotation {
     let markId: String
+    /// How much text the whole highlight takes.
+    let length: Int
     private let look: HighlightStyle
     private let rgb: Int
 
     init(_ mark: Mark, line: CGRect, turnedAround: Bool) {
         markId = mark.id
+        length = mark.text?.count ?? 0
         look = mark.style
         let color = (mark.color ?? .amarillo).rgb
         // The night turns the colours of the whole page around, and with this they come out as they were.

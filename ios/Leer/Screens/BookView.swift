@@ -45,7 +45,7 @@ struct BookView: View {
                 rest
             }
             .frame(maxWidth: Self.page).padding(20).frame(maxWidth: .infinity)
-            .background(alignment: .top) { Backdrop(book: book, picture: picture, cover: coverWidth, page: twoColumns ? Self.page : nil) }
+            .background(alignment: .top) { Backdrop(book: book, picture: picture, cover: coverWidth, wide: twoColumns) }
         }
         .background(Color.page)
         .navigationBarTitleDisplayMode(.inline)
@@ -53,13 +53,19 @@ struct BookView: View {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 wishButton
                 Menu {
-                    Button { Task { await mark(!finished) } } label: { Label(finished ? tr("Marcar como no leído") : tr("Marcar como terminado"), systemImage: finished ? "arrow.uturn.backward" : "checkmark") }
-                    ListMenu(books: [book])
-                    Button { model.recommending = summary } label: { Label(tr("Recomendar a alguien"), systemImage: "paperplane") }
-                    Button { model.reporting = summary } label: { Label(tr("Avisar de un problema"), systemImage: "exclamationmark.bubble") }
-                    if model.user?.role == .admin { NavigationLink(value: Managing(id: summary.id)) { Label(tr("Editar el libro"), systemImage: "pencil") } }
-                    ShareLink(item: card) { Label(tr("Compartir título y autor"), systemImage: "square.and.arrow.up") }
-                    if let file, downloads.has(summary.id) { ShareLink(item: file) { Label(tr("Compartir el archivo"), systemImage: "doc") } }
+                    Section {
+                        Button { Task { await mark(!finished) } } label: { Label(finished ? tr("Marcar como no leído") : tr("Marcar como terminado"), systemImage: finished ? "arrow.uturn.backward" : "checkmark") }
+                        ListMenu(books: [book])
+                    }
+                    Section {
+                        Button { model.recommending = summary } label: { Label(tr("Recomendar a alguien"), systemImage: "paperplane") }
+                        ShareLink(item: card) { Label(tr("Compartir título y autor"), systemImage: "square.and.arrow.up") }
+                        if let file, downloads.has(summary.id) { ShareLink(item: file) { Label(tr("Compartir el archivo"), systemImage: "doc") } }
+                    }
+                    Section {
+                        Button { model.reporting = summary } label: { Label(tr("Avisar de un problema"), systemImage: "exclamationmark.bubble") }
+                        if model.user?.role == .admin { NavigationLink(value: Managing(id: summary.id)) { Label(tr("Editar el libro"), systemImage: "pencil") } }
+                    }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .accessibilityLabel(tr("Más opciones"))
             }
@@ -83,8 +89,14 @@ struct BookView: View {
         }
     }
 
-    private var details: String {
-        [book.format.rawValue.uppercased(), book.sizeBytes.map(Format.size), facts?.pages.map { tr("unas \($0) páginas") }, book.year ?? facts?.year.map(String.init)].compactMap { $0 }.joined(separator: ", ")
+    /// What there is to know at a glance, without what is not known.
+    private var figures: [(name: String, value: String)] {
+        var out: [(name: String, value: String)] = []
+        if let n = facts?.pages { out.append((tr("Páginas"), "~" + n.formatted(.number.locale(Language.locale)))) }
+        if let y = book.year ?? facts?.year.map(String.init), !y.isEmpty { out.append((tr("Año"), String(y.prefix(4)))) }
+        out.append((tr("Formato"), book.format.rawValue.uppercased()))
+        if let b = book.sizeBytes { out.append((tr("Tamaño"), Format.size(b))) }
+        return out
     }
     /// What the library says of it or, when that is little or nothing, what the publisher does.
     @ViewBuilder private var summaryCard: some View {
@@ -97,13 +109,13 @@ struct BookView: View {
     // MARK: The top of the page
 
     private var underCover: some View {
-        VStack(spacing: 18) {
-            Cover(book: book, width: coverWidth) { picture = $0 }.padding(.top, 8).padding(.bottom, 4)
+        VStack(spacing: 20) {
+            Cover(book: book, width: coverWidth) { picture = $0 }.padding(.top, 8).padding(.bottom, 2)
             names
             if progress > 0 || finished { howFar.frame(maxWidth: 260) }
             actions
             ThumbButtons(book: book)
-            if let facts, !facts.scores.isEmpty { ScoresRow(scores: facts.scores) }
+            glance
         }
         .padding(.bottom, 6)
     }
@@ -114,13 +126,32 @@ struct BookView: View {
                 names
                 if progress > 0 || finished { howFar.frame(maxWidth: 360) }
                 actions
-                // Their words in line with the rest: around them there is room for the finger.
-                ThumbButtons(book: book).padding(.leading, -12)
-                if let facts, !facts.scores.isEmpty { ScoresRow(scores: facts.scores) }
+                ThumbButtons(book: book)
+                glance
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.top, 8).padding(.bottom, 14)
+    }
+    /// The figures of the book, and what others think of it.
+    @ViewBuilder private var glance: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                ForEach(Array(figures.enumerated()), id: \.element.name) { i, f in
+                    if i > 0 { Rectangle().fill(Color.quiet.opacity(0.25)).frame(width: 1, height: 26).accessibilityHidden(true) }
+                    figure(f.name, f.value).padding(.leading, i == 0 && twoColumns ? 0 : 16).padding(.trailing, 16)
+                }
+            }
+            VStack(alignment: twoColumns ? .leading : .center, spacing: 10) { ForEach(figures, id: \.name) { f in figure(f.name, f.value) } }
+        }
+        if let facts, !facts.scores.isEmpty { ScoresRow(scores: facts.scores) }
+    }
+    private func figure(_ name: String, _ value: String) -> some View {
+        VStack(alignment: twoColumns ? .leading : .center, spacing: 2) {
+            Text(value).font(.callout.weight(.semibold)).monospacedDigit().foregroundStyle(Color.ink)
+            Text(name).font(.caption).foregroundStyle(Color.quiet)
+        }
+        .lineLimit(1).fixedSize().accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue(value)
     }
     private var howFar: some View {
         VStack(alignment: twoColumns ? .leading : .center, spacing: 6) {
@@ -134,7 +165,7 @@ struct BookView: View {
     private var names: some View {
         VStack(alignment: twoColumns ? .leading : .center, spacing: 6) {
             Text(book.title).font(.title(twoColumns ? .largeTitle : .title2)).foregroundStyle(Color.ink).multilineTextAlignment(twoColumns ? .leading : .center).fixedSize(horizontal: false, vertical: true)
-            ForEach(book.authors, id: \.self) { a in NavigationLink(value: Shelf(title: a, author: a)) { Text(a).underline(color: Color.soft).frame(minHeight: 28) } }
+            ForEach(book.authors, id: \.self) { a in NavigationLink(value: Shelf(title: a, author: a)) { Text(a).font(.callout.weight(.medium)).foregroundStyle(Color.leaf).frame(minHeight: 32).contentShape(Rectangle()) }.buttonStyle(Pressed()) }
             // One under the other when the names are long.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 14) { places }
@@ -153,7 +184,7 @@ struct BookView: View {
         let big = letters.isAccessibilitySize
         let layout: AnyLayout = big ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
-            Button { model.read(book) } label: { Label(started ? tr("Continuar") : tr("Leer"), systemImage: "book.fill").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }.buttonStyle(Filled())
+            Button { model.read(book) } label: { Label(started ? tr("Continuar") : tr("Leer"), systemImage: "book.fill").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }.buttonStyle(.main)
             downloadButton
         }
         .frame(maxWidth: 420)
@@ -161,38 +192,42 @@ struct BookView: View {
 
     /// Everything under what can be done with it.
     @ViewBuilder private var rest: some View {
-        OpinionCard(book: book, finished: finished)
-        ReviewsCard(book: book)
+        // Once read, what one thought of it; before, what it is about.
+        if finished { OpinionCard(book: book, finished: true) }
         summaryCard
+        if !finished { OpinionCard(book: book, finished: false) }
+        ReviewsCard(book: book)
         if let e = facts?.work { ExtractCard(title: tr("Sobre la obra"), extract: e) }
         if let e = facts?.author { ExtractCard(title: e.title, extract: e, portrait: true) }
         if series.count > 1 { seriesRow }
         if !more.isEmpty, let author = book.authors.first { moreRow(author) }
         if !alike.isEmpty { alikeRow }
-        Text(details).font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.center)
     }
 
     /// The three faces of the same button take each other's place.
     private var downloadButton: some View {
-        let state = downloads.busy[summary.id] != nil ? 1 : downloads.has(summary.id) ? 2 : 0
+        let state = downloads.going.contains(summary.id) ? 1 : downloads.has(summary.id) ? 2 : 0
         return ZStack { downloadFace }.springs(on: state)
     }
     @ViewBuilder private var downloadFace: some View {
-        if let fraction = downloads.busy[summary.id] {
-            Button { downloads.cancel(summary.id) } label: {
-                HStack(spacing: 10) {
-                    Meter(value: fraction).frame(width: 46)
-                    Text("\(Int(fraction * 100)) %").monospacedDigit().lineLimit(1).rolls(on: Int(fraction * 100))
-                    Image(systemName: "xmark").imageScale(.small)
+        if downloads.going.contains(summary.id) {
+            Arrival(summary.id) { f in
+                let percent = Int((f ?? 0) * 100)
+                Button { downloads.cancel(summary.id) } label: {
+                    HStack(spacing: 10) {
+                        Meter(value: f ?? 0).frame(width: 46)
+                        Text("\(percent) %").monospacedDigit().lineLimit(1).rolls(on: percent)
+                        Image(systemName: "xmark").imageScale(.small)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity)
+                .buttonStyle(.second).accessibilityLabel(tr("Cancelar descarga")).accessibilityValue("\(percent) %")
             }
-            .buttonStyle(Filled(secondary: true)).accessibilityLabel(tr("Cancelar descarga")).accessibilityValue("\(Int(fraction * 100)) %")
         } else if downloads.has(summary.id) {
             Button { removing = true } label: { Label(tr("Descargado"), systemImage: "checkmark").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }
-                .buttonStyle(Filled(secondary: true)).accessibilityLabel(tr("Quitar descarga"))
+                .buttonStyle(.second).accessibilityLabel(tr("Quitar descarga"))
         } else {
-            Button { model.keep(book) } label: { Label(tr("Descargar"), systemImage: "arrow.down").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }.buttonStyle(Filled(secondary: true))
+            Button { model.keep(book) } label: { Label(tr("Descargar"), systemImage: "arrow.down").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }.buttonStyle(.second)
         }
     }
 
@@ -206,7 +241,7 @@ struct BookView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(tr("Hay una versión nueva del archivo")).font(.headline)
             Text(tr("La que tienes descargada se cambia cuando la nueva haya llegado entera.")).font(.footnote).foregroundStyle(Color.quiet)
-            Button(tr("Descargar la nueva")) { model.keepAgain(book) }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).disabled(coming)
+            Button(tr("Descargar la nueva")) { model.keepAgain(book) }.buttonStyle(.quiet).disabled(coming)
         }
         .card()
     }
@@ -228,7 +263,7 @@ struct BookView: View {
                     }
                     .font(.subheadline).frame(minHeight: 44).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.row)
             }
         }
         .card()
@@ -332,17 +367,17 @@ struct BookView: View {
             return
         }
         // With something left without an answer, it is asked again when the app comes back.
-        var whole = await findCopies(of: this, api)
-        var all: [Book] = series
-        if let name = this.series { if let found = try? await api.series(name) { all = found } else { whole = false } }
+        async let twins = findCopies(of: this, api)
+        async let saga = this.series == nil ? [] : try? api.series(this.series ?? "")
+        async let others = this.authors.isEmpty ? nil : try? api.books(Query(author: this.authors[0]), page: 0)
+        var whole = await twins
+        if let found = await saga { if found != series, !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { series = found } } } else { whole = false }
+        let all = series, theirs = await others
         guard !Task.isCancelled else { return }
-        withAnimation(.easeOut(duration: 0.2)) { series = all }
-        if let author = this.authors.first {
-            let r = try? await api.books(Query(author: author), page: 0)
-            guard !Task.isCancelled else { return }
-            let taken = Set(all.map(\.id) + [this.id])
-            if let r { withAnimation(.easeOut(duration: 0.2)) { more = Array(r.items.filter { !taken.contains($0.id) }.prefix(20)) } } else { whole = false }
-        }
+        if let theirs {
+            let taken = Set(all.map(\.id) + copies.map(\.id) + [this.id])
+            withAnimation(.easeOut(duration: 0.2)) { more = Array(theirs.items.filter { !taken.contains($0.id) }.prefix(20)) }
+        } else if !this.authors.isEmpty { whole = false }
         if alike.isEmpty {
             let hidden = await model.store?.hiddenSuggestions() ?? []
             let found = await Suggestions.like(this, hidden: hidden.union(all.map(\.id)), day: Day.today()) { try await api.books($0, page: $1) }
@@ -390,40 +425,48 @@ extension Forecast {
     }
 }
 
-/// The colours of the cover behind the top of its page. Gone before the words begin, or only a hint of them when the words go beside the cover.
+/// The colours of the cover behind the top of its page, from side to side, gone before the words begin or, when these go beside the cover, only a breath of them.
 private struct Backdrop: View {
     let book: Book, picture: UIImage?
     /// How wide the cover is, which tells where it ends.
     let cover: CGFloat
-    /// The width of the page when the words go beside the cover; nil when they go under it.
-    let page: CGFloat?
+    let wide: Bool
+    @State private var wash: UIImage?
+    @Environment(\.accessibilityReduceMotion) private var still
     /// How far it goes on over the top, for the bars and for when the page is pulled down.
     private let above: CGFloat = 400
 
     var body: some View {
-        let below: CGFloat = 28 + cover * 1.5
-        GeometryReader { g in
-            ZStack {
-                Cover.tone(book.id)
-                if let picture { Image(uiImage: picture).resizable().scaledToFill().frame(width: g.size.width, height: above + below).blur(radius: 50, opaque: true).transition(.opacity) }
-            }
-            .frame(width: g.size.width, height: above + below).clipped()
-            .mask { down(from: above / (above + below)) }
-            .mask { across(g.size.width) }
-            .opacity(0.4)
+        let below: CGFloat = 28 + cover * (wide ? 1.1 : 1.5)
+        ZStack {
+            Cover.tone(book.id)
+            if let wash { Image(uiImage: wash).resizable().interpolation(.high).transition(.opacity) }
         }
-        .frame(height: above + below).offset(y: -above)
-        .animation(.easeOut(duration: 0.3), value: picture == nil)
+        .frame(maxWidth: .infinity).frame(height: above + below)
+        .mask { fade(from: above / (above + below)) }
+        .opacity(wide ? 0.24 : 0.4)
+        .offset(y: -above)
+        .task(id: picture) {
+            guard let picture else { return }
+            let small = await Task.detached(priority: .userInitiated) { Self.blurred(picture) }.value
+            if !Task.isCancelled { withAnimation(still ? nil : .easeOut(duration: 0.3)) { wash = small } }
+        }
         .allowsHitTesting(false).accessibilityHidden(true)
     }
-    private func down(from top: CGFloat) -> LinearGradient {
-        let stops: [Gradient.Stop] = [.init(color: .black, location: 0), .init(color: .black, location: top), .init(color: .black.opacity(0.55), location: top + (1 - top) * 0.6), .init(color: .clear, location: 1)]
+    /// Softly at both ends, or its edge would be seen.
+    private func fade(from top: CGFloat) -> LinearGradient {
+        let steps: [(at: CGFloat, left: Double)] = [(0, 1), (0.15, 0.94), (0.35, 0.72), (0.55, 0.42), (0.75, 0.17), (0.9, 0.04), (1, 0)]
+        var stops: [Gradient.Stop] = [.init(color: .black, location: 0)]
+        for s in steps { stops.append(.init(color: .black.opacity(s.left), location: top + (1 - top) * s.at)) }
         return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
     }
-    private func across(_ width: CGFloat) -> LinearGradient {
-        guard let page, width > 0 else { return LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 1)], startPoint: .leading, endPoint: .trailing) }
-        let start: CGFloat = max(20, (width - page) / 2)
-        let half: CGFloat = min(1, (start + cover * 0.5) / width), end: CGFloat = min(1, (start + cover * 1.6) / width)
-        return LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: half), .init(color: .black.opacity(0.35), location: end)], startPoint: .leading, endPoint: .trailing)
+    /// Made so small that only the colours are left, once: a blur as large as the page would be worked out again at every step of the scroll.
+    nonisolated private static func blurred(_ picture: UIImage) -> UIImage {
+        func at(_ size: CGSize, _ i: UIImage) -> UIImage {
+            let f = UIGraphicsImageRendererFormat()
+            f.scale = 1; f.opaque = true
+            return UIGraphicsImageRenderer(size: size, format: f).image { c in c.cgContext.interpolationQuality = .high; i.draw(in: CGRect(origin: .zero, size: size)) }
+        }
+        return at(CGSize(width: 48, height: 72), at(CGSize(width: 4, height: 6), picture))
     }
 }

@@ -13,14 +13,18 @@ public actor Sync {
     private let store: Store
     private let api: any SyncAPI
     private let openWait: Duration
+    /// How long to wait before trying again when there was no way to the server.
+    private let waits: [Duration]
+    private var tries = 0
+    private var retry: Task<Void, Never>?
     private var timer: Task<Void, Never>?
     private var running: Task<Void, Never>?
     private var again = false
     /// When the server's version of each book was last seen.
     private var seen: [String: Date] = [:]
 
-    public init(store: Store, api: any SyncAPI, openWait: Duration = .seconds(4)) {
-        self.store = store; self.api = api; self.openWait = openWait
+    public init(store: Store, api: any SyncAPI, openWait: Duration = .seconds(4), waits: [Duration] = [.seconds(20), .seconds(60), .seconds(180), .seconds(600)]) {
+        self.store = store; self.api = api; self.openWait = openWait; self.waits = waits
     }
 
     /// Where to open a book: the newest of this device and the server. Never fails, and never takes long.
@@ -91,11 +95,22 @@ public actor Sync {
     }
 
     private func flush() async {
+        var problem: Error?
         repeat {
             again = false
-            do { try await send() } catch { break } // offline or signed out: what is left stays queued
+            do { try await send(); problem = nil } catch { problem = error; break } // offline or signed out: what is left stays queued
         } while again
         running = nil
+        retry?.cancel(); retry = nil
+        // With nothing else to set it off, what was read without connection would wait until the app is opened again.
+        if let problem, (problem as? APIError)?.status != 401, !waits.isEmpty {
+            let wait = waits[min(tries, waits.count - 1)]
+            tries += 1
+            retry = Task { [weak self] in
+                try? await Task.sleep(for: wait)
+                if !Task.isCancelled { await self?.now() }
+            }
+        } else { tries = 0 }
     }
 
     /// Runs one upload. What the server refuses for good is given up, and what it chokes on is left for another time, so the

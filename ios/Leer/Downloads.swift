@@ -1,5 +1,6 @@
 import Foundation
 import LeerCore
+import SwiftUI
 import UIKit
 
 /// Books kept on the device. Downloads stay until they are removed; a book only opened to read is kept
@@ -11,8 +12,11 @@ final class Downloads: ObservableObject {
     struct Batch: Equatable { var name: String; var done: Int; var total: Int }
 
     @Published private(set) var items: [Item] = [] { didSet { ids = Set(items.map(\.id)) } }
-    /// Books on their way, from 0 to 1.
-    @Published private(set) var busy: [String: Double] = [:]
+    /// Books on their way. This changes when one begins or ends; how far along each is, only in `arriving`.
+    @Published private(set) var going: Set<String> = []
+    let arriving = Arriving()
+    /// From 0 to 1. Whoever draws it has to be inside an `Arrival`, or it will not move.
+    var busy: [String: Double] { arriving.now }
     /// The ones among them that will stay on the device.
     @Published private(set) var coming: [Book] = []
     @Published private(set) var batch: Batch?
@@ -29,6 +33,8 @@ final class Downloads: ObservableObject {
     private var jobs: [String: Job] = [:]
     /// What had arrived of a download cut short, to go on from there. Only good for the same way of asking.
     private var halves: [String: (data: Data, onlyWifi: Bool, apart: Bool)] = [:]
+    private func start(_ id: String) { arriving.now[id] = 0; if !going.contains(id) { going.insert(id) } }
+    private func end(_ id: String) { if arriving.now[id] != nil { arriving.now[id] = nil }; if going.contains(id) { going.remove(id) } }
     /// The book of the batch that is on its way, unless the person also asked for it by itself.
     private var batchBook: String?
     private var asked: Set<String> = []
@@ -41,6 +47,7 @@ final class Downloads: ObservableObject {
 
     func enter(server: URL, api: API) {
         cancelAll()
+        Scribe.shared.finish() // the list may be on its way to the disk
         self.api = api
         let tag = Server.owner(server: server, userId: 0)
         kept = AppModel.folder.appendingPathComponent("libros/\(tag)", isDirectory: true)
@@ -52,7 +59,7 @@ final class Downloads: ObservableObject {
         try? folder.setResourceValues(values)
         Covers.shared.enter(api: api, kept: kept, passing: passing)
         items = readList()
-        Finder.offer(items.map(\.book))
+        Finder.offerAll(items.map(\.book))
     }
 
     private var listFile: URL { kept.appendingPathComponent("lista.json") }
@@ -63,10 +70,32 @@ final class Downloads: ObservableObject {
             try? FileManager.default.moveItem(at: listFile, to: listFile.appendingPathExtension("roto-\(nowMs())"))
             return []
         }
-        return all.filter { find($0.id, in: kept) != nil }.map { Item(book: Self.bare($0.book), bytes: $0.bytes) }
+        let here = Self.names(in: kept)
+        return all.filter { here.contains(Self.name($0.id)) }.map { Item(book: Self.bare($0.book), bytes: $0.bytes) }
     }
     /// With nobody signed in the list is empty only in memory: writing it would lose every download.
-    private func saveList() { guard api != nil else { return }; try? JSONEncoder().encode(items).write(to: listFile, options: .atomic) }
+    private func saveList() {
+        guard api != nil else { return }
+        let all = items
+        Scribe.shared.write(to: listFile) { try? JSONEncoder().encode(all) }
+    }
+    /// What the books in a folder are called, asking the disk only once.
+    private static func names(in folder: URL) -> Set<String> {
+        Set(folders(in: folder).filter { ["epub", "pdf"].contains($0.pathExtension) }.map { $0.deletingPathExtension().lastPathComponent })
+    }
+    /// Files that are here and not in the list, which was broken or could not be written in time: they took up room and nobody saw them.
+    func findLost(known: (String) -> Book?) async {
+        let now = turn, listed = Set(items.map { Self.name($0.id) })
+        for id in Self.names(in: kept).subtracting(listed).sorted() {
+            var book = known(id)
+            if book == nil { book = try? await api?.book(id) }
+            guard now == turn else { return }
+            guard let book, !has(book.id), let f = find(book.id, in: kept) else { continue }
+            let size = (try? FileManager.default.attributesOfItem(atPath: f.path))?[.size] as? NSNumber
+            items.append(Item(book: Self.bare(book), bytes: size?.doubleValue ?? 0))
+            saveList()
+        }
+    }
 
     /// Everyone who uses this device shares the downloads: how far each has read does not belong here.
     private static func bare(_ b: Book) -> Book { var b = b; b.progress = nil; b.finished = nil; return b }
@@ -174,7 +203,8 @@ final class Downloads: ObservableObject {
     func removeStrays() {
         let home = AppModel.folder.appendingPathComponent("libros", isDirectory: true)
         guard api != nil else { return }
-        for folder in Self.folders(in: home) where folder.lastPathComponent != kept.lastPathComponent { try? FileManager.default.removeItem(at: folder) }
+        let mine = kept.lastPathComponent
+        Task.detached(priority: .utility) { for folder in Self.folders(in: home) where folder.lastPathComponent != mine { try? FileManager.default.removeItem(at: folder) } }
     }
     nonisolated private static func folders(in home: URL) -> [URL] { (try? FileManager.default.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)) ?? [] }
 
@@ -196,7 +226,7 @@ final class Downloads: ObservableObject {
 
     /// Out of the way at once: asked for again right after, it has to start anew.
     func cancel(_ id: String) {
-        halves[id] = nil; busy[id] = nil
+        halves[id] = nil; end(id)
         jobs.removeValue(forKey: id)?.task.cancel()
     }
     /// Nobody is signed in: what was on its way has no one to go to.
@@ -205,7 +235,7 @@ final class Downloads: ObservableObject {
         turn += 1
         batchStopped = true; batchBook = nil; batch = nil
         let all = jobs
-        jobs = [:]; busy = [:]; coming = []; halves = [:]; asked = []
+        jobs = [:]; arriving.now = [:]; going = []; coming = []; halves = [:]; asked = []
         for job in all.values { job.task.cancel() }
     }
 
@@ -239,7 +269,7 @@ final class Downloads: ObservableObject {
 
     private var queueFile: URL { kept.appendingPathComponent("pendientes.json") }
     private func queue() -> [Book] { (try? JSONDecoder().decode([Book].self, from: Data(contentsOf: queueFile))) ?? [] }
-    private func setQueue(_ books: [Book]) { try? JSONEncoder().encode(books).write(to: queueFile, options: .atomic) }
+    private func setQueue(_ books: [Book]) { guard api != nil else { return }; try? JSONEncoder().encode(books).write(to: queueFile, options: .atomic) }
 
     /// Downloads it when there is a good moment: now if possible, or the next time the app is opened.
     func keepWhenPossible(_ book: Book, onlyWifi: Bool) async {
@@ -281,14 +311,14 @@ final class Downloads: ObservableObject {
         var request = api.fileRequest(id)
         if onlyWifi { request.allowsCellularAccess = false; request.allowsExpensiveNetworkAccess = false }
         let base = passing.appendingPathComponent(Self.name(id) + (apart ? ".nuevo" : "")), asked = request
-        busy[id] = 0
+        start(id)
         let half = halves.removeValue(forKey: id).flatMap { $0.onlyWifi == onlyWifi && $0.apart == apart ? $0.data : nil }
         let job = Job(onlyWifi: onlyWifi), before = jobs[id]
         job.task = Task<URL, Error> {
             // Leaving the app for a moment should not lose what is half way.
             let time = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
             defer {
-                if jobs[id] === job { jobs[id] = nil; busy[id] = nil }
+                if jobs[id] === job { jobs[id] = nil; end(id) }
                 if time != .invalid { UIApplication.shared.endBackgroundTask(time) }
             }
             var rest = half, tries = 0
@@ -319,10 +349,31 @@ final class Downloads: ObservableObject {
             throw CancellationError()
         }
     }
-    private func advance(_ id: String, _ fraction: Double) { if let now = busy[id], fraction > now { busy[id] = fraction } }
+    private func advance(_ id: String, _ fraction: Double) { if let now = arriving.now[id], fraction > now { arriving.now[id] = fraction } }
 
     func cached(_ id: String, width: Int) -> UIImage? { Covers.shared.cached(id, width: width) }
     func cover(_ id: String, width: Int) async -> UIImage? { await Covers.shared.cover(id, width: width) }
+}
+
+/// How far along each download is, from 0 to 1. Apart from `Downloads`: it changes many times a second, and every screen with books looks at those.
+@MainActor
+final class Arriving: ObservableObject { @Published fileprivate(set) var now: [String: Double] = [:] }
+
+/// What shows how far along a download is. It is drawn again with each step, and nothing around it is.
+struct Arrival<Content: View>: View {
+    private let ids: [String]
+    private let content: (Double?) -> Content
+    @EnvironmentObject private var downloads: Downloads
+    init(_ id: String, @ViewBuilder content: @escaping (Double?) -> Content) { ids = [id]; self.content = content }
+    /// Of several, the first one on its way.
+    init(anyOf ids: [String], @ViewBuilder content: @escaping (Double?) -> Content) { self.ids = ids; self.content = content }
+    var body: some View { Inside(ids: ids, content: content, arriving: downloads.arriving) }
+    private struct Inside: View {
+        let ids: [String]
+        let content: (Double?) -> Content
+        @ObservedObject var arriving: Arriving
+        var body: some View { content(ids.lazy.compactMap { arriving.now[$0] }.first) }
+    }
 }
 
 /// The covers, apart from the downloads so that drawing one does not depend on how a download is going.
@@ -343,11 +394,18 @@ final class Covers {
     func hear(_ book: Book) {
         guard let v = book.coverV, v > versions[book.id] ?? 0 else { return }
         versions[book.id] = v
-        UserDefaults.standard.set(versions, forKey: Self.versionsKey)
+        writeVersions()
         forget(book.id)
+    }
+    private var writing: Task<Void, Never>?
+    /// Many may come one after another while going down a list.
+    private func writeVersions() {
+        writing?.cancel()
+        writing = Task { try? await Task.sleep(for: .seconds(1)); if !Task.isCancelled { UserDefaults.standard.set(versions, forKey: Self.versionsKey) } }
     }
     func forget(_ id: String) {
         without.remove(id)
+        for w in [240, 480] { loading.removeValue(forKey: Self.key(id, w))?.task.cancel() } // what is on its way is the old one
         for w in [240, 480] { images.removeObject(forKey: Self.key(id, w)); try? FileManager.default.removeItem(at: passingFile(id, w)) }
         let kept = keptFile(id)
         if FileManager.default.fileExists(atPath: kept.path) { try? FileManager.default.removeItem(at: kept); Task { await keep(id) } }
@@ -357,7 +415,7 @@ final class Covers {
 
     func enter(api: API, kept: URL, passing: URL) {
         self.api = api; self.kept = kept; self.passing = passing
-        images.removeAllObjects(); without = []
+        images.removeAllObjects(); without = []; loading = [:]; turn += 1
     }
 
     private static func name(_ id: String) -> String { id.replacingOccurrences(of: "/", with: "_") }
@@ -367,11 +425,34 @@ final class Covers {
 
     func cached(_ id: String, width: Int) -> UIImage? { images.object(forKey: Self.key(id, width)) }
 
+    /// The same cover may be in several rows at once: it is brought only once, and given up when nobody waits for it any more.
+    private final class Loading {
+        let task: Task<Answer, Never>
+        var waiting = 0
+        init(_ t: Task<Answer, Never>) { task = t }
+    }
+    private var loading: [NSString: Loading] = [:]
+    /// Changes when someone comes in, perhaps to another server.
+    private var turn = 0
+    private func gone(_ l: Loading, _ key: NSString) {
+        l.waiting -= 1
+        guard l.waiting == 0 else { return }
+        l.task.cancel()
+        if loading[key] === l { loading[key] = nil }
+    }
+
     func cover(_ id: String, width: Int) async -> UIImage? {
         if let hit = cached(id, width: width) { return hit }
-        let files: [URL] = [passingFile(id, width), keptFile(id)]
-        let source: API? = without.contains(id) ? nil : api
-        let answer = await Self.load(files: files, id: id, width: width, api: source)
+        let key = Self.key(id, width), now = turn, l: Loading
+        if let there = loading[key] { l = there } else {
+            let files: [URL] = [passingFile(id, width), keptFile(id)], source: API? = without.contains(id) ? nil : api
+            l = Loading(Task.detached { await Self.load(files: files, id: id, width: width, api: source) })
+            loading[key] = l
+        }
+        l.waiting += 1
+        let answer = await withTaskCancellationHandler { await l.task.value } onCancel: { Task { @MainActor [weak self] in self?.gone(l, key) } }
+        guard now == turn else { return nil }
+        if loading[key] === l { loading[key] = nil } else if l.task.isCancelled { return Task.isCancelled ? nil : await cover(id, width: width) }
         if answer.none { without.insert(id) }
         guard let image = answer.image else { return nil }
         let cost = Int(image.size.width * image.scale * image.size.height * image.scale) * 4
@@ -382,10 +463,18 @@ final class Covers {
     private struct Answer { var image: UIImage?; var none = false }
     /// Off the main thread. Stops when the cover that asked has gone by.
     nonisolated private static func load(files: [URL], id: String, width: Int, api: API?) async -> Answer {
-        for f in files { if let d = try? Data(contentsOf: f), let i = UIImage(data: d) { return Answer(image: i.preparingForDisplay() ?? i) } }
+        for f in files {
+            guard !Task.isCancelled else { return Answer(image: nil) }
+            guard let d = try? Data(contentsOf: f), let i = UIImage(data: d) else { continue }
+            // The one beside the book is a large one: in a small place it would take four times the memory.
+            let wide = i.size.width * i.scale, times = CGFloat(width) / max(1, wide)
+            if times < 0.75, let small = i.preparingThumbnail(of: CGSize(width: CGFloat(width), height: i.size.height * i.scale * times)) { return Answer(image: small) }
+            return Answer(image: i.preparingForDisplay() ?? i)
+        }
         guard let api, !Task.isCancelled else { return Answer(image: nil) }
         do {
             let data = try await api.cover(id, width: width)
+            guard !Task.isCancelled else { return Answer(image: nil) }
             guard let i = UIImage(data: data) else { return Answer(image: nil, none: true) }
             try? data.write(to: files[0], options: .atomic)
             return Answer(image: i.preparingForDisplay() ?? i)
@@ -396,9 +485,12 @@ final class Covers {
     /// A good copy beside the book, for when there is no connection.
     func keep(_ id: String) async {
         let to = keptFile(id), from = passingFile(id, 480)
-        if let data = try? Data(contentsOf: from) { try? data.write(to: to, options: .atomic); return }
-        guard !without.contains(id), let data = try? await api?.cover(id, width: 480) else { return }
-        try? data.write(to: to, options: .atomic)
+        let source: API? = without.contains(id) ? nil : api
+        await Task.detached(priority: .utility) {
+            if let data = try? Data(contentsOf: from) { try? data.write(to: to, options: .atomic); return }
+            guard let data = try? await source?.cover(id, width: 480) else { return }
+            try? data.write(to: to, options: .atomic)
+        }.value
     }
     func discard(_ id: String) { try? FileManager.default.removeItem(at: keptFile(id)) }
 }

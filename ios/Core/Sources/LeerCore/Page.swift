@@ -99,9 +99,17 @@ public struct ChapterList: Equatable, Sendable {
         }
         items = out
     }
-    public func index(at p: Double) -> Int? { items.lastIndex { $0.start <= p + Self.same } }
+    /// They are in order, so it is looked for by halves: this is asked with every page, and for every line of the contents.
+    public func index(at p: Double) -> Int? {
+        var low = 0, high = items.count
+        while low < high { let m = (low + high) / 2; if items[m].start <= p + Self.same { low = m + 1 } else { high = m } }
+        return low > 0 ? low - 1 : nil
+    }
     public func end(of i: Int) -> Double { i + 1 < items.count ? items[i + 1].start : 1 }
-    public func next(after p: Double) -> Item? { items.first { $0.start > p + Self.same } }
+    public func next(after p: Double) -> Item? {
+        let i = index(at: p).map { $0 + 1 } ?? 0
+        return i < items.count ? items[i] : nil
+    }
     /// The start of this chapter, or the one before when it has barely begun.
     public func previous(before p: Double, slack: Double) -> Item? {
         guard let i = index(at: p) else { return nil }
@@ -110,18 +118,49 @@ public struct ChapterList: Equatable, Sendable {
     }
 
     /// How far into a page of HTML, by its text, an anchor is.
-    public static func offset(of id: String, in html: String) -> Double? {
-        let name = NSRegularExpression.escapedPattern(for: id)
-        guard let at = html.range(of: "<[^>]*\\s(id|name)\\s*=\\s*[\"']\(name)[\"']", options: .regularExpression) else { return nil }
-        let start = html.range(of: "<body", options: .caseInsensitive)?.lowerBound ?? html.startIndex
-        guard start <= at.lowerBound else { return 0 }
-        func letters(_ s: Substring) -> Int {
-            var n = 0, tag = false
-            for b in s.utf8 { if b == 60 { tag = true } else if b == 62 { tag = false } else if !tag { n += 1 } }
-            return n
+    public static func offset(of id: String, in html: String) -> Double? { offsets(of: [id], in: html)[id] }
+
+    /// The same for many at once, going through the page a single time. Those that are not there are left out.
+    public static func offsets(of ids: Set<String>, in html: String) -> [String: Double] {
+        guard !ids.isEmpty else { return [:] }
+        var found: [String: Int] = [:], letters = 0
+        let body = html.range(of: "<body", options: .caseInsensitive).map { html.utf8.distance(from: html.startIndex, to: $0.lowerBound) } ?? 0
+        var html = html
+        html.withUTF8 { b in
+            var i = 0
+            while i < b.count {
+                guard b[i] == 60 else { if i >= body, b[i] != 62 { letters += 1 }; i += 1; continue }
+                var end = i + 1
+                while end < b.count, b[end] != 62 { end += 1 }
+                if end < b.count { for name in Self.names(b, i + 1, end) where found[name] == nil && ids.contains(name) { found[name] = letters } }
+                i = end + 1
+            }
         }
-        let before = letters(html[start..<at.lowerBound]), after = letters(html[at.lowerBound...])
-        return before + after == 0 ? 0 : Double(before) / Double(before + after)
+        return found.mapValues { letters == 0 ? 0 : Double($0) / Double(letters) }
+    }
+    /// What the `id` and the `name` of a tag say.
+    private static func names(_ b: UnsafeBufferPointer<UInt8>, _ from: Int, _ to: Int) -> [String] {
+        func blank(_ c: UInt8) -> Bool { c == 32 || (9...13).contains(c) }
+        func low(_ i: Int) -> UInt8 { b[i] | 32 }
+        var out: [String] = [], i = from
+        while i + 4 < to {
+            guard blank(b[i]) else { i += 1; continue }
+            i += 1
+            var j = i
+            if low(j) == 105, low(j + 1) == 100 { j += 2 } else if j + 4 <= to, low(j) == 110, low(j + 1) == 97, low(j + 2) == 109, low(j + 3) == 101 { j += 4 } else { continue }
+            while j < to, blank(b[j]) { j += 1 }
+            guard j < to, b[j] == 61 else { continue }
+            j += 1
+            while j < to, blank(b[j]) { j += 1 }
+            guard j < to, b[j] == 34 || b[j] == 39 else { continue }
+            let quote = b[j]
+            var end = j + 1
+            while end < to, b[end] != quote { end += 1 }
+            guard end < to else { return out }
+            out.append(String(decoding: b[(j + 1)..<end], as: UTF8.self))
+            i = end
+        }
+        return out
     }
 }
 

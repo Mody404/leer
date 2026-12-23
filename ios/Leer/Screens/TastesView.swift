@@ -39,30 +39,48 @@ struct TastesView: View {
     @State private var typed = ""
     @State private var found: [String] = []
     @State private var looking = false
+    /// Which way the questions are going.
+    @State private var ahead = true
+    @State private var finishing = false
+    @Environment(\.accessibilityReduceMotion) private var still
     private static let last = 5
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                if step > 0 { Button { move(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel(tr("Pregunta anterior")) } else { Color.clear.frame(width: 44, height: 44) }
+                Button { move(-1) } label: { Label(tr("Pregunta anterior"), systemImage: "chevron.left") }.buttonStyle(.icon).opacity(step > 0 ? 1 : 0).disabled(step == 0).accessibilityHidden(step == 0)
                 Meter(value: Double(step + 1) / Double(Self.last + 1)).frame(maxWidth: 220).frame(maxWidth: .infinity)
-                Button(tr("Saltar")) { done(false) }.font(.subheadline).foregroundStyle(Color.quiet).frame(minWidth: 44, minHeight: 44)
+                Button(tr("Saltar")) { done(false) }.buttonStyle(.quiet).padding(.trailing, 12)
             }
             .padding(.horizontal, 12)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) { question }
-                    .frame(maxWidth: 620, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 20).frame(maxWidth: .infinity)
+            ZStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) { question }
+                        .frame(maxWidth: 620, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 20).frame(maxWidth: .infinity)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                // Each question starts at the top, and comes from the side it is on. The one that leaves only fades: it was drawn
+                // before knowing which way the next one goes.
+                .id(step)
+                .transition(still ? .opacity : .asymmetric(insertion: .move(edge: ahead ? .trailing : .leading).combined(with: .opacity), removal: .opacity))
             }
-            .scrollDismissesKeyboard(.interactively)
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.soft).frame(height: 1) }
             Button { if step == Self.last { finish() } else { move(1) } } label: { Text(step == Self.last ? tr("Empezar a descubrir") : tr("Seguir")).frame(maxWidth: 420) }
-                .buttonStyle(Filled()).padding(.horizontal, 24).padding(.vertical, 12)
+                .buttonStyle(.main).padding(.horizontal, 24).padding(.vertical, 12)
         }
         .background(Color.page.ignoresSafeArea())
         .task { if let old = await model.store?.likings() { l = old } }
     }
 
-    private func move(_ n: Int) { withAnimation(.easeOut(duration: 0.2)) { step += n } }
+    private func move(_ n: Int) {
+        let next = min(Self.last, max(0, step + n))
+        guard next != step else { return }
+        ahead = n > 0
+        withAnimation(still ? .easeOut(duration: 0.2) : Motion.place) { step = next }
+    }
     private func finish() {
+        guard !finishing else { return }
+        finishing = true
         let answers = l
         Task { await model.store?.setLikings(answers); done(true) }
     }
@@ -126,11 +144,12 @@ struct TastesView: View {
                 if let icon { Image(systemName: icon).frame(width: 24).accessibilityHidden(true) }
                 Text(name).font(.callout.weight(on ? .semibold : .regular)).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
+                if on, icon != "checkmark" { Image(systemName: "checkmark").font(.footnote.weight(.bold)).accessibilityHidden(true) }
             }
-            .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 52)
+            .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 56, maxHeight: .infinity)
             .foregroundStyle(on ? Color.onInk : Color.ink).background(on ? Color.ink : Color.surface, in: shape).contentShape(shape)
         }
-        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(Pressed()).springs(on: on, Motion.touch).accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private var authors: some View {

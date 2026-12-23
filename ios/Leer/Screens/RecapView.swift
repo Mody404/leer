@@ -20,18 +20,20 @@ struct RecapView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Picker(tr("Periodo"), selection: $period) { Text(tr("Semana")).tag(Period.week); Text(tr("Mes")).tag(Period.month); Text(tr("Año")).tag(Period.year) }.pickerStyle(.segmented)
+                Picker(tr("Periodo"), selection: $period) { Text(tr("Semana")).tag(Period.week); Text(tr("Mes")).tag(Period.month); Text(tr("Año")).tag(Period.year) }.pickerStyle(.segmented).frame(maxWidth: 480)
                 HStack {
-                    Button { date = Day.shift(period, date, -1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel(tr("Periodo anterior"))
+                    Button { date = Day.shift(period, date, -1) } label: { Label(tr("Periodo anterior"), systemImage: "chevron.left") }
                     Spacer()
-                    if let r = recap, r.period == period { Text(Format.period(r.period, from: r.from, to: r.to)).font(.headline) }
+                    if let r = recap, r.period == period { Text(Format.period(r.period, from: r.from, to: r.to)).font(.title(.headline)).foregroundStyle(Color.ink).multilineTextAlignment(.center) }
+                    else if problem.isEmpty { Ghost(width: 130, height: 18) }
                     Spacer()
-                    Button { date = min(Day.today(), Day.shift(period, date, 1)) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.disabled(atPresent).accessibilityLabel(tr("Periodo siguiente"))
+                    Button { date = min(Day.today(), Day.shift(period, date, 1)) } label: { Label(tr("Periodo siguiente"), systemImage: "chevron.right") }.disabled(atPresent)
                 }
+                .buttonStyle(.icon)
                 if !problem.isEmpty, current { Trouble(text: problem) { await load() } }
                 else if !problem.isEmpty {
                     Blank(icon: noNetwork ? "wifi.slash" : "exclamationmark.triangle", title: noNetwork ? tr("El recap necesita conexión") : tr("No se ha podido cargar el recap"), text: noNetwork ? tr("Se calcula en el servidor, con lo leído en todos tus dispositivos.") : problem) {
-                        Button(tr("Reintentar")) { Task { await load() } }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
+                        Button(tr("Reintentar")) { Task { await load() } }.buttonStyle(.second).padding(.top, 6)
                     }
                 } else if recap?.period != period { VStack(spacing: 14) { Ghost(height: 190); Ghost(height: 104) }.accessibilityElement(children: .ignore).accessibilityLabel(tr("Cargando")) }
                 if let r = recap, r.period == period {
@@ -39,7 +41,8 @@ struct RecapView: View {
                 }
                 more
             }
-            .frame(maxWidth: 620).padding(.horizontal, 20).padding(.bottom, 24).frame(maxWidth: .infinity)
+            // As wide as the title above it, up to where a line would be too long.
+            .frame(maxWidth: 1100).padding(.horizontal, 20).padding(.bottom, 24).frame(maxWidth: .infinity)
         }
         .background(Color.page)
         .navigationTitle(tr("Recap"))
@@ -53,33 +56,36 @@ struct RecapView: View {
     private var more: some View {
         VStack(spacing: 0) {
             way(.profile, "person.text.rectangle", tr("Tu perfil de lector"), tr("Lo que más te gusta, y qué leer ahora"))
-            Rectangle().fill(Color.soft).frame(height: 1).padding(.vertical, 4)
+            Rectangle().fill(Color.soft).frame(height: 1)
             way(.year, "calendar", tr("Tu año en libros"), tr("Un reto, y lo terminado mes a mes"))
-            Rectangle().fill(Color.soft).frame(height: 1).padding(.vertical, 4)
+            Rectangle().fill(Color.soft).frame(height: 1)
             way(.achievements, "rosette", tr("Logros"), tr("Lo que has conseguido leyendo"))
         }
         .card()
     }
     private func way(_ room: Room, _ icon: String, _ title: String, _ text: String) -> some View {
-        NavigationLink(value: room) {
-            HStack(spacing: 14) {
-                Image(systemName: icon).foregroundStyle(Color.leaf).frame(width: 28).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) { Text(title).font(.callout.weight(.medium)).foregroundStyle(Color.ink); Text(text).font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.leading) }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet).accessibilityHidden(true)
-            }
-            .frame(minHeight: 52).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        NavigationLink(value: room) { Line(title: title, icon: icon, text: text, leads: true).padding(.vertical, 8) }.buttonStyle(.row)
     }
 
     @ViewBuilder private func content(_ r: Recap) -> some View {
+        Beside {
+            time(r)
+            if r.topBook != nil || !r.booksFinished.isEmpty { VStack(spacing: 14) { most(r); finished(r) } }
+        }
+        Beside(even: true) {
+            rank(tr("Autores"), r.topAuthors)
+            rank(tr("Categorías"), r.topCategories)
+        }
+    }
+    private func time(_ r: Recap) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(tr("Tiempo leído")).font(.footnote).foregroundStyle(Color.quiet)
-            Text(Format.duration(r.seconds)).font(.title(size: 40)).rolls(on: r.seconds)
+            Text(Format.duration(r.seconds)).font(.title(.largeTitle)).rolls(on: r.seconds)
             if r.streakDays > 0 { Label(r.streakDays == 1 ? tr("1 día seguido") : tr("\(r.streakDays) días seguidos"), systemImage: "flame").font(.subheadline.weight(.medium)) }
             days(r).padding(.top, 8)
         }.card()
+    }
+    @ViewBuilder private func most(_ r: Recap) -> some View {
         if let top = r.topBook {
             NavigationLink(value: Book(id: top.id, title: top.title)) {
                 HStack(spacing: 14) {
@@ -90,16 +96,16 @@ struct RecapView: View {
                         Text(Format.duration(top.seconds)).font(.footnote).foregroundStyle(Color.quiet)
                     }
                 }.card()
-            }.buttonStyle(.plain)
+            }.buttonStyle(Pressed())
         }
+    }
+    @ViewBuilder private func finished(_ r: Recap) -> some View {
         if !r.booksFinished.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Text(r.booksFinished.count == 1 ? tr("1 libro terminado") : tr("\(r.booksFinished.count) libros terminados")).font(.headline)
                 ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 14) { ForEach(r.booksFinished) { b in NavigationLink(value: b) { Cover(book: b, width: 84) }.buttonStyle(Pressed()) } }.padding(.bottom, 10) }
             }.card()
         }
-        rank(tr("Autores"), r.topAuthors)
-        rank(tr("Categorías"), r.topCategories)
     }
 
     @ViewBuilder private func days(_ r: Recap) -> some View {
@@ -111,6 +117,7 @@ struct RecapView: View {
                         .accessibilityElement(children: .combine)
                 }
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             Text(tr("Días leídos por mes")).font(.caption).foregroundStyle(Color.quiet)
         } else {
             CalendarGrid(calendar: ReadingCalendar(from: r.from, to: r.to, read: read, seconds: here, today: today), today: today)
@@ -122,9 +129,9 @@ struct RecapView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(title).font(.headline)
                 ForEach(rows, id: \.name) { r in
-                    VStack(spacing: 6) { HStack { Text(r.name); Spacer(); Text(Format.duration(r.seconds)).foregroundStyle(Color.quiet) }.font(.subheadline); Meter(value: r.seconds / most) }
+                    VStack(spacing: 6) { HStack(alignment: .firstTextBaseline) { Text(r.name); Spacer(minLength: 12); Text(Format.duration(r.seconds)).foregroundStyle(Color.quiet) }.font(.subheadline); Meter(value: r.seconds / most) }.accessibilityElement(children: .combine)
                 }
-            }.card()
+            }.card(tall: true)
         }
     }
 
@@ -188,7 +195,7 @@ private struct CalendarGrid: View {
         .monospacedDigit()
         .foregroundStyle(full ? Color.onLeaf : d.read ? Color.ink : Color.quiet)
         .frame(maxWidth: .infinity, minHeight: timed ? 44 : 36)
-        .background { shape.fill(d.level == 0 ? Color.soft.opacity(d.ahead ? 0.45 : 1) : Color.leaf.opacity([0, 0.2, 0.32, 0.45, 1][d.level])) }
+        .background { shape.fill(d.level == 0 ? Color.soft.opacity(d.ahead ? 0.45 : 1) : Color.leaf.opacity([0, 0.16, 0.27, 0.38, 1][d.level])) }
         .overlay { if d.day == today { shape.strokeBorder(Color.ink.opacity(0.7), lineWidth: 1.5) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken(d))

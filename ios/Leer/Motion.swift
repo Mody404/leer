@@ -83,7 +83,28 @@ private struct Springs<V: Equatable>: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var still
     func body(content: Content) -> some View { content.animation(still ? nil : animation, value: value) }
 }
+/// On an iPad a window of the system leaves half of the screen unused: this one takes the height there is.
+private struct Roomy: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) { content.presentationSizing(.page) } else { content }
+    }
+}
+/// One beside the other where there is room for both, and one under the other where there is not, or the letters are very large.
+struct Beside<Content: View>: View {
+    var spacing: CGFloat = 14
+    /// All as tall as the tallest. Their blocks have to be `card(tall: true)`.
+    var even = false
+    @ViewBuilder var content: () -> Content
+    @Environment(\.horizontalSizeClass) private var wide
+    @Environment(\.dynamicTypeSize) private var letters
+    var body: some View {
+        let row = wide == .regular && !letters.isAccessibilitySize
+        let layout: AnyLayout = row ? AnyLayout(HStackLayout(alignment: .top, spacing: spacing)) : AnyLayout(VStackLayout(spacing: spacing))
+        layout { content() }.fixedSize(horizontal: false, vertical: even)
+    }
+}
 extension View {
+    func roomy() -> some View { modifier(Roomy()) }
     func rolls<V: Equatable>(on value: V) -> some View { modifier(Rolls(value: value)) }
     func springs<V: Equatable>(on value: V, _ animation: Animation = Motion.place) -> some View { modifier(Springs(value: value, animation: animation)) }
     func hop<V: Equatable>(on value: V) -> some View { modifier(Hop(value: value)) }

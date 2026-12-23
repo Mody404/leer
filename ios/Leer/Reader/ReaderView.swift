@@ -8,6 +8,11 @@ struct ReaderView: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var downloads: Downloads
     @Environment(\.dismiss) private var dismiss
+    /// Which of the times it was tried to open is the one that counts. One that ends late, with the book closed or another in its place, must not show.
+    private final class Tries { var last = 0 }
+    @State private var tries = Tries()
+    @State private var opening = false
+    @FocusState private var typing: Bool
     @State private var model: ReadingModel?
     @State private var problem = ""
     @State private var locked = false
@@ -29,6 +34,9 @@ struct ReaderView: View {
         .tint(Color.primary)
         .overlay(alignment: .topLeading) { if model == nil { Button { dismiss() } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel(tr("Cerrar el libro")).padding(.leading, 8) } }
         .task(id: book.id) { await open() }
+        .onDisappear { if model == nil { tries.last += 1 } }
+        // Taken away from outside, as when the session ends: the voice falls silent, and what was pending is kept.
+        .onChange(of: app.reading?.id) { id in if id != book.id { model?.close() } }
     }
 
     private var waiting: some View {
@@ -36,18 +44,23 @@ struct ReaderView: View {
             Cover(book: book, width: 130)
             if locked {
                 Text(problem.isEmpty ? tr("Este PDF tiene contraseña") : problem).multilineTextAlignment(.center)
-                SecureField(tr("Contraseña del PDF"), text: $password).textFieldStyle(.roundedBorder).frame(maxWidth: 280).onSubmit { Task { await open() } }
-                Button(tr("Abrir")) { Task { await open() } }.buttonStyle(Filled()).disabled(password.isEmpty)
+                SecureField(tr("Contraseña del PDF"), text: $password).textFieldStyle(.roundedBorder).frame(maxWidth: 280).focused($typing).submitLabel(.go).onSubmit(unlock)
+                Act(text: tr("Abrir"), state: opening ? .going : .nothing, action: unlock).disabled(password.isEmpty)
             } else if problem.isEmpty {
-                if let f = downloads.busy[book.id], f > 0 { Meter(value: f).frame(width: 130) } else { ProgressView() }
+                Arrival(book.id) { f in if let f, f > 0 { Meter(value: f).frame(width: 130) } else { ProgressView() } }
             } else {
                 Text(problem).multilineTextAlignment(.center)
-                Button(damaged ? tr("Descargarlo otra vez") : tr("Volver a intentarlo")) { problem = ""; Task { await again() } }.buttonStyle(Filled())
+                Button(damaged ? tr("Descargarlo otra vez") : tr("Volver a intentarlo")) { problem = ""; Task { await again() } }.buttonStyle(.main)
             }
         }
+        .onChange(of: locked) { on in if on { typing = true } }
         .padding(32)
     }
 
+    private func unlock() {
+        guard !password.isEmpty, !opening else { return }
+        Task { await open() }
+    }
     private func close() { model?.close(); dismiss() }
     private func open(next: Book) {
         model?.close()
@@ -79,7 +92,11 @@ struct ReaderView: View {
 
     private func open() async {
         guard model == nil else { return }
-        let book = self.book
+        let book = self.book, tries = self.tries
+        tries.last += 1
+        let mine = tries.last
+        opening = true
+        defer { if mine == tries.last { opening = false } }
         if let at = app.openAt { place = at; app.openAt = nil }
         do {
             async let where_ = app.sync?.open(book.id)
@@ -87,14 +104,16 @@ struct ReaderView: View {
             let opening = await where_ ?? Opening()
             // Closed, or changed for another, while it was on its way.
             try Task.checkCancellation()
-            guard model == nil else { return }
+            guard mine == tries.last, model == nil else { return }
             let m: ReadingModel
-            if file.pathExtension == "pdf" { m = try PdfModel(file: file, password: password.isEmpty ? nil : password, book: book, app: app, opening: opening, at: place) } else { m = try await EpubModel.open(file, book: book, app: app, opening: opening, at: place) }
+            if file.pathExtension == "pdf" { m = try await PdfModel.open(file, password: password.isEmpty ? nil : password, book: book, app: app, opening: opening, at: place) } else { m = try await EpubModel.open(file, book: book, app: app, opening: opening, at: place) }
+            guard mine == tries.last, !Task.isCancelled, model == nil else { return }
             m.offerWayBack(opening.previous)
             if place != nil { m.offerWayBack(toReading: opening.position) } else if Comeback.isDue(opening.position) { m.offerRecap() }
             locked = false
             model = m
         } catch is CancellationError {
+        } catch where mine != tries.last {
         } catch OpenError.locked { locked = true
         } catch OpenError.wrongPassword { locked = true; problem = tr("Esa no es la contraseña. Prueba otra vez.")
         } catch OpenError.protected { problem = tr("Este libro está protegido por la tienda donde se compró (DRM) y solo se abre con su propia aplicación.")
@@ -123,7 +142,7 @@ private struct Reading: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityVoiceOverEnabled) private var speaks
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var sliding: Double?
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
         dressed
@@ -181,7 +200,7 @@ private struct Reading: View {
         ZStack {
             Color(rgb: model.around).ignoresSafeArea()
             GeometryReader { g in placed(g) }
-            if model.settings.ruler, !model.bars, !writing { Ruler(height: CGFloat(model.settings.rulerHeight), paper: model.paper, place: model.progress) }
+            if model.settings.ruler, !model.bars, !writing { PageRuler(model: model, spot: model.spot) }
             if model.settings.brightness < 1 { Color.black.opacity(1 - model.settings.brightness).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) }
         }
     }
@@ -209,21 +228,10 @@ private struct Reading: View {
     private var writing: Bool { (model as? PdfModel)?.writing ?? false }
     private func awake() { UIApplication.shared.isIdleTimerDisabled = model.settings.awake }
 
-    @ViewBuilder private var footer: some View {
-        if writing { EmptyView() } else if !model.bars, speaks {
-            // The page itself takes no touches from VoiceOver, so the controls are reached from here.
-            Text(model.foot.isEmpty ? Format.percent(model.progress) : model.foot).font(.caption2).monospacedDigit().foregroundStyle(Color(rgb: model.paper.text).opacity(0.55)).lineLimit(1).dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding(.bottom, 4)
-                .accessibilityAddTraits(.isButton).accessibilityHint(tr("Muestra los controles"))
-                .accessibilityAction { model.bars = true }
-                .accessibilityAction(named: Text(tr("Página siguiente"))) { model.turn(onward: true) }
-                .accessibilityAction(named: Text(tr("Página anterior"))) { model.turn(onward: false) }
-        } else if !model.bars, model.pageIsWhole {
-            Text(model.foot).font(.caption2).monospacedDigit().foregroundStyle(Color(rgb: model.paper.text).opacity(0.55)).lineLimit(1).dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding(.bottom, 4).allowsHitTesting(false)
-        }
-    }
+    private var footer: some View { Footer(model: model, spot: model.spot, hidden: writing, speaks: speaks) }
 
     @ViewBuilder private var upper: some View {
-        if writing, let pdf = model as? PdfModel { WritingBar(model: pdf) } else if model.bars { top.transition(fromTop) } else if model.freshOnTop { quick.padding(.top, 8) }
+        if writing, let pdf = model as? PdfModel { WritingBar(model: pdf, spot: pdf.spot) } else if model.bars { TopBar(model: model, spot: model.spot, wide: width == .regular, close: close).transition(fromTop) } else if model.freshOnTop { quick.padding(.top, 8) }
     }
     @ViewBuilder private var quick: some View {
         if let m = model.fresh { QuickBar(model: model, mark: m).transition(growing) }
@@ -238,7 +246,7 @@ private struct Reading: View {
             if offersRecap { offer(tr("¿Por dónde ibas?"), no: tr("Ahora no"), go: model.review, drop: model.dropRecap) }
             if let p = model.elsewhere { offer(tr("Has seguido en otro dispositivo. Ir al \(Format.percent(p.progress))"), no: tr("Quedarse aquí"), go: model.goElsewhere) { model.elsewhere = nil } }
             if model.offersBack, let stop = model.trail.stops.last { offer(stop.label, no: tr("Quedarse aquí"), go: { model.goBack() }) { model.offersBack = false } }
-            if model.bars { bottom.transition(fromFoot) }
+            if model.bars { BottomBar(model: model, spot: model.spot, wide: width == .regular).transition(fromFoot) }
         }
         .frame(maxWidth: .infinity)
         .padding(.bottom, model.bars ? 0 : 26)
@@ -252,28 +260,100 @@ private struct Reading: View {
         .buttonStyle(Springy()).padding(.trailing, -14).pilled().transition(growing)
     }
 
-    private var top: some View {
-        let marked: Bool = model.bookmarkHere != nil
-        return HStack(spacing: 0) {
-            button("chevron.left", tr("Cerrar el libro"), action: close)
-            TitleMenu(model: model)
-            button("list.bullet", tr("Índice")) { model.panel = .contents }
-            if let pdf = model as? PdfModel { button("pencil.tip", tr("Escribir en la página")) { pdf.write() } }
-            if model.canListen, let epub = model as? EpubModel { button("speaker.wave.2", tr("Leer en voz alta")) { epub.listen() } }
-            button("magnifyingglass", tr("Buscar en el libro")) { model.panel = .search }
-            button(marked ? "bookmark.fill" : "bookmark", marked ? tr("Quitar marcador") : tr("Añadir marcador")) { model.toggleBookmark() }
-                .hop(on: model.bookmarks.count)
-            button("textformat.size", tr("Ajustes de lectura")) { model.panel = .settings }
+}
+
+/// What is written at the foot of the page. It changes with every page, and nothing else on the screen need be drawn again for it.
+private struct Footer: View {
+    @ObservedObject var model: ReadingModel
+    @ObservedObject var spot: Spot
+    let hidden: Bool, speaks: Bool
+    var body: some View {
+        if !hidden, !model.bars, speaks {
+            // The page itself takes no touches from VoiceOver, so the controls are reached from here.
+            words(spot.foot.isEmpty ? Format.percent(spot.progress) : spot.foot)
+                .accessibilityAddTraits(.isButton).accessibilityHint(tr("Muestra los controles"))
+                .accessibilityAction { model.bars = true }
+                .accessibilityAction(named: Text(tr("Página siguiente"))) { model.turn(onward: true) }
+                .accessibilityAction(named: Text(tr("Página anterior"))) { model.turn(onward: false) }
+        } else if !hidden, !model.bars, model.pageIsWhole {
+            words(spot.foot).allowsHitTesting(false)
         }
-        .buttonStyle(Springy()).padding(.horizontal, 4).background(.bar).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
-    private func button(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).font(.system(size: 18)).morphs().frame(width: 42, height: 48).contentShape(Rectangle()) }
-            .animation(still ? nil : Motion.touch, value: icon).accessibilityLabel(label)
+    private func words(_ s: String) -> some View {
+        Text(s).font(.caption2).monospacedDigit().foregroundStyle(Color(rgb: model.paper.text).opacity(0.62)).lineLimit(1).dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding(.bottom, 4)
+    }
+}
+
+private struct PageRuler: View {
+    @ObservedObject var model: ReadingModel
+    @ObservedObject var spot: Spot
+    var body: some View { Ruler(height: CGFloat(model.settings.rulerHeight), paper: model.paper, place: spot.progress) }
+}
+
+/// The ground of the bars, with a fine line where the page begins.
+private struct BarGround: ViewModifier {
+    let edge: VerticalEdge
+    func body(content: Content) -> some View {
+        content.background(.bar).overlay(alignment: edge == .bottom ? .bottom : .top) { Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.5) }
+    }
+}
+
+private struct TopBar: View {
+    @ObservedObject var model: ReadingModel
+    /// Whether there is a bookmark goes by the page.
+    @ObservedObject var spot: Spot
+    let wide: Bool
+    let close: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if wide { roomy } else { narrow }
+        }
+        .buttonStyle(BarPress()).padding(.horizontal, wide ? 12 : 2).frame(minHeight: 48).modifier(BarGround(edge: .bottom)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+    @ViewBuilder private var narrow: some View {
+        back
+        TitleMenu(model: model)
+        contents
+        doing
+        search
+        bookmark
+        look
+    }
+    /// With room to spare, the title goes in the middle, with the chapter under it.
+    @ViewBuilder private var roomy: some View {
+        HStack(spacing: 4) { back; contents; doing }.frame(maxWidth: .infinity, alignment: .leading)
+        TitleMenu(model: model, under: spot.chapter, centred: true).layoutPriority(1)
+        HStack(spacing: 4) { search; bookmark; look }.frame(maxWidth: .infinity, alignment: .trailing)
     }
 
-    /// The room for it is fixed, so its letters only grow so far: any larger and it would hide lines of the page.
-    private var bottom: some View {
+    private var back: some View { BarIcon(icon: "chevron.left", label: tr("Cerrar el libro"), action: close) }
+    private var contents: some View { BarIcon(icon: "list.bullet", label: tr("Índice")) { model.panel = .contents } }
+    @ViewBuilder private var doing: some View {
+        if let pdf = model as? PdfModel { BarIcon(icon: "pencil.tip", label: tr("Escribir en la página")) { pdf.write() } }
+        if model.canListen, let epub = model as? EpubModel { BarIcon(icon: "speaker.wave.2", label: tr("Leer en voz alta")) { epub.listen() } }
+    }
+    private var search: some View { BarIcon(icon: "magnifyingglass", label: tr("Buscar en el libro")) { model.panel = .search } }
+    private var bookmark: some View {
+        let marked: Bool = model.bookmarkHere != nil
+        return BarIcon(icon: marked ? "bookmark.fill" : "bookmark", label: marked ? tr("Quitar marcador") : tr("Añadir marcador"), tint: marked ? Color.leafOnBar : Color.primary) { model.toggleBookmark(); Haptic.tap() }
+            .hop(on: model.bookmarks.count)
+    }
+    private var look: some View { BarIcon(icon: "textformat.size", label: tr("Ajustes de lectura")) { model.panel = .settings } }
+}
+
+/// The room for it is fixed, so its letters only grow so far: any larger and it would hide lines of the page.
+private struct BottomBar: View {
+    @ObservedObject var model: ReadingModel
+    @ObservedObject var spot: Spot
+    let wide: Bool
+    /// Where the finger is on the slider. It stays in here: the page and the bar above have nothing to do with it.
+    @State private var sliding: Double?
+    @Environment(\.accessibilityReduceMotion) private var still
+    private var at: Double { sliding ?? spot.progress }
+    private var title: String { sliding.map { model.chapterTitle(at: $0) } ?? spot.chapter }
+
+    var body: some View {
         VStack(spacing: 2) {
             place
             HStack(spacing: 6) {
@@ -281,35 +361,44 @@ private struct Reading: View {
                 slider
                 neighbour("forward.end", tr("Capítulo siguiente"), model.chapterAhead)
             }
-            if !model.remaining.isEmpty { Text(model.remaining).font(.caption2).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8) }
+            under
         }
-        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4).frame(maxWidth: .infinity).background(.bar).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .frame(maxWidth: 820)
+        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4).frame(maxWidth: .infinity).modifier(BarGround(edge: .top)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
     /// Where the page is or, with a finger on the slider, where it would go.
     private var place: some View {
-        let to: Double = sliding ?? model.progress
-        let title: String = sliding.map { model.chapterTitle(at: $0) } ?? model.chapter
-        return HStack {
-            Text(title.isEmpty ? model.pageLabel(at: to) : title).lineLimit(1).fontWeight(sliding == nil ? .regular : .semibold)
-            Spacer()
-            if sliding != nil, !title.isEmpty { Text(model.pageLabel(at: to)).lineLimit(1) }
-            Text(Format.percent(to)).monospacedDigit().contentTransition(.numericText()).animation(still || sliding != nil ? nil : Motion.place, value: Format.percent(to))
+        let title = self.title, page: String = model.pageLabel(at: at)
+        return HStack(spacing: 10) {
+            Text(title.isEmpty ? page : title).fontWeight(.medium).foregroundStyle(Color.primary).lineLimit(1)
+            Spacer(minLength: 0)
+            if !title.isEmpty, sliding != nil || wide { Text(page).lineLimit(1).layoutPriority(1) }
+            Text(Format.percent(at)).contentTransition(.numericText()).animation(still || sliding != nil ? nil : Motion.place, value: Format.percent(at)).layoutPriority(1)
         }
-        .font(.footnote).foregroundStyle(sliding == nil ? Color.secondary : Color.primary).padding(.horizontal, 6)
+        .monospacedDigit().font(.footnote).foregroundStyle(sliding == nil ? Color.secondary : Color.primary).padding(.horizontal, 6)
+    }
+    /// How long is left or, where that is not known, which page it is.
+    @ViewBuilder private var under: some View {
+        let words: String = !spot.remaining.isEmpty ? spot.remaining : !wide && !spot.chapter.isEmpty ? model.pageLabel(at: spot.progress) : ""
+        if !words.isEmpty { Text(words).font(.caption2).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8) }
     }
     private var slider: some View {
-        let value: Binding<Double> = Binding<Double>(get: { sliding ?? model.progress }, set: { sliding = $0 })
+        let value: Binding<Double> = Binding<Double>(get: { at }, set: { new in
+            // A touch that is felt, on going into another chapter.
+            if let old = sliding, model.chapters.index(at: old) != model.chapters.index(at: new) { Haptic.tap() }
+            sliding = new
+        })
         return Slider(value: value, in: 0...1) { editing in
             if !editing, let to = sliding { model.slide(to: to); sliding = nil }
         }
         .tint(Color.leafOnBar)
         .overlay(alignment: .bottom) { ChapterTicks(chapters: model.chapters) }
-        .accessibilityLabel(tr("Posición en el libro")).accessibilityValue("\(Format.percent(model.progress)), \(model.chapter)")
+        .accessibilityLabel(tr("Posición en el libro")).accessibilityValue("\(Format.percent(at)), \(title)")
     }
     @ViewBuilder private func neighbour(_ icon: String, _ label: String, _ c: ChapterList.Item?) -> some View {
         if model.chapters.items.count > 1 {
-            Button { if let c { model.go(toNeighbour: c) } } label: { Image(systemName: icon).font(.system(size: 15)).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                .buttonStyle(Springy()).disabled(c == nil).accessibilityLabel(label)
+            BarIcon(icon: icon, label: label, size: 15) { if let c { model.go(toNeighbour: c) } }
+                .buttonStyle(BarPress()).disabled(c == nil)
         }
     }
 }

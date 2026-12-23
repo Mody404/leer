@@ -7,6 +7,9 @@ import Translation
 /// The title of the book, which opens what is used now and then and has no button of its own.
 struct TitleMenu: View {
     @ObservedObject var model: ReadingModel
+    /// The chapter, where there is room for it.
+    var under = ""
+    var centred = false
 
     var body: some View {
         Menu {
@@ -18,11 +21,14 @@ struct TitleMenu: View {
                 Picker(tr("Tema"), selection: $model.settings.theme) { ForEach(ReaderTheme.allCases) { t in Text(t.name).tag(t) } }
             } label: { Label(tr("Tema"), systemImage: "circle.lefthalf.filled") }
         } label: {
-            HStack(spacing: 4) {
-                Text(model.book.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            VStack(spacing: 1) {
+                HStack(spacing: 4) {
+                    Text(model.book.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                if !under.isEmpty { Text(under).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
             }
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(Rectangle())
+            .frame(maxWidth: centred ? nil : .infinity, minHeight: 48, alignment: centred ? .center : .leading).padding(.horizontal, centred ? 12 : 4).contentShape(Rectangle())
         }
         .accessibilityLabel(tr("Opciones del libro")).accessibilityValue(model.book.title)
         .modifier(Translating(text: $model.translating))

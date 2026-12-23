@@ -12,7 +12,7 @@ export const SESSION_MS = 90 * DAY
 const WINDOW_MS = 15 * 60_000
 const MAX_FAILS = 5, MAX_FAILS_ADDRESS = 40
 const MAX_CODE_FAILS = 8, MAX_CODE_FAILS_ALL = 200
-const LINK_MS = 10 * 60_000, INVITE_MS = 7 * DAY, MOST_INVITES = 20
+const LINK_MS = 10 * 60_000, INVITE_MS = 7 * DAY, MOST_INVITES = 40
 /** Without I, L, O nor U. */
 const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', CODE_LENGTH = 8
 export const BAD_CODE = 'Ese código no vale o ha caducado'
@@ -99,6 +99,8 @@ export function makeAuth(db: Database.Database) {
     dummyHash ??= argon2.hash('no-user-has-this-password', { type: argon2.argon2id })
     const ok = await argon2.verify(row ? row.pass_hash : await dummyHash, password).catch(() => false)
     if (!row || !ok) throw new HttpError(401, BAD_LOGIN)
+    // While it was being worked out the password may have been changed, or the account closed.
+    if (!db.prepare('select 1 from users where id = ? and pass_hash = ? and active = 1').get(row.id, row.pass_hash)) throw new HttpError(401, BAD_LOGIN)
     took.good()
     return open(row)
   }
@@ -120,7 +122,8 @@ export function makeAuth(db: Database.Database) {
     db.prepare('delete from codes where expires_at < ?').run(now)
     // Showing a new one puts the one before out of use.
     if (!invite) db.prepare('delete from codes where user_id = ? and invite = 0').run(userId)
-    else if ((db.prepare('select count(*) from codes where user_id = ? and invite = 1').pluck().get(userId) as number) >= MOST_INVITES) throw new ValidationError('Hay demasiadas invitaciones sin usar')
+    // Each look at the screen makes one: the oldest go, or after a few there would be no inviting anyone for a week.
+    else db.prepare('delete from codes where user_id = ? and invite = 1 and code_hash not in (select code_hash from codes where user_id = ? and invite = 1 order by created_at desc, rowid desc limit ?)').run(userId, userId, MOST_INVITES - 1)
     const code = Array.from({ length: CODE_LENGTH }, () => LETTERS[randomInt(LETTERS.length)]).join('')
     db.prepare('insert into codes(code_hash, user_id, invite, created_at, expires_at) values (?,?,?,?,?)').run(hashToken(code), userId, invite ? 1 : 0, now, expiresAt)
     return { code: `${code.slice(0, 4)}-${code.slice(4)}`, expiresAt }
