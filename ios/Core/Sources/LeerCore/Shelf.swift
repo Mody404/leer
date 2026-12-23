@@ -63,16 +63,16 @@ public struct Achievement: Codable, Identifiable, Equatable, Sendable {
         let genres = Set(books.map(\.category).filter(Suggestions.isGenre)).count
         let run = longestRun(days), hours = Int(seconds / 3600)
         return [
-            Achievement(id: "libro", name: "El primero", detail: "Terminar un libro", have: books.count, goal: 1),
-            Achievement(id: "semana", name: "Una semana entera", detail: "Leer 7 días seguidos", have: run, goal: 7),
-            Achievement(id: "diez", name: "Diez libros", detail: "Terminar 10 libros", have: books.count, goal: 10),
-            Achievement(id: "serie", name: "Enganche", detail: "Terminar 3 libros de una serie", have: series, goal: 3),
-            Achievement(id: "generos", name: "De todo un poco", detail: "Terminar libros de 5 géneros", have: genres, goal: 5),
-            Achievement(id: "mes", name: "Un mes sin faltar", detail: "Leer 30 días seguidos", have: run, goal: 30),
-            Achievement(id: "horas", name: "Cien horas", detail: "Leer 100 horas en total", have: hours, goal: 100),
-            Achievement(id: "autor", name: "Lector fiel", detail: "Terminar 10 libros de un mismo autor", have: author, goal: 10),
-            Achievement(id: "cincuenta", name: "Media biblioteca", detail: "Terminar 50 libros", have: books.count, goal: 50),
-            Achievement(id: "cien", name: "Cien libros", detail: "Terminar 100 libros", have: books.count, goal: 100),
+            Achievement(id: "libro", name: tr("El primero"), detail: tr("Terminar un libro"), have: books.count, goal: 1),
+            Achievement(id: "semana", name: tr("Una semana entera"), detail: tr("Leer 7 días seguidos"), have: run, goal: 7),
+            Achievement(id: "diez", name: tr("Diez libros"), detail: tr("Terminar 10 libros"), have: books.count, goal: 10),
+            Achievement(id: "serie", name: tr("Enganche"), detail: tr("Terminar 3 libros de una serie"), have: series, goal: 3),
+            Achievement(id: "generos", name: tr("De todo un poco"), detail: tr("Terminar libros de 5 géneros"), have: genres, goal: 5),
+            Achievement(id: "mes", name: tr("Un mes sin faltar"), detail: tr("Leer 30 días seguidos"), have: run, goal: 30),
+            Achievement(id: "horas", name: tr("Cien horas"), detail: tr("Leer 100 horas en total"), have: hours, goal: 100),
+            Achievement(id: "autor", name: tr("Lector fiel"), detail: tr("Terminar 10 libros de un mismo autor"), have: author, goal: 10),
+            Achievement(id: "cincuenta", name: tr("Media biblioteca"), detail: tr("Terminar 50 libros"), have: books.count, goal: 50),
+            Achievement(id: "cien", name: tr("Cien libros"), detail: tr("Terminar 100 libros"), have: books.count, goal: 100),
         ]
     }
     static func longestRun(_ days: [String]) -> Int {
@@ -100,12 +100,12 @@ public struct Challenge: Equatable, Sendable {
     }
     public let over: Bool
     public var text: String {
-        if done >= goal { return done == goal ? "Reto cumplido" : "Reto cumplido, y \(done - goal) más" }
+        if done >= goal { return done == goal ? tr("Reto cumplido") : tr("Reto cumplido, y \(done - goal) más") }
         let left = goal - done
-        if over { return left == 1 ? "Faltó 1 libro" : "Faltaron \(left) libros" }
-        if ahead > 0 { return ahead == 1 ? "Vas 1 libro por delante" : "Vas \(ahead) libros por delante" }
-        if ahead == 0 { return "Vas al día" }
-        return left == 1 ? "Te queda 1 libro" : "Te quedan \(left) libros"
+        if over { return left == 1 ? tr("Faltó 1 libro") : tr("Faltaron \(left) libros") }
+        if ahead > 0 { return ahead == 1 ? tr("Vas 1 libro por delante") : tr("Vas \(ahead) libros por delante") }
+        if ahead == 0 { return tr("Vas al día") }
+        return left == 1 ? tr("Te queda 1 libro") : tr("Te quedan \(left) libros")
     }
 }
 
@@ -118,7 +118,7 @@ public enum Notes {
             let sentence = w.sentence.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             by[w.book, default: []].append("- **\(plain(w.text))**" + (sentence.isEmpty ? "" : ": \(plain(sentence))"))
         }
-        return (["# Mis palabras"] + order.map { "## \(plain($0))\n\n" + by[$0]!.joined(separator: "\n") }).joined(separator: "\n\n") + "\n"
+        return ([tr("# Mis palabras")] + order.map { "## \(plain($0))\n\n" + by[$0]!.joined(separator: "\n") }).joined(separator: "\n\n") + "\n"
     }
     private static func plain(_ s: String) -> String { s.reduce(into: "") { if "\\*_`[]<>#".contains($1) { $0.append("\\") }; $0.append($1) } }
     /// A title that can be the name of a file.
@@ -127,7 +127,7 @@ public enum Notes {
         let t = title.components(separatedBy: bad).joined(separator: " ").split(separator: " ").joined(separator: " ").drop { $0 == "." }
         var out = String(t.prefix(80)).trimmingCharacters(in: .whitespaces)
         while out.utf8.count > 200 { out.removeLast() }
-        return out.isEmpty ? "Libro" : out
+        return out.isEmpty ? tr("Libro") : out
     }
 }
 

@@ -6,14 +6,14 @@ enum HomePart: String, CaseIterable {
     case current = "curso", goal = "meta", wished = "quiero", ideas = "parati", surprise = "sorpresa", quote = "frase", mine = "tus-autores", new = "recientes"
     var name: String {
         switch self {
-        case .current: return "También en curso"
-        case .goal: return "Meta diaria"
-        case .wished: return "Quiero leer"
-        case .ideas: return "Para ti"
-        case .surprise: return "Sorpréndeme con un libro"
-        case .quote: return "Una frase que subrayaste"
-        case .mine: return "Novedades de tus autores"
-        case .new: return "Recién llegados"
+        case .current: return tr("También en curso")
+        case .goal: return tr("Meta diaria")
+        case .wished: return tr("Quiero leer")
+        case .ideas: return tr("Para ti")
+        case .surprise: return tr("Sorpréndeme con un libro")
+        case .quote: return tr("Una frase que subrayaste")
+        case .mine: return tr("Novedades de tus autores")
+        case .new: return tr("Recién llegados")
         }
     }
     static var ids: [String] { allCases.map(\.rawValue) }
@@ -65,18 +65,18 @@ struct HomeView: View {
                 if !hintsSeen, home != nil { hints }
                 ForEach(parts, id: \.self) { p in part(p) }
                 if home != nil {
-                    Button { arranging = true } label: { Label("Elegir qué sale aquí", systemImage: "slider.horizontal.3").font(.footnote).foregroundStyle(Color.quiet).frame(maxWidth: .infinity, minHeight: 44) }
+                    Button { arranging = true } label: { Label(tr("Elegir qué sale aquí"), systemImage: "slider.horizontal.3").font(.footnote).foregroundStyle(Color.quiet).frame(maxWidth: .infinity, minHeight: 44) }
                 }
             }
             .buttonStyle(.plain).padding(.vertical, 12).padding(.horizontal, 20)
         }
         .background(Color.page)
-        .navigationTitle("Leyendo")
+        .navigationTitle(tr("Leyendo"))
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                NavigationLink(value: Room.notices) { Image(systemName: notifier.box.unread > 0 ? "bell.badge" : "bell") }.accessibilityLabel(notifier.box.unread > 0 ? "Avisos, \(notifier.box.unread) sin leer" : "Avisos")
-                NavigationLink(value: Room.notebook) { Image(systemName: "highlighter") }.accessibilityLabel("Tus subrayados")
-                Button { model.account = true } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Tu cuenta")
+                NavigationLink(value: Room.notices) { Image(systemName: notifier.box.unread > 0 ? "bell.badge" : "bell") }.accessibilityLabel(notifier.box.unread > 0 ? tr("Avisos, \(notifier.box.unread) sin leer") : tr("Avisos"))
+                NavigationLink(value: Room.notebook) { Image(systemName: "highlighter") }.accessibilityLabel(tr("Tus subrayados"))
+                Button { model.account = true } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel(tr("Tu cuenta"))
             }
         }
         .sheet(isPresented: $arranging) { ArrangeHome(saved: $saved) }
@@ -90,7 +90,7 @@ struct HomeView: View {
         switch p {
         case .current:
             if !others.isEmpty {
-                row("También en curso") {
+                row(tr("También en curso")) {
                     ForEach(others) { b in
                         NavigationLink(value: b) { VStack(spacing: 8) { Cover(book: b); Meter(value: progress(b)).frame(width: 104) } }.bookMenu(b).accessibilityValue(Format.percent(progress(b)))
                     }
@@ -100,21 +100,21 @@ struct HomeView: View {
         case .wished:
             if !model.wished.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    NavigationLink(value: Room.wished) { heading("Quiero leer", more: true) }
+                    NavigationLink(value: Room.wished) { heading(tr("Quiero leer"), more: true) }
                     covers { ForEach(model.wished.prefix(15)) { b in NavigationLink(value: b) { Cover(book: b) }.bookMenu(b) } }
                 }
             }
         case .ideas: ideasRow
         case .surprise:
             if home != nil {
-                Button { surprise() } label: { Label(choosing ? "Buscando…" : "Sorpréndeme con un libro", systemImage: "shuffle").frame(maxWidth: .infinity) }
+                Button { surprise() } label: { Label(choosing ? tr("Buscando…") : tr("Sorpréndeme con un libro"), systemImage: "shuffle").frame(maxWidth: .infinity) }
                     .buttonStyle(Filled(secondary: true)).disabled(choosing)
             }
         case .quote: QuoteOfTheDay()
         case .mine: NewsOfMine(books: home?.recentlyAdded ?? [])
         case .new:
             if let new = home?.recentlyAdded, !new.isEmpty {
-                row("Recién llegados") { ForEach(new) { b in NavigationLink(value: b) { Cover(book: b) }.bookMenu(b) } }
+                row(tr("Recién llegados")) { ForEach(new) { b in NavigationLink(value: b) { Cover(book: b) }.bookMenu(b) } }
             }
         }
     }
@@ -123,21 +123,21 @@ struct HomeView: View {
 
     private var placeholder: some View {
         VStack(alignment: .leading, spacing: 26) { Ghost(height: 206); Ghost(height: 96); GhostRow() }
-            .accessibilityElement(children: .ignore).accessibilityLabel("Cargando")
+            .accessibilityElement(children: .ignore).accessibilityLabel(tr("Cargando"))
     }
 
     private var empty: some View {
-        Blank(icon: "book", title: "Aún no has empezado ningún libro", text: "Elige uno en la Biblioteca.") {
-            Button("Ver la Biblioteca") { model.tab = .library }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
+        Blank(icon: "book", title: tr("Aún no has empezado ningún libro"), text: tr("Elige uno en la Biblioteca.")) {
+            Button(tr("Ver la Biblioteca")) { model.tab = .library }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
         }
     }
 
     private var hints: some View {
         VStack(alignment: .leading, spacing: 12) {
-            hint("hand.tap", "Al leer, toca dos veces la página para ver los ajustes, el índice y la búsqueda.")
-            hint("highlighter", "Mantén el dedo sobre una palabra para subrayar o añadir una nota.")
-            hint("book.closed", "Mantén el dedo sobre una portada para descargarla o guardarla en Quiero leer.")
-            Button("Entendido") { withAnimation { hintsSeen = true } }.font(.subheadline.weight(.semibold)).frame(minHeight: 36)
+            hint("hand.tap", tr("Al leer, toca dos veces la página para ver los ajustes, el índice y la búsqueda."))
+            hint("highlighter", tr("Mantén el dedo sobre una palabra para subrayar o añadir una nota."))
+            hint("book.closed", tr("Mantén el dedo sobre una portada para descargarla o guardarla en Quiero leer."))
+            Button(tr("Entendido")) { withAnimation { hintsSeen = true } }.font(.subheadline.weight(.semibold)).frame(minHeight: 36)
         }
         .card()
     }
@@ -158,7 +158,7 @@ struct HomeView: View {
                 Text(b.authors.joined(separator: ", ")).font(.subheadline).foregroundStyle(Color.quiet).lineLimit(2)
                 Spacer(minLength: 6)
                 HStack(spacing: 10) { Meter(value: progress(b)); Text(Format.percent(progress(b))).font(.footnote).monospacedDigit().foregroundStyle(Color.quiet) }
-                Button { model.read(b) } label: { Label("Continuar", systemImage: "book.fill") }.buttonStyle(Filled()).padding(.top, 6)
+                Button { model.read(b) } label: { Label(tr("Continuar"), systemImage: "book.fill") }.buttonStyle(Filled()).padding(.top, 6)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -171,16 +171,16 @@ struct HomeView: View {
     private var goalCard: some View {
         let reached = today >= goal * 60
         return Menu {
-            Picker("Meta diaria", selection: $goal) { ForEach([10, 15, 20, 30, 45, 60, 90, 120], id: \.self) { Text("\($0) minutos al día").tag($0) } }
+            Picker(tr("Meta diaria"), selection: $goal) { ForEach([10, 15, 20, 30, 45, 60, 90, 120], id: \.self) { Text(tr("\($0) minutos al día")).tag($0) } }
         } label: {
             goalLayout {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         if reached { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.leaf) }
-                        Text(reached ? "Meta de hoy cumplida" : "Hoy en este dispositivo").foregroundStyle(Color.ink)
+                        Text(reached ? tr("Meta de hoy cumplida") : tr("Hoy en este dispositivo")).foregroundStyle(Color.ink)
                     }
                     .font(.subheadline.weight(.medium))
-                    Text("\(today / 60) de \(goal) minutos").font(.footnote).foregroundStyle(Color.quiet)
+                    Text(tr("\(today / 60) de \(goal) minutos")).font(.footnote).foregroundStyle(Color.quiet)
                     if streak > 0 { Text(streakText).font(.footnote).foregroundStyle(Color.quiet) }
                 }
                 .multilineTextAlignment(.leading)
@@ -191,25 +191,25 @@ struct HomeView: View {
         }
         .frame(maxWidth: 680, alignment: .leading)
         .accessibilityLabel(goalSpoken)
-        .accessibilityHint("Cambia la meta")
+        .accessibilityHint(tr("Cambia la meta"))
     }
     private var goalLayout: AnyLayout {
         letters.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) : AnyLayout(HStackLayout(alignment: .center, spacing: 18))
     }
     private var goalSpoken: String {
-        let now = "Meta diaria: \(today / 60) de \(goal) minutos"
+        let now = tr("Meta diaria: \(today / 60) de \(goal) minutos")
         return streak > 0 ? now + ". " + streakText : now
     }
-    private var streakText: String { streak == 1 ? "1 día cumplido" : "\(streak) días seguidos" }
+    private var streakText: String { streak == 1 ? tr("1 día cumplido") : tr("\(streak) días seguidos") }
 
     @ViewBuilder private var ideasRow: some View {
         if !ideas.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    heading("Para ti", more: false)
+                    heading(tr("Para ti"), more: false)
                     Spacer()
                     Button { Task { await think(again: true) } } label: { Image(systemName: "arrow.clockwise").foregroundStyle(Color.quiet).frame(width: 44, height: 32).contentShape(Rectangle()) }
-                        .disabled(thinking).opacity(thinking ? 0.4 : 1).accessibilityLabel("Otras sugerencias")
+                        .disabled(thinking).opacity(thinking ? 0.4 : 1).accessibilityLabel(tr("Otras sugerencias"))
                 }
                 covers {
                     ForEach(ideas) { i in
@@ -224,7 +224,7 @@ struct HomeView: View {
                 }
             }
         } else if thinking {
-            VStack(alignment: .leading, spacing: 12) { heading("Para ti", more: false); GhostRow(width: 120) }
+            VStack(alignment: .leading, spacing: 12) { heading(tr("Para ti"), more: false); GhostRow(width: 120) }
         }
     }
 
@@ -312,7 +312,7 @@ struct HomeView: View {
         withAnimation(.easeOut(duration: 0.2)) { ideas.removeAll { $0.id == s.id } }
         keepIdeas()
         Haptic.tap()
-        model.say("No se volverá a sugerir")
+        model.say(tr("No se volverá a sugerir"))
         Task { [store = model.store] in await store?.hideSuggestion(s.id) }
     }
 
@@ -321,7 +321,7 @@ struct HomeView: View {
         Task {
             defer { choosing = false }
             do {
-                if let b = try await model.api?.surprise() { model.go(b, in: .reading) } else { model.say("Ya has empezado todos los libros") }
+                if let b = try await model.api?.surprise() { model.go(b, in: .reading) } else { model.say(tr("Ya has empezado todos los libros")) }
             } catch { model.say(model.message(error)) }
         }
     }
@@ -332,13 +332,12 @@ private struct WeekChart: View {
     let days: [DayAmount]
     let goal: Int
 
-    private static let initials = ["L", "M", "X", "J", "V", "S", "D"]
     private func initial(_ day: String) -> String {
         let p = day.split(separator: "-").compactMap { Int($0) }
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "UTC") ?? .current
         guard p.count == 3, let d = c.date(from: DateComponents(year: p[0], month: p[1], day: p[2])) else { return "" }
-        return Self.initials[(c.component(.weekday, from: d) + 5) % 7]
+        return LeerCore.Format.weekdays[(c.component(.weekday, from: d) + 5) % 7]
     }
 
     var body: some View {
@@ -385,13 +384,13 @@ struct ArrangeHome: View {
                         a.parts.move(fromOffsets: from, toOffset: to)
                         saved = a.saved
                     }
-                } footer: { Text("Arrastra las líneas de la derecha para cambiar el orden. El libro que estás leyendo va siempre arriba.") }
+                } footer: { Text(tr("Arrastra las líneas de la derecha para cambiar el orden. El libro que estás leyendo va siempre arriba.")) }
             }
             .environment(\.editMode, .constant(EditMode.active))
-            .navigationTitle("Pantalla de inicio").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(tr("Pantalla de inicio")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Como al principio") { saved = "" }.disabled(saved.isEmpty) }
-                ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Como al principio")) { saved = "" }.disabled(saved.isEmpty) }
+                ToolbarItem(placement: .confirmationAction) { Button(tr("Listo")) { dismiss() } }
             }
         }
         .presentationDetents([.medium, .large])
@@ -412,14 +411,14 @@ struct WishedView: View {
         List {
             ForEach(model.wished) { b in
                 NavigationLink(value: b) { BookLine(book: b) }.bookMenu(b).listRowBackground(Color.surface)
-                    .swipeActions { Button("Quitar", role: .destructive) { model.wish(b, false) } }
+                    .swipeActions { Button(tr("Quitar"), role: .destructive) { model.wish(b, false) } }
             }
         }
         .scrollContentBackground(.hidden).background(Color.page)
         .overlay {
-            if model.wished.isEmpty { Blank(icon: "bookmark", title: "No hay nada en Quiero leer", text: "Guarda aquí los libros que te llamen la atención: desde su ficha, o manteniendo el dedo sobre la portada.") }
+            if model.wished.isEmpty { Blank(icon: "bookmark", title: tr("No hay nada en Quiero leer"), text: tr("Guarda aquí los libros que te llamen la atención: desde su ficha, o manteniendo el dedo sobre la portada.")) }
         }
-        .navigationTitle("Quiero leer")
+        .navigationTitle(tr("Quiero leer"))
     }
 }
 
@@ -461,10 +460,10 @@ private struct QuoteOfTheDay: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityHint("Abre el libro por aquí")
+                    .buttonStyle(.plain).accessibilityHint(tr("Abre el libro por aquí"))
                     HStack(spacing: 4) {
-                        Button { turn += 1; Haptic.tap() } label: { Image(systemName: "arrow.clockwise").frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("Otra frase")
-                        if let picture { ShareLink(item: picture, preview: SharePreview(book.title, image: picture)) { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44) }.accessibilityLabel("Compartir la frase") }
+                        Button { turn += 1; Haptic.tap() } label: { Image(systemName: "arrow.clockwise").frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel(tr("Otra frase"))
+                        if let picture { ShareLink(item: picture, preview: SharePreview(book.title, image: picture)) { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44) }.accessibilityLabel(tr("Compartir la frase")) }
                     }
                     .buttonStyle(.plain).foregroundStyle(Color.quiet).padding(.leading, -12).padding(.bottom, -8)
                 }
@@ -489,7 +488,7 @@ private struct NewsOfMine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if !shown.isEmpty {
-                Text("Novedades de tus autores").font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                Text(tr("Novedades de tus autores")).font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 16) { ForEach(shown) { b in NavigationLink(value: b) { Cover(book: b) }.buttonStyle(.plain).bookMenu(b) } }.padding(.bottom, 10)
                 }

@@ -58,7 +58,7 @@ final class Voice: NSObject, ObservableObject {
         let saved = UserDefaults.standard.string(forKey: key) ?? ""
         guard let s = PublicationSpeechSynthesizer(publication: publication, config: .init(defaultLanguage: language, voiceIdentifier: saved.isEmpty ? nil : saved),
                                                    engineFactory: { AVTTSEngine(delegate: rater) }) else { return nil }
-        let spanish = Locale(identifier: "es")
+        let spanish = Language.locale
         // Not the toy ones, nor those that sound like a robot when there is anything else.
         let all: [TTSVoice] = s.availableVoices.filterByLanguage(language.removingRegion()).filter { !$0.identifier.contains("speech.synthesis.voice") }
         let plain = all.filter { !$0.identifier.contains(".eloquence.") }
@@ -71,7 +71,7 @@ final class Voice: NSObject, ObservableObject {
         self.best = best
         options = voices.map { v in
             let region: String = v.language.localizedRegion(in: spanish).map { " (\($0))" } ?? ""
-            let grade = [", la mejor", ", mejorada"]
+            let grade = [tr(", la mejor"), tr(", mejorada")]
             return Option(id: v.identifier, name: v.name + region + (rank(v) < 2 ? grade[rank(v)] : ""), natural: rank(v) < 2)
         }
         // One that has since been removed from the device would leave the list with nothing ticked.
@@ -194,7 +194,7 @@ extension Voice: PublicationSpeechSynthesizerDelegate {
         Task { @MainActor in changed(state) }
     }
     nonisolated func publicationSpeechSynthesizer(_ s: PublicationSpeechSynthesizer, utterance: PublicationSpeechSynthesizer.Utterance, didFailWithError error: PublicationSpeechSynthesizer.Error) {
-        Task { @MainActor in s.delegate = nil; s.stop(); finish("Este dispositivo no tiene voz para leer este libro") }
+        Task { @MainActor in s.delegate = nil; s.stop(); finish(tr("Este dispositivo no tiene voz para leer este libro")) }
     }
 
     private func changed(_ state: PublicationSpeechSynthesizer.State) {

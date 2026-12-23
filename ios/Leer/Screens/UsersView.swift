@@ -15,57 +15,57 @@ struct UsersView: View {
 
     var body: some View {
         List {
-            if !problem.isEmpty { Text(problem).foregroundStyle(.red); Button("Reintentar") { problem = ""; Task { await load() } } }
-            Section { NavigationLink { InviteView() } label: { Label("Invitar con un código", systemImage: "qrcode") } } footer: { Text("Quien lo escanee elige su nombre y su contraseña.") }
-            Section("Usuarios") {
+            if !problem.isEmpty { Text(problem).foregroundStyle(.red); Button(tr("Reintentar")) { problem = ""; Task { await load() } } }
+            Section { NavigationLink { InviteView() } label: { Label(tr("Invitar con un código"), systemImage: "qrcode") } } footer: { Text(tr("Quien lo escanee elige su nombre y su contraseña.")) }
+            Section(tr("Usuarios")) {
                 ForEach(users) { u in
                     Menu {
-                        Button("Nueva contraseña") { password = ""; resetting = u }
+                        Button(tr("Nueva contraseña")) { password = ""; resetting = u }
                         if u.id != model.user?.id {
-                            Button(u.active ? "Desactivar" : "Activar") { act { try await $0.updateUser(u.id, .init(active: !u.active)) } }
-                            Button(u.role == .admin ? "Quitar administración" : "Hacer administrador") { act { try await $0.updateUser(u.id, .init(role: u.role == .admin ? .user : .admin)) } }
-                            Button("Borrar", role: .destructive) { deleting = u }
+                            Button(u.active ? tr("Desactivar") : tr("Activar")) { act { try await $0.updateUser(u.id, .init(active: !u.active)) } }
+                            Button(u.role == .admin ? tr("Quitar administración") : tr("Hacer administrador")) { act { try await $0.updateUser(u.id, .init(role: u.role == .admin ? .user : .admin)) } }
+                            Button(tr("Borrar"), role: .destructive) { deleting = u }
                         }
                     } label: {
                         HStack {
                             VStack(alignment: .leading) {
                                 Text(u.username).foregroundStyle(u.active ? Color.ink : .quiet)
-                                Text([u.role == .admin ? "Administrador" : nil, u.active ? nil : "Desactivado", "\(u.finishedCount) terminados"].compactMap { $0 }.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet)
+                                Text([u.role == .admin ? tr("Administrador") : nil, u.active ? nil : tr("Desactivado"), tr("\(u.finishedCount) terminados")].compactMap { $0 }.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet)
                             }
                             Spacer()
                             Image(systemName: "ellipsis").foregroundStyle(Color.quiet)
                         }
                     }
                 }
-                Button("Añadir usuario") { name = ""; password = ""; admin = false; creating = true }
+                Button(tr("Añadir usuario")) { name = ""; password = ""; admin = false; creating = true }
             }
         }
-        .navigationTitle("Usuarios")
+        .navigationTitle(tr("Usuarios"))
         .task { await load() }
         .sheet(isPresented: $creating) {
             NavigationStack {
                 Form {
-                    TextField("Nombre", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    TextField("Contraseña (8 o más caracteres)", text: $password).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Toggle("Administrador", isOn: $admin)
+                    TextField(tr("Nombre"), text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField(tr("Contraseña (8 o más caracteres)"), text: $password).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Toggle(tr("Administrador"), isOn: $admin)
                 }
-                .navigationTitle("Usuario nuevo").navigationBarTitleDisplayMode(.inline)
+                .navigationTitle(tr("Usuario nuevo")).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { creating = false } }
+                    ToolbarItem(placement: .cancellationAction) { Button(tr("Cancelar")) { creating = false } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Crear") { creating = false; act { try await $0.createUser(username: name, password: password, role: admin ? .admin : .user) } }.disabled(name.count < 3 || password.count < 8)
+                        Button(tr("Crear")) { creating = false; act { try await $0.createUser(username: name, password: password, role: admin ? .admin : .user) } }.disabled(name.count < 3 || password.count < 8)
                     }
                 }
             }.presentationDetents([.medium])
         }
-        .alert("Nueva contraseña para \(resetting?.username ?? "")", isPresented: Binding(get: { resetting != nil }, set: { if !$0 { resetting = nil } }), presenting: resetting) { u in
-            TextField("8 o más caracteres", text: $password).textInputAutocapitalization(.never)
-            Button("Cambiar") { act { try await $0.updateUser(u.id, .init(password: password)) } }
-            Button("Cancelar", role: .cancel) {}
+        .alert(tr("Nueva contraseña para \(resetting?.username ?? "")"), isPresented: Binding(get: { resetting != nil }, set: { if !$0 { resetting = nil } }), presenting: resetting) { u in
+            TextField(tr("8 o más caracteres"), text: $password).textInputAutocapitalization(.never)
+            Button(tr("Cambiar")) { act { try await $0.updateUser(u.id, .init(password: password)) } }
+            Button(tr("Cancelar"), role: .cancel) {}
         }
-        .confirmationDialog("¿Borrar a \(deleting?.username ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { u in
-            Button("Borrar", role: .destructive) { act { try await $0.deleteUser(u.id) } }
-        } message: { _ in Text("Se borra también todo su progreso y sus notas.") }
+        .confirmationDialog(tr("¿Borrar a \(deleting?.username ?? "")?"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { u in
+            Button(tr("Borrar"), role: .destructive) { act { try await $0.deleteUser(u.id) } }
+        } message: { _ in Text(tr("Se borra también todo su progreso y sus notas.")) }
     }
 
     private func act(_ work: @escaping (API) async throws -> Void) {

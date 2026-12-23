@@ -90,11 +90,11 @@ final class EpubModel: ReadingModel {
             preferences: first,
             // The system adds its own dictionary to these.
             editingActions: [
-                EditingAction(title: "Subrayar", action: #selector(EpubHost.highlightSelection)),
-                EditingAction(title: "Nota", action: #selector(EpubHost.annotateSelection)),
-                EditingAction(title: "Escuchar", action: #selector(EpubHost.listenSelection)),
-                EditingAction(title: "¿Quién es?", action: #selector(EpubHost.askSelection)),
-                EditingAction(title: "Guardar palabra", action: #selector(EpubHost.keepSelection)),
+                EditingAction(title: tr("Subrayar"), action: #selector(EpubHost.highlightSelection)),
+                EditingAction(title: tr("Nota"), action: #selector(EpubHost.annotateSelection)),
+                EditingAction(title: tr("Escuchar"), action: #selector(EpubHost.listenSelection)),
+                EditingAction(title: tr("¿Quién es?"), action: #selector(EpubHost.askSelection)),
+                EditingAction(title: tr("Guardar palabra"), action: #selector(EpubHost.keepSelection)),
             ] + EditingAction.defaultActions,
             decorationTemplates: HTMLDecorationTemplate.defaultTemplates().merging([Self.drawn: HTMLDecorationTemplate(layout: .boxes, element: { d in
                 "<div style=\"box-sizing:border-box;\((d.style.config as? String) ?? "")\"/>"
@@ -169,7 +169,7 @@ final class EpubModel: ReadingModel {
         let starts = await beginnings(flat.map(\.link))
         var entries: [TocEntry] = [], named: [(title: String, start: Double)] = [], places: [(start: Double, link: Link)] = []
         for (i, item) in flat.enumerated() {
-            let link = item.link, title = link.title ?? "Sin título"
+            let link = item.link, title = link.title ?? tr("Sin título")
             entries.append(TocEntry(id: i, title: title, depth: item.depth, start: starts[i], go: { [weak self] in self?.jump(to: link) }))
             if let s = starts[i] { named.append((title, s)); places.append((s, link)) }
         }
@@ -377,11 +377,11 @@ final class EpubModel: ReadingModel {
     override func go(to location: String, text: String?) {
         Task {
             if let l = await Self.locator(location, text: text, progress: nil, in: publication) {
-                if await !visit(l) { say("No se encuentra ese sitio en el libro") }
+                if await !visit(l) { say(tr("No se encuentra ese sitio en el libro")) }
             } else if let p = Self.part(of: location), let l = await publication.locate(progression: min(max(p, 0), 0.9999)), await visit(l) {
                 // Its file is no longer there: the book was changed for another copy.
-                say("El libro ha cambiado: este es el sitio aproximado", for: 4)
-            } else { say("No se encuentra ese sitio en el libro") }
+                say(tr("El libro ha cambiado: este es el sitio aproximado"), for: 4)
+            } else { say(tr("No se encuentra ese sitio en el libro")) }
         }
     }
     override func go(toProgress p: Double) {
@@ -396,7 +396,7 @@ final class EpubModel: ReadingModel {
     }
     override func pageLabel(at p: Double) -> String {
         guard total > 0 else { return "" }
-        return "Página \(min(total, Int(p * Double(total)) + 1)) de \(total)"
+        return tr("Página \(min(total, Int(p * Double(total)) + 1)) de \(total)")
     }
 
     static func preferences(_ s: ReaderSettings, paper: ReaderTheme.Paper, wide: Bool) -> EPUBPreferences {
@@ -732,13 +732,13 @@ final class EpubModel: ReadingModel {
         let inBook = PaceMeter.minutes(positions: (1 - p) * size, secondsPerPosition: secondsPerPosition)
         let bookTime = LeerCore.Format.duration(Double(inBook * 60))
         let chapterTime = LeerCore.Format.duration(Double(inChapter * 60))
-        if total == 0 || inBook == 0 { remaining = "" } else if inChapter > 0, inChapter < inBook { remaining = "\(chapterTime) de capítulo, \(bookTime) de libro" } else { remaining = "\(bookTime) para acabar el libro" }
+        if total == 0 || inBook == 0 { remaining = "" } else if inChapter > 0, inChapter < inBook { remaining = tr("\(chapterTime) de capítulo, \(bookTime) de libro") } else { remaining = tr("\(bookTime) para acabar el libro") }
         switch settings.foot {
         case .none: foot = ""
         case .percent: foot = LeerCore.Format.percent(p)
-        case .pages: if let n = l.locations.position, total > 0 { foot = "\(n) de \(total)" } else { foot = pageLabel(at: p) }
-        case .time: foot = inChapter > 0 ? "\(chapterTime) para acabar el capítulo" : ""
-        case .book: foot = inBook > 0 && total > 0 ? "\(bookTime) para acabar el libro" : ""
+        case .pages: if let n = l.locations.position, total > 0 { foot = tr("\(n) de \(total)") } else { foot = pageLabel(at: p) }
+        case .time: foot = inChapter > 0 ? tr("\(chapterTime) para acabar el capítulo") : ""
+        case .book: foot = inBook > 0 && total > 0 ? tr("\(bookTime) para acabar el libro") : ""
         }
     }
 }
@@ -758,7 +758,7 @@ extension EpubModel: EPUBNavigatorDelegate {
         arrived(l, end: isAtEdge(true))
     }
     func navigator(_ navigator: Navigator, presentError error: NavigatorError) {}
-    func navigator(_ navigator: Navigator, didFailToLoadResourceAt href: RelativeURL, withError error: ReadError) { say("No se puede abrir una parte de este libro") }
+    func navigator(_ navigator: Navigator, didFailToLoadResourceAt href: RelativeURL, withError error: ReadError) { say(tr("No se puede abrir una parte de este libro")) }
     func navigator(_ navigator: Navigator, shouldNavigateToNoteAt link: Link, content: String, referrer: String?) -> Bool {
         let text = Note.text(content)
         if text.isEmpty { return true }

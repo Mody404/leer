@@ -392,7 +392,7 @@ private final class Fetch: NSObject, URLSessionDownloadDelegate, @unchecked Send
             try? handle.close()
             let isEpub = head.starts(with: [0x50, 0x4B, 0x03, 0x04]), isPDF = !isEpub && head.range(of: Data("%PDF".utf8)) != nil
             // The sign-in page of a wifi, for one.
-            guard isEpub || isPDF else { throw APIError(status: 0, message: "La red no deja llegar al servidor") }
+            guard isEpub || isPDF else { throw APIError(status: 0, message: tr("La red no deja llegar al servidor")) }
             let to = base.appendingPathExtension(isPDF ? "pdf" : "epub")
             try? FileManager.default.removeItem(at: to)
             try FileManager.default.moveItem(at: location, to: to)

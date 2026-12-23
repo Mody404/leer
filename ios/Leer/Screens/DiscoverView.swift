@@ -5,6 +5,8 @@ import SwiftUI
 struct DiscoverView: View {
     struct Card: Identifiable {
         var suggestion: Suggestion, book: Book, facts: Facts?, kinds: Set<Genre>
+        /// The one that gives it its colour: always the same.
+        var kind: Genre? { kinds.min { $0.rawValue < $1.rawValue } }
         var id: String { book.id }
         var summary: String {
             let mine = Note.text(book.description ?? "")
@@ -35,21 +37,21 @@ struct DiscoverView: View {
             GeometryReader { g in
                 ZStack {
                     if let c = cards.first {
-                        if cards.count > 1 { face(cards[1], g.size).scaleEffect(0.96).allowsHitTesting(false).accessibilityHidden(true) }
+                        if cards.count > 1 { face(cards[1], g.size).scaleEffect(still ? 1 : 0.94 + 0.06 * min(1, Double(abs(drag.width)) / 260)).allowsHitTesting(false).accessibilityHidden(true) }
                         face(c, g.size)
                             .overlay(alignment: .top) { verdict }
                             .offset(x: drag.width, y: drag.height * 0.15).rotationEffect(.degrees(still ? 0 : Double(drag.width / 28)))
                             .simultaneousGesture(swipe(g.size.width)).id(c.id)
                             .accessibilityElement(children: .contain)
-                            .accessibilityAction(named: Text("Me interesa")) { choose(true) }
-                            .accessibilityAction(named: Text("Pasar")) { choose(false) }
+                            .accessibilityAction(named: Text(tr("Me interesa"))) { choose(true) }
+                            .accessibilityAction(named: Text(tr("Pasar"))) { choose(false) }
                     } else if !problem.isEmpty {
-                        Blank(icon: "wifi.slash", title: "No se han podido traer libros", text: problem) { Button("Reintentar") { Task { await start() } }.buttonStyle(Filled(secondary: true)).padding(.top, 6) }
+                        Blank(icon: "wifi.slash", title: tr("No se han podido traer libros"), text: problem) { Button(tr("Reintentar")) { Task { await start() } }.buttonStyle(Filled(secondary: true)).padding(.top, 6) }
                     } else if over {
-                        Blank(icon: "checkmark.circle", title: "No hay más por ahora", text: mood == nil ? "Vuelve mañana o pide otra tanda." : "Prueba con otra cosa que te apetezca.") {
-                            Button("Otra tanda") { turn += 1; Task { await start() } }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
+                        Blank(icon: "checkmark.circle", title: tr("No hay más por ahora"), text: mood == nil ? tr("Vuelve mañana o pide otra tanda.") : tr("Prueba con otra cosa que te apetezca.")) {
+                            Button(tr("Otra tanda")) { turn += 1; Task { await start() } }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
                         }
-                    } else { Ghost(height: g.size.height).accessibilityLabel("Buscando libros para ti") }
+                    } else { Ghost(height: g.size.height).accessibilityLabel(tr("Buscando libros para ti")) }
                 }
                 .frame(width: g.size.width, height: g.size.height)
             }
@@ -58,9 +60,9 @@ struct DiscoverView: View {
         }
         .frame(maxWidth: .infinity)
         .background(Color.page)
-        .navigationTitle("Descubrir").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(tr("Descubrir")).navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            Button { model.askingTastes = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("Cambiar tus gustos")
+            Button { model.askingTastes = true } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel(tr("Cambiar tus gustos"))
         }
         .task(id: "\(model.day)-\(model.tastesChanged)") { await start() }
         .whenBack(!problem.isEmpty) { await start() }
@@ -71,7 +73,7 @@ struct DiscoverView: View {
     private var moods: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip("Todo", on: mood == nil) { mood = nil }
+                chip(tr("Todo"), on: mood == nil) { mood = nil }
                 ForEach(Mood.allCases) { m in chip(m.name, on: mood == m) { mood = mood == m ? nil : m } }
             }
             .padding(.horizontal, 20)
@@ -90,7 +92,8 @@ struct DiscoverView: View {
         let shape = RoundedRectangle(cornerRadius: Appearance.shared.corners.block, style: .continuous)
         return ScrollView {
             VStack(spacing: 12) {
-                Cover(book: c.book, width: min(190, size.width * 0.46, max(90, size.height * 0.3))).padding(.top, 20)
+                Cover(book: c.book, width: min(180, size.width * 0.44, max(90, size.height * 0.27))).padding(.vertical, 22).frame(maxWidth: .infinity)
+                    .background { ZStack { c.kind.map { Color(rgb: $0.tone) } ?? Cover.tone(c.book.id); Scenery(kind: c.kind?.scene ?? .waves) }.padding(.horizontal, -20) }
                 VStack(spacing: 4) {
                     Text(c.book.title).font(.title(.title2)).foregroundStyle(Color.ink)
                     if !c.book.authors.isEmpty { Text(c.book.authors.joined(separator: ", ")).font(.subheadline).foregroundStyle(Color.quiet) }
@@ -100,7 +103,7 @@ struct DiscoverView: View {
                 if !c.suggestion.reason.isEmpty { Text(c.suggestion.reason).font(.footnote.weight(.semibold)).foregroundStyle(Color.leaf).multilineTextAlignment(.center) }
                 if !c.summary.isEmpty {
                     Text(c.summary).font(.system(.body, design: .serif)).lineSpacing(4).foregroundStyle(Color.ink).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
-                } else { Text("Este libro no tiene resumen.").font(.footnote).foregroundStyle(Color.quiet).padding(.top, 4) }
+                } else { Text(tr("Este libro no tiene resumen.")).font(.footnote).foregroundStyle(Color.quiet).padding(.top, 4) }
             }
             .padding(.horizontal, 20).padding(.bottom, 24)
         }
@@ -110,13 +113,13 @@ struct DiscoverView: View {
     }
     private func facts(_ c: Card) -> String {
         let kinds = c.kinds.map(\.name).sorted()
-        let score = c.facts?.scores.max { $0.votes < $1.votes }.map { "\($0.stars.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "es")))) de 5 en \($0.source)" }
-        return ([kinds.isEmpty ? (c.book.category.isEmpty ? nil : c.book.category) : kinds.prefix(3).joined(separator: ", "), c.book.series, c.facts?.pages.map { "unas \($0) páginas" }, c.book.year ?? c.facts?.year.map(String.init), score] as [String?]).compactMap { $0 }.joined(separator: "\n")
+        let score = c.facts?.scores.max { $0.votes < $1.votes }.map { tr("\($0.stars.formatted(.number.precision(.fractionLength(1)).locale(Language.locale))) de 5 en \($0.source)") }
+        return ([kinds.isEmpty ? (c.book.category.isEmpty ? nil : c.book.category) : kinds.prefix(3).joined(separator: ", "), c.book.series, c.facts?.pages.map { tr("unas \($0) páginas") }, c.book.year ?? c.facts?.year.map(String.init), score] as [String?]).compactMap { $0 }.joined(separator: "\n")
     }
     @ViewBuilder private var verdict: some View {
         if abs(drag.width) > 30 {
             let yes = drag.width > 0
-            Label(yes ? "Me interesa" : "Pasar", systemImage: yes ? "bookmark.fill" : "xmark").font(.headline).foregroundStyle(Color.onInk)
+            Label(yes ? tr("Me interesa") : tr("Pasar"), systemImage: yes ? "bookmark.fill" : "xmark").font(.headline).foregroundStyle(Color.onInk)
                 .padding(.horizontal, 18).padding(.vertical, 10).background(yes ? Color.leaf : Color.ink, in: Capsule())
                 .padding(.top, 16).opacity(min(1, Double(abs(drag.width) - 30) / 60)).accessibilityHidden(true)
         }
@@ -124,10 +127,10 @@ struct DiscoverView: View {
 
     private var buttons: some View {
         HStack(spacing: 18) {
-            round("arrow.uturn.backward", "Deshacer", small: true) { undo() }.disabled(last == nil || leaving).opacity(last == nil ? 0.4 : 1)
-            round("xmark", "Pasar") { choose(false) }.disabled(cards.isEmpty || leaving)
-            round("bookmark.fill", "Me interesa", filled: true) { choose(true) }.disabled(cards.isEmpty || leaving)
-            round("info", "Ver la ficha", small: true) { if let b = cards.first?.book { model.go(b, in: .discover) } }.disabled(cards.isEmpty)
+            round("arrow.uturn.backward", tr("Deshacer"), small: true) { undo() }.disabled(last == nil || leaving).opacity(last == nil ? 0.4 : 1)
+            round("xmark", tr("Pasar")) { choose(false) }.disabled(cards.isEmpty || leaving)
+            round("bookmark.fill", tr("Me interesa"), filled: true) { choose(true) }.disabled(cards.isEmpty || leaving)
+            round("info", tr("Ver la ficha"), small: true) { if let b = cards.first?.book { model.go(b, in: .discover) } }.disabled(cards.isEmpty)
         }
     }
     private func round(_ icon: String, _ label: String, small: Bool = false, filled: Bool = false, action: @escaping () -> Void) -> some View {
@@ -136,7 +139,7 @@ struct DiscoverView: View {
             Image(systemName: icon).font(.system(size: small ? 17 : 23, weight: .semibold)).frame(width: side, height: side)
                 .foregroundStyle(filled ? Color.onLeaf : Color.ink).background(filled ? Color.leaf : Color.surface, in: Circle()).contentShape(Circle())
         }
-        .buttonStyle(.plain).accessibilityLabel(label)
+        .buttonStyle(Pressed()).accessibilityLabel(label)
     }
 
     // MARK: Choosing
@@ -161,7 +164,7 @@ struct DiscoverView: View {
         likings.learn(c.kinds, wanted: wanted)
         let learned = likings
         Task {
-            if wanted { model.wish(c.book, true, quietly: true); model.say("Guardado en Quiero leer") } else { await model.store?.hideSuggestion(c.id) }
+            if wanted { model.wish(c.book, true, quietly: true); model.say(tr("Guardado en Quiero leer")) } else { await model.store?.hideSuggestion(c.id) }
             await model.store?.setLikings(learned)
             if !still { try? await Task.sleep(for: .milliseconds(190)) }
             if cards.first?.id == c.id { cards.removeFirst() }

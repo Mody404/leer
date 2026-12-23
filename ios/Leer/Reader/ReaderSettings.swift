@@ -5,7 +5,7 @@ import UIKit
 enum ReaderTheme: String, Codable, CaseIterable, Identifiable {
     case auto, claro, sepia, oscuro, negro
     var id: String { rawValue }
-    var name: String { ["auto": "Automático", "claro": "Claro", "sepia": "Sepia", "oscuro": "Oscuro", "negro": "Negro"][rawValue]! }
+    var name: String { ["auto": tr("Automático"), "claro": tr("Claro"), "sepia": tr("Sepia"), "oscuro": tr("Oscuro"), "negro": tr("Negro")][rawValue]! }
 
     struct Paper: Equatable { var background: Int; var text: Int; var isDark: Bool }
     func paper(deviceIsDark: Bool) -> Paper {
@@ -25,14 +25,14 @@ extension SwiftUI.Color { init(rgb: Int) { self.init(uiColor: UIColor(rgb: rgb))
 
 /// How a page gives way to the next.
 enum PageTurn: String, Codable, CaseIterable { case slide, fade, none
-    var name: String { ["slide": "Deslizar", "fade": "Fundido", "none": "Al instante"][rawValue]! }
+    var name: String { ["slide": tr("Deslizar"), "fade": tr("Fundido"), "none": tr("Al instante")][rawValue]! }
 }
 
 struct ReaderSettings: Codable, Equatable {
-    static let fonts: [(name: String, family: String)] = [
-        ("La del libro", ""), ("Iowan", "Iowan Old Style"), ("Georgia", "Georgia"), ("Palatino", "Palatino"), ("Athelas", "Athelas"), ("Charter", "Charter"),
-        ("Seravek", "Seravek"), ("Avenir", "Avenir Next"), ("Para dislexia", "OpenDyslexic"),
-    ]
+    static var fonts: [(name: String, family: String)] { [
+        (tr("La del libro"), ""), ("Iowan", "Iowan Old Style"), ("Georgia", "Georgia"), ("Palatino", "Palatino"), ("Athelas", "Athelas"), ("Charter", "Charter"),
+        ("Seravek", "Seravek"), ("Avenir", "Avenir Next"), (tr("Para dislexia"), "OpenDyslexic"),
+    ] }
     var theme = ReaderTheme.auto
     /// Empty for the one the book comes with.
     var font = "Iowan Old Style"
@@ -41,7 +41,7 @@ struct ReaderSettings: Codable, Equatable {
     var bold = false
     var align = Align.book
     enum Align: String, Codable, CaseIterable { case book, left, justified
-        var name: String { ["book": "Como el libro", "left": "A la izquierda", "justified": "Justificado"][rawValue]! }
+        var name: String { ["book": tr("Como el libro"), "left": tr("A la izquierda"), "justified": tr("Justificado")][rawValue]! }
     }
     /// Words split at the end of a line, with a dash.
     var hyphens = true
@@ -54,7 +54,7 @@ struct ReaderSettings: Codable, Equatable {
     var margins = 1.0
     var columns = Columns.auto
     enum Columns: String, Codable, CaseIterable { case auto, one, two
-        var name: String { ["auto": "Automático", "one": "Una", "two": "Dos"][rawValue]! }
+        var name: String { ["auto": tr("Automático"), "one": tr("Una"), "two": tr("Dos")][rawValue]! }
     }
     var scroll = false
     var turn = PageTurn.slide
@@ -68,7 +68,7 @@ struct ReaderSettings: Codable, Equatable {
     var brightness = 1.0
     var warm = Warm.never
     enum Warm: String, Codable, CaseIterable { case never, always, hours
-        var name: String { ["never": "Nunca", "always": "Siempre", "hours": "Por la noche"][rawValue]! }
+        var name: String { ["never": tr("Nunca"), "always": tr("Siempre"), "hours": tr("Por la noche")][rawValue]! }
     }
     var warmth = 0.4
     /// In minutes since midnight.
@@ -91,7 +91,7 @@ struct ReaderSettings: Codable, Equatable {
     /// Whether the screen turns with the phone.
     var way = Way.free
     enum Way: String, Codable, CaseIterable { case free, upright, side
-        var name: String { ["free": "Libre", "upright": "En vertical", "side": "En horizontal"][rawValue]! }
+        var name: String { ["free": tr("Libre"), "upright": tr("En vertical"), "side": tr("En horizontal")][rawValue]! }
     }
     /// Minutes of reading after which to suggest a rest. 0 for never.
     var rest = 0
@@ -101,7 +101,7 @@ struct ReaderSettings: Codable, Equatable {
     var swipeMark = false
     var foot = Foot.pages
     enum Foot: String, Codable, CaseIterable { case pages, time, book, percent, none
-        var name: String { ["pages": "Página", "time": "Tiempo de capítulo", "book": "Tiempo de libro", "percent": "Porcentaje", "none": "Nada"][rawValue]! }
+        var name: String { ["pages": tr("Página"), "time": tr("Tiempo de capítulo"), "book": tr("Tiempo de libro"), "percent": tr("Porcentaje"), "none": tr("Nada")][rawValue]! }
     }
 
     /// A book can have settings of its own. Any other goes by the ones for all.
@@ -178,7 +178,7 @@ final class Profiles: ObservableObject {
 
     private init() {
         let saved = UserDefaults.standard.data(forKey: "perfiles").flatMap { try? JSONDecoder().decode([ReadingProfile].self, from: $0) }
-        list = saved ?? [ReadingProfile(id: "dia", name: "Día"), ReadingProfile(id: "noche", name: "Noche")]
+        list = saved ?? [ReadingProfile(id: "dia", name: tr("Día")), ReadingProfile(id: "noche", name: tr("Noche"))]
     }
     func add(_ name: String, _ s: ReaderSettings) {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)

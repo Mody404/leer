@@ -17,7 +17,7 @@ struct DownloadsView: View {
     @AppStorage(Preferences.onlyWifiKey) private var onlyWifi = true
 
     enum Order: String, CaseIterable { case recent, title, author, size
-        var name: String { ["recent": "Últimos descargados", "title": "Título", "author": "Autor", "size": "Los que más ocupan"][rawValue]! }
+        var name: String { ["recent": tr("Últimos descargados"), "title": tr("Título"), "author": tr("Autor"), "size": tr("Los que más ocupan")][rawValue]! }
     }
     /// What is about to be removed, once confirmed.
     private struct Removal { var ids: Set<String>; var title: String }
@@ -38,36 +38,36 @@ struct DownloadsView: View {
         List {
             if !downloads.coming.isEmpty { coming }
             if downloads.items.isEmpty {
-                Section { Blank(icon: "arrow.down.circle", title: "Aún no has descargado ningún libro", text: "Descarga un libro desde su ficha para leerlo sin conexión.") }.listRowBackground(Color.clear)
+                Section { Blank(icon: "arrow.down.circle", title: tr("Aún no has descargado ningún libro"), text: tr("Descarga un libro desde su ficha para leerlo sin conexión.")) }.listRowBackground(Color.clear)
             } else { books }
             if !selecting { automatic }
             if !selecting, strays > 0 { elsewhere }
         }
         .scrollContentBackground(.hidden).background(Color.page)
-        .navigationTitle(selecting ? (chosen.isEmpty ? "Elige libros" : chosen.count == 1 ? "1 elegido" : "\(chosen.count) elegidos") : "Descargas")
+        .navigationTitle(selecting ? (chosen.isEmpty ? tr("Elige libros") : chosen.count == 1 ? tr("1 elegido") : tr("\(chosen.count) elegidos")) : tr("Descargas"))
         .toolbar { tools }
         .safeAreaInset(edge: .bottom) { if selecting { removeBar } }
         .confirmationDialog(asking?.title ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { r in
-            Button("Quitar del dispositivo", role: .destructive) { remove(r.ids) }
-        } message: { r in Text("Se liberan \(Format.size(bytes(r.ids))). Podrás volver a descargarlos, y tu progreso y tus subrayados no se borran.") }
+            Button(tr("Quitar del dispositivo"), role: .destructive) { remove(r.ids) }
+        } message: { r in Text(tr("Se liberan \(Format.size(bytes(r.ids))). Podrás volver a descargarlos, y tu progreso y tus subrayados no se borran.")) }
         .task(id: "\(model.changes)-\(downloads.items.count)") { await look() }
         .onChange(of: downloads.items.isEmpty) { none in if none { selecting = false } }
     }
 
     private var coming: some View {
-        Section("Descargando") {
+        Section(tr("Descargando")) {
             ForEach(downloads.coming) { b in
                 HStack(spacing: 14) {
                     Cover(book: b, width: 42)
                     VStack(alignment: .leading, spacing: 8) { Text(b.title).font(.callout.weight(.medium)).lineLimit(1); Meter(value: downloads.busy[b.id] ?? 0) }
-                    Button { downloads.cancel(b.id) } label: { Image(systemName: "xmark").foregroundStyle(Color.quiet).frame(width: 44, height: 44) }.buttonStyle(.plain).accessibilityLabel("Cancelar la descarga de \(b.title)")
+                    Button { downloads.cancel(b.id) } label: { Image(systemName: "xmark").foregroundStyle(Color.quiet).frame(width: 44, height: 44) }.buttonStyle(.plain).accessibilityLabel(tr("Cancelar la descarga de \(b.title)"))
                 }
             }
             if let batch = downloads.batch {
                 HStack {
-                    Text("\(batch.name): \(batch.done) de \(batch.total)").font(.footnote).foregroundStyle(Color.quiet)
+                    Text(tr("\(batch.name): \(batch.done) de \(batch.total)")).font(.footnote).foregroundStyle(Color.quiet)
                     Spacer()
-                    Button("Cancelar la serie") { downloads.cancelBatch() }.font(.footnote.weight(.semibold)).buttonStyle(.borderless)
+                    Button(tr("Cancelar la serie")) { downloads.cancelBatch() }.font(.footnote.weight(.semibold)).buttonStyle(.borderless)
                 }
             }
         }
@@ -87,57 +87,57 @@ struct DownloadsView: View {
                     .buttonStyle(.plain).accessibilityAddTraits(chosen.contains(item.id) ? .isSelected : [])
                 } else {
                     NavigationLink(value: mine[item.id] ?? item.book) { line(item) }.bookMenu(mine[item.id] ?? item.book)
-                        .swipeActions { Button("Quitar", role: .destructive) { downloads.remove(item.id) } }
+                        .swipeActions { Button(tr("Quitar"), role: .destructive) { downloads.remove(item.id) } }
                 }
             }
         } footer: {
-            Text((downloads.items.count == 1 ? "1 libro, " : "\(downloads.items.count) libros, ") + "\(Format.size(downloads.totalBytes)) en total.")
+            Text(downloads.items.count == 1 ? tr("1 libro, \(Format.size(downloads.totalBytes)) en total.") : tr("\(downloads.items.count) libros, \(Format.size(downloads.totalBytes)) en total."))
         }
         .listRowBackground(Color.surface)
     }
     private func line(_ item: Downloads.Item) -> some View {
-        BookLine(book: item.book, detail: Format.size(item.bytes) + (isDone(item.id) ? ", terminado" : ""))
+        BookLine(book: item.book, detail: Format.size(item.bytes) + (isDone(item.id) ? tr(", terminado") : ""))
     }
 
     private var elsewhere: some View {
         Section {
-            Button("Borrar \(Format.size(strays)) de otros servidores", role: .destructive) { clearing = true }
-                .confirmationDialog("¿Borrar esas descargas?", isPresented: $clearing, titleVisibility: .visible) {
-                    Button("Borrar", role: .destructive) { downloads.removeStrays(); strays = 0; Haptic.done() }
-                } message: { Text("Si alguien usa otro servidor en este dispositivo, tendrá que volver a descargar sus libros. Lo de este servidor no se toca.") }
-        } footer: { Text("Son libros descargados de otro servidor, o de una dirección anterior de este.") }
+            Button(tr("Borrar \(Format.size(strays)) de otros servidores"), role: .destructive) { clearing = true }
+                .confirmationDialog(tr("¿Borrar esas descargas?"), isPresented: $clearing, titleVisibility: .visible) {
+                    Button(tr("Borrar"), role: .destructive) { downloads.removeStrays(); strays = 0; Haptic.done() }
+                } message: { Text(tr("Si alguien usa otro servidor en este dispositivo, tendrá que volver a descargar sus libros. Lo de este servidor no se toca.")) }
+        } footer: { Text(tr("Son libros descargados de otro servidor, o de una dirección anterior de este.")) }
         .listRowBackground(Color.surface)
     }
 
     private var automatic: some View {
         Section {
-            Toggle("Descargar el siguiente de la serie", isOn: $keepNext)
-            Toggle("Quitar los libros al terminarlos", isOn: $removeFinished)
-            Toggle("Solo con Wi-Fi", isOn: $onlyWifi).disabled(!keepNext)
-        } header: { Text("Automático") } footer: { Text("El siguiente se descarga cuando te queda poco del que estás leyendo. Los libros que descargas tú usan cualquier conexión.") }
+            Toggle(tr("Descargar el siguiente de la serie"), isOn: $keepNext)
+            Toggle(tr("Quitar los libros al terminarlos"), isOn: $removeFinished)
+            Toggle(tr("Solo con Wi-Fi"), isOn: $onlyWifi).disabled(!keepNext)
+        } header: { Text(tr("Automático")) } footer: { Text(tr("El siguiente se descarga cuando te queda poco del que estás leyendo. Los libros que descargas tú usan cualquier conexión.")) }
         .tint(Color.leaf)
         .listRowBackground(Color.surface)
     }
 
     @ToolbarContentBuilder private var tools: some ToolbarContent {
         ToolbarItem(placement: .navigationBarTrailing) {
-            if selecting { Button("Listo") { selecting = false; chosen = [] } }
+            if selecting { Button(tr("Listo")) { selecting = false; chosen = [] } }
             else if !downloads.items.isEmpty {
                 Menu {
-                    Picker("Orden", selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.name).tag($0) } }
-                    Button { chosen = []; selecting = true } label: { Label("Elegir varios", systemImage: "checkmark.circle") }
-                    if !done.isEmpty { Button(role: .destructive) { ask(done, all: true) } label: { Label("Quitar los terminados (\(done.count))", systemImage: "trash") } }
+                    Picker(tr("Orden"), selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.name).tag($0) } }
+                    Button { chosen = []; selecting = true } label: { Label(tr("Elegir varios"), systemImage: "checkmark.circle") }
+                    if !done.isEmpty { Button(role: .destructive) { ask(done, all: true) } label: { Label(tr("Quitar los terminados (\(done.count))"), systemImage: "trash") } }
                 } label: { Image(systemName: "ellipsis.circle") }
-                .accessibilityLabel("Ordenar y quitar")
+                .accessibilityLabel(tr("Ordenar y quitar"))
             }
         }
     }
 
     private var removeBar: some View {
         HStack {
-            Button(chosen.count == downloads.items.count ? "Ninguno" : "Todos") { chosen = chosen.count == downloads.items.count ? [] : Set(downloads.items.map(\.id)) }.frame(minHeight: 44)
+            Button(chosen.count == downloads.items.count ? tr("Ninguno") : tr("Todos")) { chosen = chosen.count == downloads.items.count ? [] : Set(downloads.items.map(\.id)) }.frame(minHeight: 44)
             Spacer()
-            Button(chosen.isEmpty ? "Quitar" : "Quitar (\(Format.size(bytes(chosen))))", role: .destructive) { ask(chosen, all: false) }.disabled(chosen.isEmpty).frame(minHeight: 44)
+            Button(chosen.isEmpty ? tr("Quitar") : tr("Quitar (\(Format.size(bytes(chosen))))"), role: .destructive) { ask(chosen, all: false) }.disabled(chosen.isEmpty).frame(minHeight: 44)
         }
         .font(.callout.weight(.semibold)).padding(.horizontal, 20).padding(.vertical, 4).background(.bar)
     }
@@ -145,8 +145,8 @@ struct DownloadsView: View {
     private func toggle(_ id: String) { if chosen.contains(id) { chosen.remove(id) } else { chosen.insert(id) } }
     private func bytes(_ ids: Set<String>) -> Double { downloads.items.filter { ids.contains($0.id) }.reduce(0) { $0 + $1.bytes } }
     private func ask(_ ids: Set<String>, all: Bool) {
-        let what = ids.count == 1 ? "1 libro" : "\(ids.count) libros"
-        asking = Removal(ids: ids, title: all ? "¿Quitar \(what) que ya has terminado?" : "¿Quitar \(what) del dispositivo?")
+        let what = ids.count == 1 ? tr("1 libro") : tr("\(ids.count) libros")
+        asking = Removal(ids: ids, title: all ? tr("¿Quitar \(what) que ya has terminado?") : tr("¿Quitar \(what) del dispositivo?"))
     }
     private func remove(_ ids: Set<String>) {
         withAnimation { downloads.remove(ids) }

@@ -8,7 +8,8 @@ enum Blocks { case filled, outlined, ruled }
 /// The colours of the whole app. Each has its day and its night.
 struct Skin: Identifiable {
     enum Part: Int { case page, surface, ink, quiet, soft, leaf }
-    let id: String, name: String
+    let id: String, title: Phrase
+    var name: String { tr(title) }
     let light: [Int], dark: [Int]
     /// What goes with it, until something else is chosen.
     var face = Face.serif, shelf = ShelfLayout.grid, corners = Corners.soft
@@ -23,32 +24,32 @@ struct Skin: Identifiable {
     }
     private static let midnight = [0x0F1626, 0x1A2338, 0xF1EAD9, 0xA3ABBD, 0x2A3550, 0xD9B26A]
     static let all: [Skin] = [
-        Skin(id: "piedra", name: "Piedra", light: [0xF2F1EE, 0xFFFFFF, 0x1C1C1A, 0x6A6964, 0xE8E6E1, 0x5C6955], dark: [0x161615, 0x222220, 0xECEAE4, 0xA3A19A, 0x2C2B28, 0x9DAC93]),
-        Skin(id: "papel", name: "Papel", light: [0xF5EEDF, 0xFFFBF2, 0x2E2519, 0x75674F, 0xE9DFCB, 0x8A5A2B], dark: [0x1D1812, 0x2A241C, 0xEFE5D3, 0xAD9F88, 0x362E24, 0xD3A26B], shelf: .big),
-        Skin(id: "bosque", name: "Bosque", light: [0xE9EFE8, 0xFFFFFF, 0x16241B, 0x5A6B5F, 0xDAE4DA, 0x2F6B47], dark: [0x0F1712, 0x1A241D, 0xE3ECE4, 0x93A598, 0x25322A, 0x7FBF97]),
-        Skin(id: "mar", name: "Mar", light: [0xE8EEF4, 0xFFFFFF, 0x13212E, 0x566675, 0xD8E2EB, 0x1F5F93], dark: [0x0E151C, 0x19232D, 0xE2EAF1, 0x91A2B2, 0x243240, 0x7DB3DE], face: .sans, shelf: .list),
-        Skin(id: "rosa", name: "Rosa", light: [0xF7ECEE, 0xFFFFFF, 0x2C1A1F, 0x7A5F66, 0xEEDCE0, 0xA8425F], dark: [0x1A1214, 0x281C20, 0xF2E4E7, 0xB3989F, 0x37272C, 0xE594AB], face: .rounded, shelf: .big),
-        Skin(id: "lavanda", name: "Lavanda", light: [0xEFECF6, 0xFFFFFF, 0x211B30, 0x675F7A, 0xE1DCED, 0x6550A3], dark: [0x14111C, 0x201C2B, 0xE9E5F2, 0xA098B3, 0x2E293C, 0xB19FE6], face: .rounded),
-        Skin(id: "tinta", name: "Tinta", light: [0xFFFFFF, 0xF2F2F2, 0x000000, 0x4A4A4A, 0xE2E2E2, 0x000000], dark: [0x000000, 0x161616, 0xFFFFFF, 0xB5B5B5, 0x2A2A2A, 0xFFFFFF], face: .sans, shelf: .list),
-        Skin(id: "medianoche", name: "Medianoche", light: midnight, dark: midnight, shelf: .big, alwaysDark: true),
-        Skin(id: "cartel", name: "Cartel", light: [0xF5C83B, 0xFFE9A8, 0x141414, 0x4F4210, 0xDDB02A, 0x9E1F17], dark: [0x141414, 0x211F18, 0xF5C83B, 0xC2AC66, 0x39331F, 0xFF7A5C],
+        Skin(id: "piedra", title: Phrase("Piedra"), light: [0xF2F1EE, 0xFFFFFF, 0x1C1C1A, 0x6A6964, 0xE8E6E1, 0x5C6955], dark: [0x161615, 0x222220, 0xECEAE4, 0xA3A19A, 0x2C2B28, 0x9DAC93]),
+        Skin(id: "papel", title: Phrase("Papel"), light: [0xF5EEDF, 0xFFFBF2, 0x2E2519, 0x75674F, 0xE9DFCB, 0x8A5A2B], dark: [0x1D1812, 0x2A241C, 0xEFE5D3, 0xAD9F88, 0x362E24, 0xD3A26B], shelf: .big),
+        Skin(id: "bosque", title: Phrase("Bosque"), light: [0xE9EFE8, 0xFFFFFF, 0x16241B, 0x5A6B5F, 0xDAE4DA, 0x2F6B47], dark: [0x0F1712, 0x1A241D, 0xE3ECE4, 0x93A598, 0x25322A, 0x7FBF97]),
+        Skin(id: "mar", title: Phrase("Mar"), light: [0xE8EEF4, 0xFFFFFF, 0x13212E, 0x566675, 0xD8E2EB, 0x1F5F93], dark: [0x0E151C, 0x19232D, 0xE2EAF1, 0x91A2B2, 0x243240, 0x7DB3DE], face: .sans, shelf: .list),
+        Skin(id: "rosa", title: Phrase("Rosa"), light: [0xF7ECEE, 0xFFFFFF, 0x2C1A1F, 0x7A5F66, 0xEEDCE0, 0xA8425F], dark: [0x1A1214, 0x281C20, 0xF2E4E7, 0xB3989F, 0x37272C, 0xE594AB], face: .rounded, shelf: .big),
+        Skin(id: "lavanda", title: Phrase("Lavanda"), light: [0xEFECF6, 0xFFFFFF, 0x211B30, 0x675F7A, 0xE1DCED, 0x6550A3], dark: [0x14111C, 0x201C2B, 0xE9E5F2, 0xA098B3, 0x2E293C, 0xB19FE6], face: .rounded),
+        Skin(id: "tinta", title: Phrase("Tinta"), light: [0xFFFFFF, 0xF2F2F2, 0x000000, 0x4A4A4A, 0xE2E2E2, 0x000000], dark: [0x000000, 0x161616, 0xFFFFFF, 0xB5B5B5, 0x2A2A2A, 0xFFFFFF], face: .sans, shelf: .list),
+        Skin(id: "medianoche", title: Phrase("Medianoche"), light: midnight, dark: midnight, shelf: .big, alwaysDark: true),
+        Skin(id: "cartel", title: Phrase("Cartel"), light: [0xF5C83B, 0xFFE9A8, 0x141414, 0x4F4210, 0xDDB02A, 0x9E1F17], dark: [0x141414, 0x211F18, 0xF5C83B, 0xC2AC66, 0x39331F, 0xFF7A5C],
              face: .sans, shelf: .big, corners: .square, heavy: true, blocks: .outlined),
-        Skin(id: "periodico", name: "Periódico", light: [0xFAFAF7, 0xEFEFEA, 0x111111, 0x5C5C58, 0xDEDED8, 0xA61B1B], dark: [0x121211, 0x20201E, 0xEDEDE8, 0xA6A6A0, 0x33332F, 0xE8837A],
+        Skin(id: "periodico", title: Phrase("Periódico"), light: [0xFAFAF7, 0xEFEFEA, 0x111111, 0x5C5C58, 0xDEDED8, 0xA61B1B], dark: [0x121211, 0x20201E, 0xEDEDE8, 0xA6A6A0, 0x33332F, 0xE8837A],
              shelf: .list, corners: .square, heavy: true, blocks: .ruled),
     ]
 }
 enum Face: String, CaseIterable { case serif, sans, rounded
-    var name: String { ["serif": "Clásica", "sans": "Moderna", "rounded": "Redonda"][rawValue]! }
+    var name: String { ["serif": tr("Clásica"), "sans": tr("Moderna"), "rounded": tr("Redonda")][rawValue]! }
     var design: Font.Design { self == .serif ? .serif : self == .rounded ? .rounded : .default }
     var systemDesign: UIFontDescriptor.SystemDesign { self == .serif ? .serif : self == .rounded ? .rounded : .default }
 }
 enum ShelfLayout: String, CaseIterable { case grid, big, list
-    var name: String { ["grid": "Portadas", "big": "Portadas grandes", "list": "Lista"][rawValue]! }
+    var name: String { ["grid": tr("Portadas"), "big": tr("Portadas grandes"), "list": tr("Lista")][rawValue]! }
     var icon: String { ["grid": "square.grid.3x2", "big": "square.grid.2x2", "list": "list.bullet"][rawValue]! }
 }
 /// How round the covers are, and with them the buttons and blocks.
 enum Corners: String, CaseIterable { case square, soft, round
-    var name: String { ["square": "Rectas", "soft": "Suaves", "round": "Redondas"][rawValue]! }
+    var name: String { ["square": tr("Rectas"), "soft": tr("Suaves"), "round": tr("Redondas")][rawValue]! }
     func cover(_ width: CGFloat) -> CGFloat {
         switch self {
         case .square: return 0
@@ -168,11 +169,12 @@ struct Cover: View {
 
     private static let colors: [Int] = [0x7E4A42, 0x4C6159, 0x55555A, 0x4B5F73, 0x5F6B52, 0x6B5C70, 0x84705A, 0x75525B, 0x4F566E]
     /// Always the same one for the same book.
-    private var color: Color {
+    static func tone(_ id: String) -> Color {
         var hash = 0
-        for c in book.id.unicodeScalars { hash = (hash &* 31 &+ Int(c.value)) & 0xFFFFFF }
-        return Color(rgb: Self.colors[hash % Self.colors.count])
+        for c in id.unicodeScalars { hash = (hash &* 31 &+ Int(c.value)) & 0xFFFFFF }
+        return Color(rgb: colors[hash % colors.count])
     }
+    private var color: Color { Self.tone(book.id) }
     private var size: Int { width > 150 ? 480 : 240 }
 
     var body: some View {
@@ -224,7 +226,7 @@ struct Meter: View {
 struct ReadState: View {
     let book: Book
     var body: some View {
-        if book.finished == true { Label("Leído", systemImage: "checkmark").font(.caption2).foregroundStyle(Color.leaf) }
+        if book.finished == true { Label(tr("Leído"), systemImage: "checkmark").font(.caption2).foregroundStyle(Color.leaf) }
         else if let p = book.progress, p > 0 { Meter(value: p) }
     }
 }
@@ -242,7 +244,7 @@ struct GhostRow: View {
     var body: some View {
         HStack(spacing: 16) { ForEach(0..<8, id: \.self) { _ in Ghost(width: width, height: width * 1.5) } }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped()
-            .accessibilityElement(children: .ignore).accessibilityLabel("Cargando")
+            .accessibilityElement(children: .ignore).accessibilityLabel(tr("Cargando"))
     }
 }
 
@@ -289,7 +291,7 @@ struct Trouble: View {
             Button {
                 trying = true
                 Task { await retry(); trying = false }
-            } label: { Text("Reintentar").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).frame(minHeight: 44) }
+            } label: { Text(tr("Reintentar")).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).frame(minHeight: 44) }
                 .buttonStyle(.plain).disabled(trying).opacity(trying ? 0.4 : 1)
         }
         .card()
@@ -305,7 +307,7 @@ struct Chip: View {
     var body: some View {
         Button(action: action) { ChipLabel(text: text, icon: icon, removes: removes) }
             .buttonStyle(.plain)
-            .accessibilityLabel(removes ? "Quitar el filtro \(text)" : text)
+            .accessibilityLabel(removes ? tr("Quitar el filtro \(text)") : text)
     }
 }
 struct ChipLabel: View {
@@ -398,31 +400,31 @@ private struct BookMenu: ViewModifier {
     func body(content: Content) -> some View { content.contextMenu { items } }
 
     @ViewBuilder private var items: some View {
-        Button { model.read(book) } label: { Label((book.progress ?? 0) > 0 ? "Continuar" : "Leer", systemImage: "book") }
+        Button { model.read(book) } label: { Label((book.progress ?? 0) > 0 ? tr("Continuar") : tr("Leer"), systemImage: "book") }
         wish
         ListMenu(books: [book])
         download
         Button { Task { await model.mark(book, done: book.finished != true) } } label: {
-            Label(book.finished == true ? "Marcar como no leído" : "Marcar como terminado", systemImage: book.finished == true ? "arrow.uturn.backward" : "checkmark")
+            Label(book.finished == true ? tr("Marcar como no leído") : tr("Marcar como terminado"), systemImage: book.finished == true ? "arrow.uturn.backward" : "checkmark")
         }
         ThumbMenu(book: book)
-        Button { model.recommending = book } label: { Label("Recomendar a alguien", systemImage: "paperplane") }
-        if let notForMe { Button(action: notForMe) { Label("No me interesa", systemImage: "eye.slash") } }
+        Button { model.recommending = book } label: { Label(tr("Recomendar a alguien"), systemImage: "paperplane") }
+        if let notForMe { Button(action: notForMe) { Label(tr("No me interesa"), systemImage: "eye.slash") } }
     }
     @ViewBuilder private var wish: some View {
         if model.isWished(book.id) {
-            Button { model.wish(book, false) } label: { Label("Quitar de Quiero leer", systemImage: "bookmark.slash") }
+            Button { model.wish(book, false) } label: { Label(tr("Quitar de Quiero leer"), systemImage: "bookmark.slash") }
         } else if book.finished != true {
-            Button { model.wish(book, true) } label: { Label("Quiero leer", systemImage: "bookmark") }
+            Button { model.wish(book, true) } label: { Label(tr("Quiero leer"), systemImage: "bookmark") }
         }
     }
     @ViewBuilder private var download: some View {
         if downloads.has(book.id) {
-            Button(role: .destructive) { downloads.remove(book.id) } label: { Label("Quitar descarga", systemImage: "trash") }
+            Button(role: .destructive) { downloads.remove(book.id) } label: { Label(tr("Quitar descarga"), systemImage: "trash") }
         } else if downloads.busy[book.id] != nil {
-            Button { downloads.cancel(book.id) } label: { Label("Cancelar descarga", systemImage: "xmark") }
+            Button { downloads.cancel(book.id) } label: { Label(tr("Cancelar descarga"), systemImage: "xmark") }
         } else {
-            Button { model.keep(book) } label: { Label("Descargar", systemImage: "arrow.down.circle") }
+            Button { model.keep(book) } label: { Label(tr("Descargar"), systemImage: "arrow.down.circle") }
         }
     }
 }

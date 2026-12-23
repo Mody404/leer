@@ -18,30 +18,30 @@ struct RequestsView: View {
 
     var body: some View {
         List {
-            if unsupported { Blank(icon: "tray", title: "Tu servidor aún no admite peticiones", text: "Hay que actualizarlo.").listRowBackground(Color.clear) } else {
+            if unsupported { Blank(icon: "tray", title: tr("Tu servidor aún no admite peticiones"), text: tr("Hay que actualizarlo.")).listRowBackground(Color.clear) } else {
                 Section {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Color.quiet).accessibilityHidden(true)
-                        TextField("Título, autor o serie", text: $typed).focused($writing).autocorrectionDisabled().submitLabel(.search)
-                        if looking { ProgressView() } else if !typed.isEmpty { Button { typed = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Color.quiet).frame(width: 32, height: 44) }.buttonStyle(.plain).accessibilityLabel("Borrar lo escrito") }
+                        TextField(tr("Título, autor o serie"), text: $typed).focused($writing).autocorrectionDisabled().submitLabel(.search)
+                        if looking { ProgressView() } else if !typed.isEmpty { Button { typed = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Color.quiet).frame(width: 32, height: 44) }.buttonStyle(.plain).accessibilityLabel(tr("Borrar lo escrito")) }
                     }.frame(minHeight: 40)
                 }
                 if !text.isEmpty {
                     Section {
                         ForEach(found.prefix(12)) { w in row(w) }
                         if searched == text, !looking { asIs }
-                    } footer: { Text("Los nombres vienen de Apple Books, que solo recibe lo que escribes.") }
+                    } footer: { Text(tr("Los nombres vienen de Apple Books, que solo recibe lo que escribes.")) }
                 }
                 if !problem.isEmpty { Trouble(text: problem) { await load() } }
                 if text.isEmpty {
-                    if mine.isEmpty { Blank(icon: "text.badge.plus", title: "Pide lo que eches en falta", text: "Escribe un libro o una serie. Quien lleva la biblioteca verá tu petición, y te avisaremos cuando llegue.").listRowBackground(Color.clear) }
-                    else { Section("Tus peticiones") { ForEach(mine) { r in RequestRow(request: r).swipeActions { Button("Quitar", role: .destructive) { withdraw(r) } } } } }
+                    if mine.isEmpty { Blank(icon: "text.badge.plus", title: tr("Pide lo que eches en falta"), text: tr("Escribe un libro o una serie. Quien lleva la biblioteca verá tu petición, y te avisaremos cuando llegue.")).listRowBackground(Color.clear) }
+                    else { Section(tr("Tus peticiones")) { ForEach(mine) { r in RequestRow(request: r).swipeActions { Button(tr("Quitar"), role: .destructive) { withdraw(r) } } } } }
                 }
             }
         }
         .scrollContentBackground(.hidden).background(Color.page)
         .animation(.easeOut(duration: 0.2), value: found).animation(.easeOut(duration: 0.2), value: mine)
-        .navigationTitle("Pedir un libro")
+        .navigationTitle(tr("Pedir un libro"))
         .task { await load(); if mine.isEmpty { writing = true } }
         .refreshable { await load() }
         .task(id: typed) { await look() }
@@ -52,13 +52,13 @@ struct RequestsView: View {
         return HStack(spacing: 14) {
             RequestCover(url: w.cover, series: w.kind == .series)
             VStack(alignment: .leading, spacing: 3) {
-                Text(w.kind == .series ? "Serie \(w.title)" : w.title).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(3)
-                Text([w.authors.first, w.year.map(String.init), w.kind == .series ? "toda la serie" : nil].compactMap { $0 }.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet)
+                Text(w.kind == .series ? tr("Serie \(w.title)") : w.title).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(3)
+                Text([w.authors.first, w.year.map(String.init), w.kind == .series ? tr("toda la serie") : nil].compactMap { $0 }.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet)
             }
             Spacer(minLength: 0)
-            if let here { NavigationLink(value: here) { Text("Ya está").font(.footnote.weight(.semibold)).foregroundStyle(Color.leaf) }.fixedSize() }
-            else if let asked { Text(asked.status == .refused ? "No se pudo" : "Pedido").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet) }
-            else { Button("Pedir") { ask(w.request) }.buttonStyle(.borderedProminent).tint(Color.ink).foregroundStyle(Color.onInk).font(.footnote.weight(.semibold)).accessibilityLabel("Pedir \(w.title)") }
+            if let here { NavigationLink(value: here) { Text(tr("Ya está")).font(.footnote.weight(.semibold)).foregroundStyle(Color.leaf) }.fixedSize() }
+            else if let asked { Text(asked.status == .refused ? tr("No se pudo") : tr("Pedido")).font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet) }
+            else { Button(tr("Pedir")) { ask(w.request) }.buttonStyle(.borderedProminent).tint(Color.ink).foregroundStyle(Color.onInk).font(.footnote.weight(.semibold)).accessibilityLabel(tr("Pedir \(w.title)")) }
         }
         .padding(.vertical, 2)
     }
@@ -66,7 +66,7 @@ struct RequestsView: View {
     private var asIs: some View {
         let r = BookRequest(kind: .book, title: text, authors: [])
         return Group {
-            if !mine.contains(where: { $0.isSame(as: r) }) { Button { ask(r) } label: { Label("Pedir «\(text)» tal como está escrito", systemImage: "plus").foregroundStyle(Color.ink).frame(minHeight: 40) } }
+            if !mine.contains(where: { $0.isSame(as: r) }) { Button { ask(r) } label: { Label(tr("Pedir «\(text)» tal como está escrito"), systemImage: "plus").foregroundStyle(Color.ink).frame(minHeight: 40) } }
         }
     }
 
@@ -74,7 +74,7 @@ struct RequestsView: View {
         Haptic.tap(); writing = false
         Task {
             do {
-                if let done = try await model.api?.ask(r) { mine.removeAll { $0.id == done.id }; mine.insert(done, at: 0); Haptic.done(); model.say("Pedido. Te avisaremos cuando llegue") }
+                if let done = try await model.api?.ask(r) { mine.removeAll { $0.id == done.id }; mine.insert(done, at: 0); Haptic.done(); model.say(tr("Pedido. Te avisaremos cuando llegue")) }
             } catch { model.say(model.message(error)) }
         }
     }
@@ -112,13 +112,13 @@ struct RequestCover: View {
 }
 struct RequestRow: View {
     let request: BookRequest
-    private var state: String { request.status == .pending ? "Pendiente" : request.status == .done ? "Ya está" : "No se pudo" }
+    private var state: String { request.status == .pending ? tr("Pendiente") : request.status == .done ? tr("Ya está") : tr("No se pudo") }
     var body: some View {
         let line = HStack(spacing: 14) {
             RequestCover(url: request.cover, series: request.kind == .series)
             VStack(alignment: .leading, spacing: 3) {
-                Text(request.kind == .series ? "Serie \(request.title)" : request.title).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(3)
-                Text(([request.authors.first, request.username.map { "lo pide \($0)" }] as [String?]).compactMap { $0 }.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet)
+                Text(request.kind == .series ? tr("Serie \(request.title)") : request.title).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(3)
+                Text(([request.authors.first, request.username.map { tr("lo pide \($0)") }] as [String?]).compactMap { $0 }.joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet)
                 if let r = request.reply, !r.isEmpty { Text(r).font(.footnote).foregroundStyle(Color.ink) }
             }
             Spacer(minLength: 0)
@@ -139,16 +139,16 @@ struct AllRequestsView: View {
     var body: some View {
         List {
             if !problem.isEmpty { Trouble(text: problem) { await load() } }
-            section("Pendientes", all.filter { $0.status == .pending })
-            section("Contestadas", all.filter { $0.status != .pending })
+            section(tr("Pendientes"), all.filter { $0.status == .pending })
+            section(tr("Contestadas"), all.filter { $0.status != .pending })
         }
-        .overlay { if ready, all.isEmpty { Blank(icon: "tray", title: "Nadie ha pedido nada") } }
-        .navigationTitle("Peticiones")
+        .overlay { if ready, all.isEmpty { Blank(icon: "tray", title: tr("Nadie ha pedido nada")) } }
+        .navigationTitle(tr("Peticiones"))
         .task { await load() }.refreshable { await load() }
-        .alert("¿Por qué no?", isPresented: Binding<Bool>(get: { refusing != nil }, set: { if !$0 { refusing = nil } })) {
-            TextField("Explícalo, si quieres", text: $reply)
-            Button("Contestar") { if let r = refusing { answer(r, .refused, reply) } }
-            Button("Cancelar", role: .cancel) {}
+        .alert(tr("¿Por qué no?"), isPresented: Binding<Bool>(get: { refusing != nil }, set: { if !$0 { refusing = nil } })) {
+            TextField(tr("Explícalo, si quieres"), text: $reply)
+            Button(tr("Contestar")) { if let r = refusing { answer(r, .refused, reply) } }
+            Button(tr("Cancelar"), role: .cancel) {}
         }
     }
     @ViewBuilder private func section(_ name: String, _ list: [BookRequest]) -> some View {
@@ -156,10 +156,10 @@ struct AllRequestsView: View {
             Section(name) {
                 ForEach(list) { r in
                     Menu {
-                        if r.status != .done { Button { answer(r, .done, nil) } label: { Label("Ya está en la biblioteca", systemImage: "checkmark") } }
-                        if r.status != .refused { Button { reply = ""; refusing = r } label: { Label("No se puede", systemImage: "xmark") } }
-                        if r.status != .pending { Button { answer(r, .pending, nil) } label: { Label("Dejar pendiente", systemImage: "clock") } }
-                        Button { UIPasteboard.general.string = ([r.title] + r.authors).joined(separator: ", ") } label: { Label("Copiar título y autor", systemImage: "doc.on.doc") }
+                        if r.status != .done { Button { answer(r, .done, nil) } label: { Label(tr("Ya está en la biblioteca"), systemImage: "checkmark") } }
+                        if r.status != .refused { Button { reply = ""; refusing = r } label: { Label(tr("No se puede"), systemImage: "xmark") } }
+                        if r.status != .pending { Button { answer(r, .pending, nil) } label: { Label(tr("Dejar pendiente"), systemImage: "clock") } }
+                        Button { UIPasteboard.general.string = ([r.title] + r.authors).joined(separator: ", ") } label: { Label(tr("Copiar título y autor"), systemImage: "doc.on.doc") }
                     } label: { RequestRow(request: { var q = r; q.bookId = nil; return q }()) }
                 }
             }
@@ -186,26 +186,26 @@ struct RecommendSheet: View {
         NavigationStack {
             Form {
                 Section { BookLine(book: book) }
-                if ready, people.isEmpty { Text("No hay nadie más en tu servidor.").foregroundStyle(Color.quiet) }
+                if ready, people.isEmpty { Text(tr("No hay nadie más en tu servidor.")).foregroundStyle(Color.quiet) }
                 if !people.isEmpty {
-                    Section("¿A quién?") {
+                    Section(tr("¿A quién?")) {
                         ForEach(people) { p in
                             Button { chosen = p } label: { HStack { Text(p.username).foregroundStyle(Color.ink); Spacer(); if chosen == p { Image(systemName: "checkmark").foregroundStyle(Color.leaf) } }.contentShape(Rectangle()) }
                                 .accessibilityAddTraits(chosen == p ? .isSelected : [])
                         }
                     }
-                    Section { TextField("Dile por qué, si quieres", text: $note, axis: .vertical).lineLimit(1...5) }
+                    Section { TextField(tr("Dile por qué, si quieres"), text: $note, axis: .vertical).lineLimit(1...5) }
                 }
                 if !problem.isEmpty { Text(problem).foregroundStyle(.red) }
             }
-            .navigationTitle("Recomendar").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(tr("Recomendar")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Enviar") { send() }.disabled(chosen == nil || sending) }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancelar")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(tr("Enviar")) { send() }.disabled(chosen == nil || sending) }
             }
         }
         .presentationDetents([.medium, .large])
-        .task { do { people = try await model.api?.people() ?? []; if people.count == 1 { chosen = people[0] }; ready = true } catch { problem = (error as? APIError)?.status == 404 ? "Tu servidor aún no lo admite." : model.message(error) } }
+        .task { do { people = try await model.api?.people() ?? []; if people.count == 1 { chosen = people[0] }; ready = true } catch { problem = (error as? APIError)?.status == 404 ? tr("Tu servidor aún no lo admite.") : model.message(error) } }
     }
     private func send() {
         guard let p = chosen else { return }
@@ -213,7 +213,7 @@ struct RecommendSheet: View {
         let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
             defer { sending = false }
-            do { try await model.api?.recommend(book.id, to: p.id, note: text.isEmpty ? nil : String(text.prefix(500))); Haptic.done(); model.say("Recomendado a \(p.username)"); dismiss() } catch { problem = model.message(error) }
+            do { try await model.api?.recommend(book.id, to: p.id, note: text.isEmpty ? nil : String(text.prefix(500))); Haptic.done(); model.say(tr("Recomendado a \(p.username)")); dismiss() } catch { problem = model.message(error) }
         }
     }
 }
@@ -230,10 +230,10 @@ struct NoticesView: View {
     var body: some View {
         List {
             Section {
-                Toggle("Avisarme con la app cerrada", isOn: Binding<Bool>(get: { on }, set: { turn($0) })).tint(Color.leaf)
+                Toggle(tr("Avisarme con la app cerrada"), isOn: Binding<Bool>(get: { on }, set: { turn($0) })).tint(Color.leaf)
             } footer: {
-                if refused { Button("Leer no tiene permiso para avisar. Abrir los Ajustes") { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.font(.footnote.weight(.semibold)) }
-                else { Text("Lo mira el propio dispositivo de vez en cuando, así que puede tardar unas horas.") }
+                if refused { Button(tr("Leer no tiene permiso para avisar. Abrir los Ajustes")) { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.font(.footnote.weight(.semibold)) }
+                else { Text(tr("Lo mira el propio dispositivo de vez en cuando, así que puede tardar unas horas.")) }
             }
             .listRowBackground(Color.surface)
             Section {
@@ -246,14 +246,14 @@ struct NoticesView: View {
                         }
                     }.padding(.vertical, 4)
                     Group { if let id = n.bookId { NavigationLink(value: Book(id: id, title: n.title)) { row } } else { row } }
-                        .swipeActions { Button("Quitar", role: .destructive) { remove(n) } }
+                        .swipeActions { Button(tr("Quitar"), role: .destructive) { remove(n) } }
                 }
             }
             .listRowBackground(Color.surface)
         }
         .scrollContentBackground(.hidden).background(Color.page)
-        .overlay { if notifier.box.list.isEmpty { Blank(icon: "bell", title: "Nada nuevo", text: "Aquí verás los libros nuevos de tus autores y series, lo que te recomienden y lo que pediste.") } }
-        .navigationTitle("Avisos")
+        .overlay { if notifier.box.list.isEmpty { Blank(icon: "bell", title: tr("Nada nuevo"), text: tr("Aquí verás los libros nuevos de tus autores y series, lo que te recomienden y lo que pediste.")) } }
+        .navigationTitle(tr("Avisos"))
         .refreshable { await model.lookForNews() }
         .onAppear { unread = Set(notifier.box.list.filter { !$0.read }.map(\.id)); notifier.readAll() }
     }

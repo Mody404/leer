@@ -1,7 +1,7 @@
 import Foundation
 
 private func fold(_ s: String) -> String {
-    s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es")).lowercased()
+    s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Language.locale).lowercased()
 }
 private func words(_ s: String) -> [String] { fold(s).split { !$0.isLetter && !$0.isNumber }.map(String.init) }
 

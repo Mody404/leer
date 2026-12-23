@@ -24,51 +24,50 @@ struct LoginView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Image(systemName: "book.closed.fill").font(.system(size: 26)).foregroundStyle(Color.onLeaf).frame(width: 64, height: 64)
-                    .background(Color.leaf, in: RoundedRectangle(cornerRadius: min(18, Appearance.shared.corners.block), style: .continuous)).accessibilityHidden(true)
-                Text(before.isEmpty ? "Bienvenido a Leer" : "Hola de nuevo").font(.title(size: 36)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                Text("Tu biblioteca, para seguir donde lo dejaste.").foregroundStyle(Color.quiet).padding(.bottom, 8)
-                Button { joining = true } label: { Label("Entrar con un código", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }.buttonStyle(Filled(secondary: true))
-                if model.expired { Text("Tu sesión ha caducado. Vuelve a entrar: lo que has leído y descargado sigue aquí.").font(.subheadline).card() }
+                Fan().padding(.bottom, 10)
+                Text(before.isEmpty ? tr("Bienvenido a Leer") : tr("Hola de nuevo")).font(.title(size: 36)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                Text(tr("Tu biblioteca, para seguir donde lo dejaste.")).foregroundStyle(Color.quiet).padding(.bottom, 8)
+                Button { joining = true } label: { Label(tr("Entrar con un código"), systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }.buttonStyle(Filled(secondary: true))
+                if model.expired { Text(tr("Tu sesión ha caducado. Vuelve a entrar: lo que has leído y descargado sigue aquí.")).font(.subheadline).card() }
                 if before.count > 1 || (before.count == 1 && before.first?.username != username) { accounts }
                 if settled {
                     HStack(spacing: 10) {
                         light
                         Text(server).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 0)
-                        Button("Cambiar") { settled = false; focus = .server }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).accessibilityLabel("Cambiar de servidor")
+                        Button(tr("Cambiar")) { settled = false; focus = .server }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).accessibilityLabel(tr("Cambiar de servidor"))
                     }
                 } else {
-                    field("Servidor") {
+                    field(tr("Servidor")) {
                         HStack {
                             TextField("libros.ejemplo.com", text: $server).keyboardType(.URL).textContentType(.URL).focused($focus, equals: .server)
-                                .submitLabel(.next).onSubmit { focus = .username }.accessibilityLabel("Servidor")
+                                .submitLabel(.next).onSubmit { focus = .username }.accessibilityLabel(tr("Servidor"))
                             light
                         }
                     }
-                    if there == false { Text("Aún no se encuentra un servidor de Leer ahí. Pide la dirección a quien te invitó.").font(.footnote).foregroundStyle(Color.quiet) }
+                    if there == false { Text(tr("Aún no se encuentra un servidor de Leer ahí. Pide la dirección a quien te invitó.")).font(.footnote).foregroundStyle(Color.quiet) }
                 }
-                field("Usuario") {
+                field(tr("Usuario")) {
                     TextField("", text: $username).textContentType(.username).focused($focus, equals: .username)
-                        .submitLabel(.next).onSubmit { focus = shown ? .shownPassword : .password }.accessibilityLabel("Usuario")
+                        .submitLabel(.next).onSubmit { focus = shown ? .shownPassword : .password }.accessibilityLabel(tr("Usuario"))
                 }
-                field("Contraseña") {
+                field(tr("Contraseña")) {
                     HStack {
                         Group {
                             if shown { TextField("", text: $password).focused($focus, equals: .shownPassword) } else { SecureField("", text: $password).focused($focus, equals: .password) }
                         }
-                        .textContentType(.password).submitLabel(.go).onSubmit(enter).accessibilityLabel("Contraseña")
+                        .textContentType(.password).submitLabel(.go).onSubmit(enter).accessibilityLabel(tr("Contraseña"))
                         Button { shown.toggle(); focus = shown ? .shownPassword : .password } label: { Image(systemName: shown ? "eye.slash" : "eye").foregroundStyle(Color.quiet) }
-                            .accessibilityLabel(shown ? "Ocultar la contraseña" : "Ver la contraseña")
+                            .accessibilityLabel(shown ? tr("Ocultar la contraseña") : tr("Ver la contraseña"))
                     }
                 }
                 if !problem.isEmpty { Label(problem, systemImage: "exclamationmark.circle").font(.subheadline).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
-                Button(action: enter) { Group { if busy { ProgressView().tint(Color.onInk) } else { Text("Entrar") } }.frame(maxWidth: .infinity) }
+                Button(action: enter) { Group { if busy { ProgressView().tint(Color.onInk) } else { Text(tr("Entrar")) } }.frame(maxWidth: .infinity) }
                     .buttonStyle(Filled()).disabled(busy || server.isEmpty || username.isEmpty || password.isEmpty).padding(.top, 8)
-                Text("¿No tienes cuenta o has olvidado la contraseña? La persona que lleva el servidor puede crearla o cambiarla.").font(.footnote).foregroundStyle(Color.quiet)
+                Text(tr("¿No tienes cuenta o has olvidado la contraseña? La persona que lleva el servidor puede crearla o cambiarla.")).font(.footnote).foregroundStyle(Color.quiet)
             }
             .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .frame(maxWidth: 420).padding(24).padding(.top, 60).frame(maxWidth: .infinity)
+            .frame(maxWidth: 420).padding(24).padding(.top, 20).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color.page)
@@ -89,7 +88,7 @@ struct LoginView: View {
     /// Whether the server is there, told while it is being written.
     @ViewBuilder private var light: some View {
         if looking { ProgressView().controlSize(.small) }
-        else if there == true { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.leaf).accessibilityLabel("Servidor encontrado") }
+        else if there == true { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.leaf).accessibilityLabel(tr("Servidor encontrado")) }
     }
     private func look() async {
         there = nil; looking = false
@@ -105,7 +104,7 @@ struct LoginView: View {
 
     private var accounts: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Cuentas de este dispositivo").font(.footnote.weight(.medium)).foregroundStyle(Color.quiet)
+            Text(tr("Cuentas de este dispositivo")).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet)
             ForEach(before) { k in
                 Button { server = k.server; username = k.username; password = ""; settled = true; focus = shown ? .shownPassword : .password } label: {
                     HStack(spacing: 12) {
@@ -115,7 +114,7 @@ struct LoginView: View {
                     }
                     .padding(.horizontal, 14).frame(minHeight: 54).background(Color.surface, in: RoundedRectangle(cornerRadius: min(14, Appearance.shared.corners.block))).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).contextMenu { Button(role: .destructive) { keep(before.filter { $0 != k }) } label: { Label("Olvidar esta cuenta", systemImage: "trash") } }
+                .buttonStyle(.plain).contextMenu { Button(role: .destructive) { keep(before.filter { $0 != k }) } label: { Label(tr("Olvidar esta cuenta"), systemImage: "trash") } }
             }
         }
     }
@@ -140,14 +139,14 @@ struct LoginView: View {
                 let k = Known(server: model.lastServer, username: name)
                 keep([k] + before.filter { $0 != k })
             } catch ServerError.invalid {
-                problem = "Esa dirección no es válida. Escríbela así: libros.ejemplo.com"
+                problem = tr("Esa dirección no es válida. Escríbela así: libros.ejemplo.com")
             } catch ServerError.noServer {
                 settled = false
-                problem = "No se encuentra un servidor de Leer en esa dirección. Compruébala, y que tengas conexión."
+                problem = tr("No se encuentra un servidor de Leer en esa dirección. Compruébala, y que tengas conexión.")
             } catch let e as APIError {
                 problem = e.status == 401 && password != password.trimmingCharacters(in: .whitespaces)
-                    ? "Usuario o contraseña incorrectos. La contraseña tiene un espacio al principio o al final." : e.message
-            } catch { problem = "Sin conexión. Comprueba la red e inténtalo de nuevo." }
+                    ? tr("Usuario o contraseña incorrectos. La contraseña tiene un espacio al principio o al final.") : e.message
+            } catch { problem = tr("Sin conexión. Comprueba la red e inténtalo de nuevo.") }
         }
     }
 }

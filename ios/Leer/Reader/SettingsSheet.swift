@@ -16,29 +16,29 @@ struct SettingsSheet: View {
                     themes
                     HStack {
                         Image(systemName: "sun.min").accessibilityHidden(true)
-                        Slider(value: $settings.brightness, in: 0.3...1).accessibilityLabel("Brillo de la página")
+                        Slider(value: $settings.brightness, in: 0.3...1).accessibilityLabel(tr("Brillo de la página"))
                         Image(systemName: "sun.max").accessibilityHidden(true)
                     }
-                    NavigationLink { WarmPage(settings: $settings) } label: { LabeledContent("Luz cálida", value: settings.warm.name) }
+                    NavigationLink { WarmPage(settings: $settings) } label: { LabeledContent(tr("Luz cálida"), value: settings.warm.name) }
                 }
                 if isPDF { pdf } else { text }
                 Section {
-                    NavigationLink("Pasar página") { TurningPage(settings: $settings, isPDF: isPDF) }
-                    NavigationLink("Ayudas para leer") { HelpPage(settings: $settings, isPDF: isPDF) }
+                    NavigationLink(tr("Pasar página")) { TurningPage(settings: $settings, isPDF: isPDF) }
+                    NavigationLink(tr("Ayudas para leer")) { HelpPage(settings: $settings, isPDF: isPDF) }
                     if !isPDF {
-                        Picker("Al pie de la página", selection: $settings.foot) { ForEach(ReaderSettings.Foot.allCases, id: \.self) { Text($0.name).tag($0) } }
+                        Picker(tr("Al pie de la página"), selection: $settings.foot) { ForEach(ReaderSettings.Foot.allCases, id: \.self) { Text($0.name).tag($0) } }
                     }
-                    Toggle("Pantalla siempre encendida", isOn: $settings.awake)
+                    Toggle(tr("Pantalla siempre encendida"), isOn: $settings.awake)
                     // The iPad only turns the screen as the person holds it.
                     if UIDevice.current.userInterfaceIdiom == .phone {
-                        Picker("Giro de la pantalla", selection: $settings.way) { ForEach(ReaderSettings.Way.allCases, id: \.self) { Text($0.name).tag($0) } }
+                        Picker(tr("Giro de la pantalla"), selection: $settings.way) { ForEach(ReaderSettings.Way.allCases, id: \.self) { Text($0.name).tag($0) } }
                     }
                 }
                 Section {
-                    Toggle("Solo para este libro", isOn: $own)
-                } footer: { Text(own ? "Lo que cambies aquí no toca a los demás libros. Al quitarlo, este vuelve a los ajustes de todos." : "Los ajustes son los mismos en todos los libros.") }
+                    Toggle(tr("Solo para este libro"), isOn: $own)
+                } footer: { Text(own ? tr("Lo que cambies aquí no toca a los demás libros. Al quitarlo, este vuelve a los ajustes de todos.") : tr("Los ajustes son los mismos en todos los libros.")) }
             }
-            .navigationTitle("Ajustes de lectura").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(tr("Ajustes de lectura")).navigationBarTitleDisplayMode(.inline)
         }
         .tint(Color.leaf)
         .presentationDetents([.medium, .large])
@@ -53,30 +53,30 @@ struct SettingsSheet: View {
                         .overlay(Circle().strokeBorder(chosen ? Color.ink : Color.gray.opacity(0.35), lineWidth: chosen ? 2.5 : 1))
                 }
                 .buttonStyle(.plain).frame(maxWidth: .infinity)
-                .accessibilityLabel("Tema \(t.name.lowercased())").accessibilityAddTraits(chosen ? .isSelected : [])
+                .accessibilityLabel(tr("Tema \(t.name.lowercased())")).accessibilityAddTraits(chosen ? .isSelected : [])
             }
         }
     }
 
     private var pdf: some View {
         Section {
-            Toggle("Colores del tema en las páginas", isOn: $settings.pdfTint)
-            Toggle("Recortar los márgenes blancos", isOn: $settings.pdfTrim)
-            Toggle("Ver cada página entera", isOn: $settings.wholePages)
-            if UIDevice.current.userInterfaceIdiom == .pad { Toggle("Dos páginas juntas en horizontal", isOn: $settings.pdfPair).disabled(!settings.wholePages) }
+            Toggle(tr("Colores del tema en las páginas"), isOn: $settings.pdfTint)
+            Toggle(tr("Recortar los márgenes blancos"), isOn: $settings.pdfTrim)
+            Toggle(tr("Ver cada página entera"), isOn: $settings.wholePages)
+            if UIDevice.current.userInterfaceIdiom == .pad { Toggle(tr("Dos páginas juntas en horizontal"), isOn: $settings.pdfPair).disabled(!settings.wholePages) }
         }
     }
 
     private var text: some View {
         Section {
-            Stepper(value: $settings.size, in: 0.6...2.6, step: 0.1) { LabeledContent("Tamaño", value: percent(settings.size)) }
-            Picker("Letra", selection: $settings.font) { ForEach(ReaderSettings.fonts, id: \.name) { Text($0.name).tag($0.family) } }
-            Picker("Interlineado", selection: $settings.spacing) {
-                Text("El del libro").tag(Double?.none)
-                ForEach([1.2, 1.4, 1.6, 1.8, 2.0], id: \.self) { (v: Double) in Text(v.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "es")))).tag(Optional(v)) }
+            Stepper(value: $settings.size, in: 0.6...2.6, step: 0.1) { LabeledContent(tr("Tamaño"), value: percent(settings.size)) }
+            Picker(tr("Letra"), selection: $settings.font) { ForEach(ReaderSettings.fonts, id: \.name) { Text($0.name).tag($0.family) } }
+            Picker(tr("Interlineado"), selection: $settings.spacing) {
+                Text(tr("El del libro")).tag(Double?.none)
+                ForEach([1.2, 1.4, 1.6, 1.8, 2.0], id: \.self) { (v: Double) in Text(v.formatted(.number.precision(.fractionLength(1)).locale(Language.locale))).tag(Optional(v)) }
             }
-            Stepper(value: $settings.margins, in: 0.5...2.5, step: 0.25) { LabeledContent("Márgenes", value: percent(settings.margins)) }
-            NavigationLink("Más sobre el texto") { TextPage(settings: $settings) }
+            Stepper(value: $settings.margins, in: 0.5...2.5, step: 0.25) { LabeledContent(tr("Márgenes"), value: percent(settings.margins)) }
+            NavigationLink(tr("Más sobre el texto")) { TextPage(settings: $settings) }
         }
     }
     private func percent(_ v: Double) -> String { "\(Int((v * 100).rounded())) %" }
@@ -110,14 +110,14 @@ private struct ProfileRow: View {
             HStack(spacing: 8) {
                 ForEach(profiles.list) { p in chip(p) }
                 Button { name = ""; naming = true } label: { Image(systemName: "plus").font(.subheadline.weight(.semibold)).frame(width: 40, height: 36).background(Color.soft, in: Capsule()) }
-                    .buttonStyle(.plain).accessibilityLabel("Guardar estos ajustes como perfil")
+                    .buttonStyle(.plain).accessibilityLabel(tr("Guardar estos ajustes como perfil"))
             }
         }
-        .alert("Nuevo perfil", isPresented: $naming) {
-            TextField("Nombre", text: $name)
-            Button("Cancelar", role: .cancel) {}
-            Button("Guardar") { profiles.add(name, settings) }
-        } message: { Text("Guarda los colores, la letra y los espacios de ahora para volver a ponerlos con un toque.") }
+        .alert(tr("Nuevo perfil"), isPresented: $naming) {
+            TextField(tr("Nombre"), text: $name)
+            Button(tr("Cancelar"), role: .cancel) {}
+            Button(tr("Guardar")) { profiles.add(name, settings) }
+        } message: { Text(tr("Guarda los colores, la letra y los espacios de ahora para volver a ponerlos con un toque.")) }
     }
 
     private func chip(_ p: ReadingProfile) -> some View {
@@ -129,10 +129,10 @@ private struct ProfileRow: View {
                 .background(worn ? Color.ink : Color.soft, in: Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Perfil \(p.name)").accessibilityAddTraits(worn ? .isSelected : [])
+        .accessibilityLabel(tr("Perfil \(p.name)")).accessibilityAddTraits(worn ? .isSelected : [])
         .contextMenu {
-            Button { profiles.update(p, settings) } label: { Label("Guardar aquí los ajustes de ahora", systemImage: "square.and.arrow.down") }
-            Button(role: .destructive) { profiles.remove(p) } label: { Label("Quitar perfil", systemImage: "trash") }
+            Button { profiles.update(p, settings) } label: { Label(tr("Guardar aquí los ajustes de ahora"), systemImage: "square.and.arrow.down") }
+            Button(role: .destructive) { profiles.remove(p) } label: { Label(tr("Quitar perfil"), systemImage: "trash") }
         }
     }
 }
@@ -142,24 +142,24 @@ private struct TextPage: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Letra más gruesa", isOn: $settings.bold)
-                Picker("Alineación", selection: $settings.align) { ForEach(ReaderSettings.Align.allCases, id: \.self) { Text($0.name).tag($0) } }
-                Toggle("Partir palabras con guion", isOn: $settings.hyphens)
-                Picker("Columnas", selection: $settings.columns) { ForEach(ReaderSettings.Columns.allCases, id: \.self) { Text($0.name).tag($0) } }.disabled(settings.scroll)
-            } footer: { Text("Las dos columnas se usan cuando la pantalla es lo bastante ancha.") }
-            Section("Más espacio") {
-                room("Entre letras", $settings.letters, 0.5, 0.05)
-                room("Entre palabras", $settings.words, 1, 0.1)
-                room("Entre párrafos", $settings.paragraphs, 2, 0.1)
+                Toggle(tr("Letra más gruesa"), isOn: $settings.bold)
+                Picker(tr("Alineación"), selection: $settings.align) { ForEach(ReaderSettings.Align.allCases, id: \.self) { Text($0.name).tag($0) } }
+                Toggle(tr("Partir palabras con guion"), isOn: $settings.hyphens)
+                Picker(tr("Columnas"), selection: $settings.columns) { ForEach(ReaderSettings.Columns.allCases, id: \.self) { Text($0.name).tag($0) } }.disabled(settings.scroll)
+            } footer: { Text(tr("Las dos columnas se usan cuando la pantalla es lo bastante ancha.")) }
+            Section(tr("Más espacio")) {
+                room(tr("Entre letras"), $settings.letters, 0.5, 0.05)
+                room(tr("Entre palabras"), $settings.words, 1, 0.1)
+                room(tr("Entre párrafos"), $settings.paragraphs, 2, 0.1)
             }
         }
-        .navigationTitle("Texto").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(tr("Texto")).navigationBarTitleDisplayMode(.inline)
     }
     private func room(_ title: String, _ value: Binding<Double>, _ most: Double, _ step: Double) -> some View {
         // Adding tenths leaves crumbs, and zero has a meaning of its own.
         let clean: Binding<Double> = Binding<Double>(get: { value.wrappedValue }, set: { value.wrappedValue = ($0 * 100).rounded() / 100 })
         let now: Double = value.wrappedValue
-        return Stepper(value: clean, in: 0...most, step: step) { LabeledContent(title, value: now == 0 ? "El del libro" : "+\(Int((now * 100).rounded())) %") }
+        return Stepper(value: clean, in: 0...most, step: step) { LabeledContent(title, value: now == 0 ? tr("El del libro") : "+\(Int((now * 100).rounded())) %") }
     }
 }
 
@@ -171,27 +171,27 @@ private struct TurningPage: View {
     var body: some View {
         Form {
             Section {
-                if !isPDF { Toggle("Desplazar en vez de pasar páginas", isOn: $settings.scroll) }
-                Picker("Efecto", selection: $settings.turn) { ForEach(PageTurn.allCases, id: \.self) { Text($0.name).tag($0) } }.disabled(scrolls)
-                Toggle("Vibración suave", isOn: $settings.haptic).disabled(scrolls)
+                if !isPDF { Toggle(tr("Desplazar en vez de pasar páginas"), isOn: $settings.scroll) }
+                Picker(tr("Efecto"), selection: $settings.turn) { ForEach(PageTurn.allCases, id: \.self) { Text($0.name).tag($0) } }.disabled(scrolls)
+                Toggle(tr("Vibración suave"), isOn: $settings.haptic).disabled(scrolls)
             }
             Section {
                 Zones(side: settings.side, oneHand: settings.oneHand)
-                Slider(value: $settings.side, in: 0.15...0.45, step: 0.05).accessibilityLabel("Ancho de los lados")
+                Slider(value: $settings.side, in: 0.15...0.45, step: 0.05).accessibilityLabel(tr("Ancho de los lados"))
                     .accessibilityValue("\(Int((settings.side * 100).rounded())) %")
-                Toggle("Avanzar tocando cualquier lado", isOn: $settings.oneHand)
-            } header: { Text("Dónde tocar") } footer: { Text("Para leer con una mano: deslizar el dedo hacia el otro lado sigue volviendo atrás.") }
+                Toggle(tr("Avanzar tocando cualquier lado"), isOn: $settings.oneHand)
+            } header: { Text(tr("Dónde tocar")) } footer: { Text(tr("Para leer con una mano: deslizar el dedo hacia el otro lado sigue volviendo atrás.")) }
             .disabled(scrolls)
             Section {
-                Toggle("Doble toque para ver los controles", isOn: $settings.doubleTap)
-            } footer: { Text("Sin esto, tocar dos veces seguidas en un lado pasa dos páginas.") }
+                Toggle(tr("Doble toque para ver los controles"), isOn: $settings.doubleTap)
+            } footer: { Text(tr("Sin esto, tocar dos veces seguidas en un lado pasa dos páginas.")) }
             Section {
-                Toggle("Brillo con el dedo en el borde izquierdo", isOn: $settings.edgeLight)
-                Toggle("Marcador al deslizar hacia abajo", isOn: $settings.swipeMark)
-            } header: { Text("Gestos") } footer: { Text("El dedo sube o baja por el borde de la página para cambiar el brillo. Deslizarlo hacia abajo pone un marcador, o lo quita si ya lo había.") }
+                Toggle(tr("Brillo con el dedo en el borde izquierdo"), isOn: $settings.edgeLight)
+                Toggle(tr("Marcador al deslizar hacia abajo"), isOn: $settings.swipeMark)
+            } header: { Text(tr("Gestos")) } footer: { Text(tr("El dedo sube o baja por el borde de la página para cambiar el brillo. Deslizarlo hacia abajo pone un marcador, o lo quita si ya lo había.")) }
             .disabled(scrolls)
         }
-        .navigationTitle("Pasar página").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(tr("Pasar página")).navigationBarTitleDisplayMode(.inline)
     }
 
     private struct Zones: View {
@@ -217,19 +217,19 @@ private struct WarmPage: View {
     var body: some View {
         Form {
             Section {
-                Picker("Luz cálida", selection: $settings.warm) { ForEach(ReaderSettings.Warm.allCases, id: \.self) { Text($0.name).tag($0) } }.pickerStyle(.inline).labelsHidden()
-            } footer: { Text("Quita azul a la página para que canse menos la vista antes de dormir.") }
+                Picker(tr("Luz cálida"), selection: $settings.warm) { ForEach(ReaderSettings.Warm.allCases, id: \.self) { Text($0.name).tag($0) } }.pickerStyle(.inline).labelsHidden()
+            } footer: { Text(tr("Quita azul a la página para que canse menos la vista antes de dormir.")) }
             if settings.warm != .never {
-                Section("Intensidad") { Slider(value: $settings.warmth, in: 0.1...1).accessibilityLabel("Intensidad de la luz cálida") }
+                Section(tr("Intensidad")) { Slider(value: $settings.warmth, in: 0.1...1).accessibilityLabel(tr("Intensidad de la luz cálida")) }
             }
             if settings.warm == .hours {
-                Section("Horas") {
-                    DatePicker("Desde", selection: hour($settings.warmFrom), displayedComponents: .hourAndMinute)
-                    DatePicker("Hasta", selection: hour($settings.warmTo), displayedComponents: .hourAndMinute)
+                Section(tr("Horas")) {
+                    DatePicker(tr("Desde"), selection: hour($settings.warmFrom), displayedComponents: .hourAndMinute)
+                    DatePicker(tr("Hasta"), selection: hour($settings.warmTo), displayedComponents: .hourAndMinute)
                 }
             }
         }
-        .navigationTitle("Luz cálida").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(tr("Luz cálida")).navigationBarTitleDisplayMode(.inline)
     }
     private func hour(_ minutes: Binding<Int>) -> Binding<Date> {
         Binding<Date>(
@@ -245,28 +245,28 @@ private struct HelpPage: View {
     var body: some View {
         Form {
             Section {
-                Picker("Recordar descansar", selection: $settings.rest) {
-                    Text("Nunca").tag(0)
-                    ForEach([15, 20, 30, 45, 60], id: \.self) { (n: Int) in Text("Cada \(n) minutos").tag(n) }
+                Picker(tr("Recordar descansar"), selection: $settings.rest) {
+                    Text(tr("Nunca")).tag(0)
+                    ForEach([15, 20, 30, 45, 60], id: \.self) { (n: Int) in Text(tr("Cada \(n) minutos")).tag(n) }
                 }
-            } footer: { Text("Un aviso breve al pie de la página, sin sonido, para apartar la vista un momento.") }
+            } footer: { Text(tr("Un aviso breve al pie de la página, sin sonido, para apartar la vista un momento.")) }
             if !isPDF { forText }
         }
-        .navigationTitle("Ayudas para leer").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(tr("Ayudas para leer")).navigationBarTitleDisplayMode(.inline)
     }
     private var forText: some View {
         Group {
             Section {
-                Toggle("Regla de lectura", isOn: $settings.ruler)
-                if settings.ruler { Slider(value: $settings.rulerHeight, in: 44...220).accessibilityLabel("Altura de la regla") }
-            } footer: { Text("Una franja clara para no perder la línea. Se mueve arrastrando su tirador, a la derecha de la página.") }
+                Toggle(tr("Regla de lectura"), isOn: $settings.ruler)
+                if settings.ruler { Slider(value: $settings.rulerHeight, in: 44...220).accessibilityLabel(tr("Altura de la regla")) }
+            } footer: { Text(tr("Una franja clara para no perder la línea. Se mueve arrastrando su tirador, a la derecha de la página.")) }
             Section {
-                LabeledContent("Velocidad", value: speed)
-                Slider(value: $settings.scrollSpeed, in: 8...120).accessibilityLabel("Velocidad del avance automático").accessibilityValue(speed)
-            } header: { Text("Avance automático") } footer: {
-                Text(settings.scroll ? "Con los controles a la vista, toca «Avanzar solo». Para pararlo, toca la página." : "Funciona al desplazar en vez de pasar páginas, que se elige en «Pasar página».")
+                LabeledContent(tr("Velocidad"), value: speed)
+                Slider(value: $settings.scrollSpeed, in: 8...120).accessibilityLabel(tr("Velocidad del avance automático")).accessibilityValue(speed)
+            } header: { Text(tr("Avance automático")) } footer: {
+                Text(settings.scroll ? tr("Con los controles a la vista, toca «Avanzar solo». Para pararlo, toca la página.") : tr("Funciona al desplazar en vez de pasar páginas, que se elige en «Pasar página»."))
             }
         }
     }
-    private var speed: String { settings.scrollSpeed < 20 ? "Lenta" : settings.scrollSpeed < 45 ? "Normal" : settings.scrollSpeed < 80 ? "Rápida" : "Muy rápida" }
+    private var speed: String { settings.scrollSpeed < 20 ? tr("Lenta") : settings.scrollSpeed < 45 ? tr("Normal") : settings.scrollSpeed < 80 ? tr("Rápida") : tr("Muy rápida") }
 }

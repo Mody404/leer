@@ -60,7 +60,7 @@ extension Suggestions {
         let rows = zip(new, pages).map { g, list -> [Suggestion] in
             list.filter { b in
                 !ids.contains(b.id) && people.isDisjoint(with: b.authors) && (b.series == nil || (b.volume ?? 1) <= 1) && (tongues.isEmpty || Titles.language(b).map(tongues.contains) ?? true)
-            }.sorted { dice(day, $0.id) < dice(day, $1.id) }.filter { used.insert($0.id).inserted }.prefix(2).map { Suggestion(book: $0, reason: "Aún no has leído \(g)") }
+            }.sorted { dice(day, $0.id) < dice(day, $1.id) }.filter { used.insert($0.id).inserted }.prefix(2).map { Suggestion(book: $0, reason: tr("Aún no has leído \(g)")) }
         }
         return (0..<2).flatMap { n in rows.compactMap { $0.count > n ? $0[n] : nil } }
     }

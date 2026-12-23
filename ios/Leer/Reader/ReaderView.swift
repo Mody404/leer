@@ -26,7 +26,7 @@ struct ReaderView: View {
                 waiting
             }
         }
-        .overlay(alignment: .topLeading) { if model == nil { Button { dismiss() } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel("Cerrar el libro").padding(.leading, 8) } }
+        .overlay(alignment: .topLeading) { if model == nil { Button { dismiss() } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel(tr("Cerrar el libro")).padding(.leading, 8) } }
         .task(id: book.id) { await open() }
     }
 
@@ -34,14 +34,14 @@ struct ReaderView: View {
         VStack(spacing: 20) {
             Cover(book: book, width: 130)
             if locked {
-                Text(problem.isEmpty ? "Este PDF tiene contraseña" : problem).multilineTextAlignment(.center)
-                SecureField("Contraseña del PDF", text: $password).textFieldStyle(.roundedBorder).frame(maxWidth: 280).onSubmit { Task { await open() } }
-                Button("Abrir") { Task { await open() } }.buttonStyle(Filled()).disabled(password.isEmpty)
+                Text(problem.isEmpty ? tr("Este PDF tiene contraseña") : problem).multilineTextAlignment(.center)
+                SecureField(tr("Contraseña del PDF"), text: $password).textFieldStyle(.roundedBorder).frame(maxWidth: 280).onSubmit { Task { await open() } }
+                Button(tr("Abrir")) { Task { await open() } }.buttonStyle(Filled()).disabled(password.isEmpty)
             } else if problem.isEmpty {
                 if let f = downloads.busy[book.id], f > 0 { Meter(value: f).frame(width: 130) } else { ProgressView() }
             } else {
                 Text(problem).multilineTextAlignment(.center)
-                Button(damaged ? "Descargarlo otra vez" : "Volver a intentarlo") { problem = ""; Task { await again() } }.buttonStyle(Filled())
+                Button(damaged ? tr("Descargarlo otra vez") : tr("Volver a intentarlo")) { problem = ""; Task { await again() } }.buttonStyle(Filled())
             }
         }
         .padding(32)
@@ -66,13 +66,13 @@ struct ReaderView: View {
     /// What went wrong while bringing the file.
     private static func explain(_ error: Error) -> String {
         if let e = error as? APIError { return e.message }
-        let full = "No queda espacio en el dispositivo. Libera un poco y prueba otra vez."
+        let full = tr("No queda espacio en el dispositivo. Libera un poco y prueba otra vez.")
         if let e = error as? CocoaError, e.code == .fileWriteOutOfSpace { return full }
-        guard let e = error as? URLError else { return "No se ha podido descargar el libro. Prueba otra vez." }
+        guard let e = error as? URLError else { return tr("No se ha podido descargar el libro. Prueba otra vez.") }
         switch e.code {
         case .cannotWriteToFile, .cannotCreateFile: return full
-        case .timedOut: return "El servidor tarda demasiado en responder. Prueba otra vez."
-        default: return "Sin conexión, y este libro no está descargado."
+        case .timedOut: return tr("El servidor tarda demasiado en responder. Prueba otra vez.")
+        default: return tr("Sin conexión, y este libro no está descargado.")
         }
     }
 
@@ -95,14 +95,14 @@ struct ReaderView: View {
             model = m
         } catch is CancellationError {
         } catch OpenError.locked { locked = true
-        } catch OpenError.wrongPassword { locked = true; problem = "Esa no es la contraseña. Prueba otra vez."
-        } catch OpenError.protected { problem = "Este libro está protegido por la tienda donde se compró (DRM) y solo se abre con su propia aplicación."
+        } catch OpenError.wrongPassword { locked = true; problem = tr("Esa no es la contraseña. Prueba otra vez.")
+        } catch OpenError.protected { problem = tr("Este libro está protegido por la tienda donde se compró (DRM) y solo se abre con su propia aplicación.")
         } catch let e as APIError { problem = e.message
         } catch let e as URLError { problem = Self.explain(e)
         } catch let e as CocoaError where e.code == .fileWriteOutOfSpace { problem = Self.explain(e)
         } catch {
-            if downloads.has(book.id) { damaged = true; problem = "La descarga está dañada."; return }
-            problem = "No se puede abrir este libro. El archivo parece estar dañado."
+            if downloads.has(book.id) { damaged = true; problem = tr("La descarga está dañada."); return }
+            problem = tr("No se puede abrir este libro. El archivo parece estar dañado.")
             // Only the passing copy: trying again brings it afresh.
             downloads.forget(book.id)
         }
@@ -196,10 +196,10 @@ private struct Reading: View {
         if !model.bars, speaks {
             // The page itself takes no touches from VoiceOver, so the controls are reached from here.
             Text(model.foot.isEmpty ? Format.percent(model.progress) : model.foot).font(.caption2).monospacedDigit().foregroundStyle(Color(rgb: model.paper.text).opacity(0.55)).lineLimit(1).padding(.bottom, 4)
-                .accessibilityAddTraits(.isButton).accessibilityHint("Muestra los controles")
+                .accessibilityAddTraits(.isButton).accessibilityHint(tr("Muestra los controles"))
                 .accessibilityAction { model.bars = true }
-                .accessibilityAction(named: Text("Página siguiente")) { model.turn(onward: true) }
-                .accessibilityAction(named: Text("Página anterior")) { model.turn(onward: false) }
+                .accessibilityAction(named: Text(tr("Página siguiente"))) { model.turn(onward: true) }
+                .accessibilityAction(named: Text(tr("Página anterior"))) { model.turn(onward: false) }
         } else if !model.bars, model.pageIsWhole {
             Text(model.foot).font(.caption2).monospacedDigit().foregroundStyle(Color(rgb: model.paper.text).opacity(0.55)).lineLimit(1).padding(.bottom, 4).allowsHitTesting(false)
         }
@@ -225,14 +225,14 @@ private struct Reading: View {
     }
     private func news(_ p: Position) -> some View {
         pill {
-            Button("Has seguido en otro dispositivo. Ir al \(Format.percent(p.progress))") { model.goElsewhere() }
-            Button { model.elsewhere = nil } label: { Image(systemName: "xmark") }.accessibilityLabel("Quedarse aquí")
+            Button(tr("Has seguido en otro dispositivo. Ir al \(Format.percent(p.progress))")) { model.goElsewhere() }
+            Button { model.elsewhere = nil } label: { Image(systemName: "xmark") }.accessibilityLabel(tr("Quedarse aquí"))
         }
     }
     private func back(_ label: String) -> some View {
         pill {
             Button(label) { model.goBack() }
-            Button { model.offersBack = false } label: { Image(systemName: "xmark") }.accessibilityLabel("Quedarse aquí")
+            Button { model.offersBack = false } label: { Image(systemName: "xmark") }.accessibilityLabel(tr("Quedarse aquí"))
         }
     }
     private func pill(@ViewBuilder _ content: () -> some View) -> some View {
@@ -241,13 +241,13 @@ private struct Reading: View {
 
     private var top: some View {
         HStack(spacing: 0) {
-            button("chevron.left", "Cerrar el libro", action: close)
+            button("chevron.left", tr("Cerrar el libro"), action: close)
             Text(model.book.title).font(.subheadline.weight(.semibold)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            button("list.bullet", "Índice") { model.panel = .contents }
-            if model.canListen, let epub = model as? EpubModel { button("speaker.wave.2", "Leer en voz alta") { epub.listen() } }
-            button("magnifyingglass", "Buscar en el libro") { model.panel = .search }
-            button(model.bookmarkHere == nil ? "bookmark" : "bookmark.fill", model.bookmarkHere == nil ? "Añadir marcador" : "Quitar marcador") { model.toggleBookmark() }
-            button("textformat.size", "Ajustes de lectura") { model.panel = .settings }
+            button("list.bullet", tr("Índice")) { model.panel = .contents }
+            if model.canListen, let epub = model as? EpubModel { button("speaker.wave.2", tr("Leer en voz alta")) { epub.listen() } }
+            button("magnifyingglass", tr("Buscar en el libro")) { model.panel = .search }
+            button(model.bookmarkHere == nil ? "bookmark" : "bookmark.fill", model.bookmarkHere == nil ? tr("Añadir marcador") : tr("Quitar marcador")) { model.toggleBookmark() }
+            button("textformat.size", tr("Ajustes de lectura")) { model.panel = .settings }
         }
         .padding(.horizontal, 4).background(.bar)
     }
@@ -259,9 +259,9 @@ private struct Reading: View {
         VStack(spacing: 2) {
             place
             HStack(spacing: 6) {
-                neighbour("backward.end", "Capítulo anterior", model.chapterBehind)
+                neighbour("backward.end", tr("Capítulo anterior"), model.chapterBehind)
                 slider
-                neighbour("forward.end", "Capítulo siguiente", model.chapterAhead)
+                neighbour("forward.end", tr("Capítulo siguiente"), model.chapterAhead)
             }
             if !model.remaining.isEmpty { Text(model.remaining).font(.caption2).foregroundStyle(Color.quiet).lineLimit(1).minimumScaleFactor(0.8) }
         }
@@ -286,7 +286,7 @@ private struct Reading: View {
         }
         .tint(Color.leaf)
         .overlay(alignment: .bottom) { ChapterTicks(chapters: model.chapters) }
-        .accessibilityLabel("Posición en el libro").accessibilityValue("\(Format.percent(model.progress)), \(model.chapter)")
+        .accessibilityLabel(tr("Posición en el libro")).accessibilityValue("\(Format.percent(model.progress)), \(model.chapter)")
     }
     @ViewBuilder private func neighbour(_ icon: String, _ label: String, _ c: ChapterList.Item?) -> some View {
         if model.chapters.items.count > 1 {

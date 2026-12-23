@@ -136,7 +136,7 @@ class ReadingModel: ObservableObject {
 
     private func thinkOfResting() {
         guard UIApplication.shared.applicationState == .active, !ending, rest.tick(minutes: settings.rest, at: Date().timeIntervalSinceReferenceDate) else { return }
-        say("Llevas \(settings.rest) minutos leyendo. Mira un momento a lo lejos.", for: 8)
+        say(tr("Llevas \(settings.rest) minutos leyendo. Mira un momento a lo lejos."), for: 8)
     }
     /// The page says where it is a little after being turned, and the app may be put to sleep before that.
     private func goingAway() {
@@ -299,7 +299,7 @@ class ReadingModel: ObservableObject {
     /// Before going elsewhere in the book, keeps the way back.
     func leave(label: String? = nil) {
         guard let here = currentPlace else { return }
-        trail.leave(here.location, label: label ?? "Volver al \(Format.percent(progress))")
+        trail.leave(here.location, label: label ?? tr("Volver al \(Format.percent(progress))"))
         turnsSinceJump = 0
         offersBack = true
     }
@@ -349,7 +349,7 @@ class ReadingModel: ObservableObject {
     }
     func offerWayBack(_ previous: Position?) {
         guard let previous else { return }
-        trail.leave(previous.location, label: "Has seguido en otro dispositivo. Volver al \(Format.percent(previous.progress))")
+        trail.leave(previous.location, label: tr("Has seguido en otro dispositivo. Volver al \(Format.percent(previous.progress))"))
         turnsSinceJump = 0
         offersBack = true
     }
@@ -357,7 +357,7 @@ class ReadingModel: ObservableObject {
     /// Opened at a certain place, such as a highlight: the way back is to where the reading was.
     func offerWayBack(toReading p: Position?) {
         guard let p, p.progress > 0, !p.finished, !p.location.isEmpty else { return }
-        trail.leave(p.location, label: "Volver al \(Format.percent(p.progress))")
+        trail.leave(p.location, label: tr("Volver al \(Format.percent(p.progress))"))
         turnsSinceJump = 0
         offersBack = true
     }
@@ -379,7 +379,7 @@ class ReadingModel: ObservableObject {
     }
     /// Where in the book a bookmark is, whatever it is called.
     func whereabouts(_ m: Mark) -> String {
-        if case .page(let n) = Place(m.location) { return "Página \(n)" }
+        if case .page(let n) = Place(m.location) { return tr("Página \(n)") }
         return Self.part(of: m.location).map { Format.percent($0) } ?? ""
     }
     /// How far into the book a saved place is, from 0 to 1.
@@ -388,10 +388,10 @@ class ReadingModel: ObservableObject {
         return ((o["locations"] as? [String: Any])?["totalProgression"] as? NSNumber)?.doubleValue
     }
     func toggleBookmark() {
-        if let b = bookmarkHere { remove(b); say("Marcador quitado"); return }
+        if let b = bookmarkHere { remove(b); say(tr("Marcador quitado")); return }
         guard let here = currentPlace else { return }
         put(Mark(bookId: book.id, location: here.location, label: here.label))
-        say("Marcador añadido")
+        say(tr("Marcador añadido"))
     }
     func put(_ m: Mark) {
         changed.insert(m.id)
@@ -429,7 +429,7 @@ class ReadingModel: ObservableObject {
         guard abs(lightHeld) >= 0.02 else { return }
         settings.brightness = min(1, max(0.3, ((settings.brightness + lightHeld) * 50).rounded() / 50))
         lightHeld = 0
-        let text = "Brillo \(Format.percent(settings.brightness))"
+        let text = tr("Brillo \(Format.percent(settings.brightness))")
         toast = text
         Task { [weak self] in try? await Task.sleep(for: .seconds(1)); if self?.toast == text { self?.toast = nil } }
     }
@@ -442,7 +442,7 @@ class ReadingModel: ObservableObject {
     }
     /// Who someone was, from what has been read. What comes later stays unsaid.
     func whoIs(_ selected: String) {
-        guard let name = Self.shortName(selected) else { say("Selecciona solo un nombre"); return }
+        guard let name = Self.shortName(selected) else { say(tr("Selecciona solo un nombre")); return }
         asker?.cancel()
         askedName = name; mentions = []; asking = true
         bars = false
@@ -461,12 +461,12 @@ class ReadingModel: ObservableObject {
     }
     func stopAsking() { asker?.cancel(); asking = false }
     func keepWord(_ selected: String, before: String, after: String) {
-        guard let word = Self.shortName(selected) else { say("Selecciona solo una palabra"); return }
+        guard let word = Self.shortName(selected) else { say(tr("Selecciona solo una palabra")); return }
         let sentence = Passage.sentence(before: before, word, after: after), book = self.book
         Task { [weak self, app] in
             guard let store = app.store else { return }
             await store.addWord(word, sentence: sentence, book: book)
-            self?.say("«\(word)» guardada en tus palabras", for: 3)
+            self?.say(tr("«\(word)» guardada en tus palabras"), for: 3)
         }
     }
 

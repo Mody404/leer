@@ -34,7 +34,7 @@ struct BookView: View {
                 Cover(book: book, width: 168).padding(.top, 8)
                 names
                 if progress > 0 || finished {
-                    VStack(spacing: 6) { Meter(value: finished ? 1 : progress); Text(finished ? "Terminado" : "Leído: \(Format.percent(progress))").font(.footnote).foregroundStyle(Color.quiet)
+                    VStack(spacing: 6) { Meter(value: finished ? 1 : progress); Text(finished ? tr("Terminado") : tr("Leído: \(Format.percent(progress))")).font(.footnote).foregroundStyle(Color.quiet)
                         if let forecast, started { Text(Self.say(forecast)).font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.center) }
                     }.frame(maxWidth: 260)
                 }
@@ -47,7 +47,7 @@ struct BookView: View {
                 OpinionCard(book: book, finished: finished)
                 ReviewsCard(book: book)
                 summaryCard
-                if let e = facts?.work { ExtractCard(title: "Sobre la obra", extract: e) }
+                if let e = facts?.work { ExtractCard(title: tr("Sobre la obra"), extract: e) }
                 if let e = facts?.author { ExtractCard(title: e.title, extract: e, portrait: true) }
                 if series.count > 1 { seriesRow }
                 if !more.isEmpty, let author = book.authors.first { moreRow(author) }
@@ -62,18 +62,18 @@ struct BookView: View {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 wishButton
                 Menu {
-                    Button { Task { await mark(!finished) } } label: { Label(finished ? "Marcar como no leído" : "Marcar como terminado", systemImage: finished ? "arrow.uturn.backward" : "checkmark") }
+                    Button { Task { await mark(!finished) } } label: { Label(finished ? tr("Marcar como no leído") : tr("Marcar como terminado"), systemImage: finished ? "arrow.uturn.backward" : "checkmark") }
                     ListMenu(books: [book])
-                    Button { model.recommending = summary } label: { Label("Recomendar a alguien", systemImage: "paperplane") }
-                    Button { model.reporting = summary } label: { Label("Avisar de un problema", systemImage: "exclamationmark.bubble") }
-                    if model.user?.role == .admin { NavigationLink(value: Managing(id: summary.id)) { Label("Editar el libro", systemImage: "pencil") } }
-                    ShareLink(item: card) { Label("Compartir título y autor", systemImage: "square.and.arrow.up") }
-                    if let file, downloads.has(summary.id) { ShareLink(item: file) { Label("Compartir el archivo", systemImage: "doc") } }
+                    Button { model.recommending = summary } label: { Label(tr("Recomendar a alguien"), systemImage: "paperplane") }
+                    Button { model.reporting = summary } label: { Label(tr("Avisar de un problema"), systemImage: "exclamationmark.bubble") }
+                    if model.user?.role == .admin { NavigationLink(value: Managing(id: summary.id)) { Label(tr("Editar el libro"), systemImage: "pencil") } }
+                    ShareLink(item: card) { Label(tr("Compartir título y autor"), systemImage: "square.and.arrow.up") }
+                    if let file, downloads.has(summary.id) { ShareLink(item: file) { Label(tr("Compartir el archivo"), systemImage: "doc") } }
                 } label: { Image(systemName: "ellipsis.circle") }
-                .accessibilityLabel("Más opciones")
+                .accessibilityLabel(tr("Más opciones"))
             }
         }
-        .confirmationDialog("¿Quitar la descarga?", isPresented: $removing, titleVisibility: .visible) { Button("Quitar descarga", role: .destructive) { downloads.remove(summary.id) } } message: { Text("Podrás volver a descargarlo. Tu progreso y tus subrayados no se borran.") }
+        .confirmationDialog(tr("¿Quitar la descarga?"), isPresented: $removing, titleVisibility: .visible) { Button(tr("Quitar descarga"), role: .destructive) { downloads.remove(summary.id) } } message: { Text(tr("Podrás volver a descargarlo. Tu progreso y tus subrayados no se borran.")) }
         .task(id: model.changes) { await load(); await gather() }
         .whenBack(!problem.isEmpty) { await load() }
         .task(id: online) {
@@ -90,7 +90,7 @@ struct BookView: View {
     }
 
     private var details: String {
-        [book.format.rawValue.uppercased(), book.sizeBytes.map(Format.size), facts?.pages.map { "unas \($0) páginas" }, book.year ?? facts?.year.map(String.init)].compactMap { $0 }.joined(separator: ", ")
+        [book.format.rawValue.uppercased(), book.sizeBytes.map(Format.size), facts?.pages.map { tr("unas \($0) páginas") }, book.year ?? facts?.year.map(String.init)].compactMap { $0 }.joined(separator: ", ")
     }
     /// What the library says of it or, when that is little or nothing, what the publisher does.
     @ViewBuilder private var summaryCard: some View {
@@ -98,7 +98,7 @@ struct BookView: View {
         if mine.count < 120, let s = facts?.summary, s.count > mine.count { SummaryCard(text: s, source: "Apple Books", link: facts?.summaryLink, genres: facts?.genres ?? []) }
         else if !mine.isEmpty { SummaryCard(text: mine, source: nil, link: nil, genres: facts?.genres ?? []) }
     }
-    private var card: String { book.authors.isEmpty ? book.title : "«\(book.title)», de \(book.authors.joined(separator: ", "))" }
+    private var card: String { book.authors.isEmpty ? book.title : tr("«\(book.title)», de \(book.authors.joined(separator: ", "))") }
 
     private var names: some View {
         VStack(spacing: 6) {
@@ -117,7 +117,7 @@ struct BookView: View {
         let big = letters.isAccessibilitySize
         let layout: AnyLayout = big ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
-            Button { model.read(book) } label: { Label(started ? "Continuar" : "Leer", systemImage: "book.fill").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }.buttonStyle(Filled())
+            Button { model.read(book) } label: { Label(started ? tr("Continuar") : tr("Leer"), systemImage: "book.fill").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }.buttonStyle(Filled())
             downloadButton
         }
         .frame(maxWidth: 420)
@@ -133,26 +133,26 @@ struct BookView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(Filled(secondary: true)).accessibilityLabel("Cancelar descarga").accessibilityValue("\(Int(fraction * 100)) %")
+            .buttonStyle(Filled(secondary: true)).accessibilityLabel(tr("Cancelar descarga")).accessibilityValue("\(Int(fraction * 100)) %")
         } else if downloads.has(summary.id) {
-            Button { removing = true } label: { Label("Descargado", systemImage: "checkmark").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }
-                .buttonStyle(Filled(secondary: true)).accessibilityLabel("Quitar descarga")
+            Button { removing = true } label: { Label(tr("Descargado"), systemImage: "checkmark").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }
+                .buttonStyle(Filled(secondary: true)).accessibilityLabel(tr("Quitar descarga"))
         } else {
-            Button { model.keep(book) } label: { Label("Descargar", systemImage: "arrow.down").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }.buttonStyle(Filled(secondary: true))
+            Button { model.keep(book) } label: { Label(tr("Descargar"), systemImage: "arrow.down").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }.buttonStyle(Filled(secondary: true))
         }
     }
 
     private var wishButton: some View {
         let on = model.isWished(summary.id)
         return Button { model.wish(book, !on) } label: { Image(systemName: on ? "bookmark.fill" : "bookmark") }
-            .accessibilityLabel(on ? "Quitar de Quiero leer" : "Añadir a Quiero leer")
+            .accessibilityLabel(on ? tr("Quitar de Quiero leer") : tr("Añadir a Quiero leer"))
     }
 
     private var renewal: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Hay una versión nueva del archivo").font(.headline)
-            Text("La que tienes descargada se cambia cuando la nueva haya llegado entera.").font(.footnote).foregroundStyle(Color.quiet)
-            Button("Descargar la nueva") { model.keepAgain(book) }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).disabled(coming)
+            Text(tr("Hay una versión nueva del archivo")).font(.headline)
+            Text(tr("La que tienes descargada se cambia cuando la nueva haya llegado entera.")).font(.footnote).foregroundStyle(Color.quiet)
+            Button(tr("Descargar la nueva")) { model.keepAgain(book) }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).disabled(coming)
         }
         .card()
     }
@@ -160,14 +160,14 @@ struct BookView: View {
     /// The same title in another file.
     private var copiesCard: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(copies.count == 1 ? "Hay otra copia" : "Hay otras \(copies.count) copias").font(.headline)
+            Text(copies.count == 1 ? tr("Hay otra copia") : tr("Hay otras \(copies.count) copias")).font(.headline)
             ForEach(copies) { b in
                 NavigationLink(value: b) {
                     HStack(spacing: 12) {
                         Image(systemName: b.format == .pdf ? "doc.richtext" : "book").foregroundStyle(Color.quiet).frame(width: 26).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text([b.format.rawValue.uppercased(), b.sizeBytes.map(Format.size), b.year, b.category].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")).foregroundStyle(Color.ink)
-                            if b.finished == true { Text("Leído").font(.footnote).foregroundStyle(Color.quiet) } else if let p = b.progress, p > 0 { Text("Leído: \(Format.percent(p))").font(.footnote).foregroundStyle(Color.quiet) }
+                            if b.finished == true { Text(tr("Leído")).font(.footnote).foregroundStyle(Color.quiet) } else if let p = b.progress, p > 0 { Text(tr("Leído: \(Format.percent(p))")).font(.footnote).foregroundStyle(Color.quiet) }
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet).accessibilityHidden(true)
@@ -189,7 +189,7 @@ struct BookView: View {
             NavigationLink(value: SeriesRoom(name: name)) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) { Text(name).font(.headline).foregroundStyle(Color.ink).multilineTextAlignment(.leading); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet) }
-                    Text("\(read) de \(series.count) leídos").font(.footnote).foregroundStyle(Color.quiet)
+                    Text(tr("\(read) de \(series.count) leídos")).font(.footnote).foregroundStyle(Color.quiet)
                 }
             }
             .buttonStyle(.plain)
@@ -209,7 +209,7 @@ struct BookView: View {
     private func moreRow(_ author: String) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             NavigationLink(value: Shelf(title: author, author: author)) {
-                HStack(spacing: 6) { Text("Más de \(author)").font(.headline).foregroundStyle(Color.ink).multilineTextAlignment(.leading); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet) }
+                HStack(spacing: 6) { Text(tr("Más de \(author)")).font(.headline).foregroundStyle(Color.ink).multilineTextAlignment(.leading); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet) }
             }
             .buttonStyle(.plain)
             shelf { ForEach(more) { b in NavigationLink(value: b) { small(b, number: nil) }.buttonStyle(.plain).bookMenu(b) } }
@@ -227,7 +227,7 @@ struct BookView: View {
         return VStack(alignment: .leading, spacing: 7) {
             Cover(book: b, width: 84)
             Text((number.map { "\($0). " } ?? "") + b.title).font(.caption.weight(here ? .bold : .regular)).foregroundStyle(Color.ink).lineLimit(2).multilineTextAlignment(.leading)
-            if here { Text("Este libro").font(.caption2).foregroundStyle(Color.quiet) } else { ReadState(book: b) }
+            if here { Text(tr("Este libro")).font(.caption2).foregroundStyle(Color.quiet) } else { ReadState(book: b) }
         }
         .frame(width: 84, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -235,20 +235,20 @@ struct BookView: View {
 
     private var alikeRow: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Parecidos a este").font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+            Text(tr("Parecidos a este")).font(.headline).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
             shelf { ForEach(alike) { b in NavigationLink(value: b) { small(b, number: nil) }.buttonStyle(.plain).bookMenu(b) } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private static func say(_ f: Forecast) -> String {
-        let left = f.minutes < 60 ? "Te quedan unos \(f.minutes) minutos" : f.minutes < 90 ? "Te queda alrededor de 1 hora" : "Te quedan unas \(Int((Double(f.minutes) / 60).rounded())) horas"
+        let left = f.minutes < 60 ? tr("Te quedan unos \(f.minutes) minutos") : f.minutes < 90 ? tr("Te queda alrededor de 1 hora") : tr("Te quedan unas \(Int((Double(f.minutes) / 60).rounded())) horas")
         guard let d = f.day else { return left }
         let today = Day.today()
-        if d == today { return left + ". Lo puedes acabar hoy" }
+        if d == today { return tr("\(left). Lo puedes acabar hoy") }
         let p = d.split(separator: "-").compactMap { Int($0) }
         guard p.count == 3, let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: p[0], month: p[1], day: p[2])) else { return left }
-        return left + ". A tu ritmo, lo acabas el " + date.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "es")))
+        return tr("\(left). A tu ritmo, lo acabas el \(date.formatted(.dateTime.day().month(.wide).locale(Language.locale)))")
     }
     private func foresee() async {
         guard started, let store = model.store, let seconds = BookClock.load(user: model.user?.id ?? 0, book: summary.id)?.total else { forecast = nil; return }
@@ -264,7 +264,7 @@ struct BookView: View {
         } catch {
             let answer = error as? APIError, status = answer?.fromServer == true ? answer?.status : nil
             if status == 401 { _ = model.message(error) }
-            else if status == 404 { problem = downloads.has(summary.id) ? "" : "Este libro ya no está en la biblioteca." }
+            else if status == 404 { problem = downloads.has(summary.id) ? "" : tr("Este libro ya no está en la biblioteca.") }
             else if !Task.isCancelled, !downloads.has(summary.id) { problem = model.message(error) }
         }
         let mine = await model.store?.position(summary.id)

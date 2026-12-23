@@ -14,13 +14,13 @@ struct ProfileView: View {
         ScrollView {
             VStack(spacing: 14) {
                 if let p = profile { content(p) } else if !problem.isEmpty {
-                    Blank(icon: "wifi.slash", title: "No se ha podido cargar tu perfil", text: problem) { Button("Reintentar") { Task { await load() } }.buttonStyle(Filled(secondary: true)).padding(.top, 6) }
-                } else { VStack(spacing: 14) { Ghost(height: 130); Ghost(height: 220) }.accessibilityElement(children: .ignore).accessibilityLabel("Cargando") }
+                    Blank(icon: "wifi.slash", title: tr("No se ha podido cargar tu perfil"), text: problem) { Button(tr("Reintentar")) { Task { await load() } }.buttonStyle(Filled(secondary: true)).padding(.top, 6) }
+                } else { VStack(spacing: 14) { Ghost(height: 130); Ghost(height: 220) }.accessibilityElement(children: .ignore).accessibilityLabel(tr("Cargando")) }
             }
             .frame(maxWidth: 620).padding(.horizontal, 20).padding(.bottom, 24).frame(maxWidth: .infinity)
         }
         .background(Color.page)
-        .navigationTitle("Tu perfil de lector")
+        .navigationTitle(tr("Tu perfil de lector"))
         .refreshable { await load() }
         .whenBack(!problem.isEmpty) { await load() }
         .task(id: model.changes) { await load() }
@@ -28,38 +28,40 @@ struct ProfileView: View {
 
     @ViewBuilder private func content(_ p: ReaderProfile) -> some View {
         if p.authors.isEmpty && p.genres.isEmpty {
-            Blank(icon: "person.text.rectangle", title: "Aún no te conozco", text: "Lee un poco o toca «Me gusta» en algún libro, y aquí verás tus gustos.")
+            Blank(icon: "person.text.rectangle", title: tr("Aún no te conozco"), text: tr("Lee un poco o toca «Me gusta» en algún libro, y aquí verás tus gustos."))
         } else {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title(p.kind)).font(.title(size: 28)).fixedSize(horizontal: false, vertical: true)
-                Text(explained(p.kind)).font(.subheadline).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
-            }.card()
+            Painted(tone: Color(rgb: 0x55604B), scene: .hills) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(title(p.kind)).font(.title(size: 32)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                    Text(explained(p.kind)).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                }.padding(22).padding(.bottom, 30).frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        likings("Géneros", Array(p.genres.prefix(5)))
-        likings("Autores", Array(p.authors.prefix(5)))
-        if picking && chosen.isEmpty { Ghost(height: 220).accessibilityLabel("Buscando libros para ti") }
-        row("Elegidos para ti", chosen)
-        row("Para cambiar un poco", different)
+        likings(tr("Géneros"), Array(p.genres.prefix(5)))
+        likings(tr("Autores"), Array(p.authors.prefix(5)))
+        if picking && chosen.isEmpty { Ghost(height: 220).accessibilityLabel(tr("Buscando libros para ti")) }
+        row(tr("Elegidos para ti"), chosen)
+        row(tr("Para cambiar un poco"), different)
     }
 
     private func title(_ k: ReaderProfile.Kind?) -> String {
         switch k {
-        case .series: return "Lo tuyo son las series"
-        case .author(let a): return "Fiel a \(a)"
-        case .genre(let g): return "Lo tuyo: \(g)"
-        case .explorer: return "Siempre con alguien nuevo"
-        case .varied: return "Lees de todo un poco"
-        case nil: return "Empezando a conocerte"
+        case .series: return tr("Lo tuyo son las series")
+        case .author(let a): return tr("Fiel a \(a)")
+        case .genre(let g): return tr("Lo tuyo: \(g)")
+        case .explorer: return tr("Siempre con alguien nuevo")
+        case .varied: return tr("Lees de todo un poco")
+        case nil: return tr("Empezando a conocerte")
         }
     }
     private func explained(_ k: ReaderProfile.Kind?) -> String {
         switch k {
-        case .series: return "Más de la mitad de tus libros son de una serie."
-        case .author: return "Vuelves una y otra vez a sus libros."
-        case .genre: return "Es el género de la mayoría de tus libros."
-        case .explorer: return "Casi nunca repites autor."
-        case .varied: return "Repartes tus lecturas entre varios autores."
-        case nil: return "Con unos pocos libros más podré decirte qué tipo de lector eres."
+        case .series: return tr("Más de la mitad de tus libros son de una serie.")
+        case .author: return tr("Vuelves una y otra vez a sus libros.")
+        case .genre: return tr("Es el género de la mayoría de tus libros.")
+        case .explorer: return tr("Casi nunca repites autor.")
+        case .varied: return tr("Repartes tus lecturas entre varios autores.")
+        case nil: return tr("Con unos pocos libros más podré decirte qué tipo de lector eres.")
         }
     }
 
@@ -69,7 +71,7 @@ struct ProfileView: View {
                 Text(name).font(.headline).accessibilityAddTraits(.isHeader)
                 ForEach(list) { l in
                     VStack(spacing: 6) {
-                        HStack { Text(l.name); Spacer(); Text(l.books == 1 ? "1 libro" : "\(l.books) libros").foregroundStyle(Color.quiet) }.font(.subheadline)
+                        HStack { Text(l.name); Spacer(); Text(l.books == 1 ? tr("1 libro") : tr("\(l.books) libros")).foregroundStyle(Color.quiet) }.font(.subheadline)
                         Meter(value: Double(l.books) / Double(most))
                     }.accessibilityElement(children: .combine)
                 }

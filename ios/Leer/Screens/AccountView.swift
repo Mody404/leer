@@ -21,44 +21,47 @@ struct AccountView: View {
             })
     }
 
+    @ObservedObject private var tongue = Tongue.shared
+
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("Usuario", value: model.user?.username ?? "")
-                    LabeledContent("Servidor", value: model.lastServer)
-                    NavigationLink { LinkDeviceView() } label: { Label("Vincular otro dispositivo", systemImage: "qrcode") }
-                    NavigationLink { PasswordView() } label: { Label("Cambiar la contraseña", systemImage: "key") }
-                    if model.user?.role == .admin { NavigationLink { AdminView() } label: { Label("Administración", systemImage: "slider.horizontal.3") } }
+                    LabeledContent(tr("Usuario"), value: model.user?.username ?? "")
+                    LabeledContent(tr("Servidor"), value: model.lastServer)
+                    NavigationLink { LinkDeviceView() } label: { Label(tr("Vincular otro dispositivo"), systemImage: "qrcode") }
+                    NavigationLink { PasswordView() } label: { Label(tr("Cambiar la contraseña"), systemImage: "key") }
+                    if model.user?.role == .admin { NavigationLink { AdminView() } label: { Label(tr("Administración"), systemImage: "slider.horizontal.3") } }
                 }
                 Section {
-                    NavigationLink { AppearanceView() } label: { Label("Aspecto de la app", systemImage: "paintpalette") }
-                    NavigationLink { NoticesView() } label: { Label("Avisos", systemImage: "bell") }
-                    NavigationLink { BackupView() } label: { Label("Copia de seguridad", systemImage: "arrow.down.doc") }
-                    NavigationLink { GesturesView() } label: { Label("Cómo se usa", systemImage: "hand.tap") }
-                    NavigationLink { NewsView() } label: { Label("Novedades", systemImage: "sparkles") }
+                    NavigationLink { AppearanceView() } label: { Label(tr("Aspecto de la app"), systemImage: "paintpalette") }
+                    NavigationLink { TongueView() } label: { Label(tr("Idioma de la app"), systemImage: "globe") }
+                    NavigationLink { NoticesView() } label: { Label(tr("Avisos"), systemImage: "bell") }
+                    NavigationLink { BackupView() } label: { Label(tr("Copia de seguridad"), systemImage: "arrow.down.doc") }
+                    NavigationLink { GesturesView() } label: { Label(tr("Cómo se usa"), systemImage: "hand.tap") }
+                    NavigationLink { NewsView() } label: { Label(tr("Novedades"), systemImage: "sparkles") }
                 }
                 Section {
-                    Toggle("Datos de los libros en internet", isOn: $online).tint(Color.leaf)
-                } footer: { Text("Al abrir la ficha de un libro o verlo en Descubrir, busca su valoración, su resumen y su autor en Apple Books, Open Library y Wikipedia. Se les envía el título y el autor, nunca quién eres ni lo que lees.") }
+                    Toggle(tr("Datos de los libros en internet"), isOn: $online).tint(Color.leaf)
+                } footer: { Text(tr("Al abrir la ficha de un libro o verlo en Descubrir, busca su valoración, su resumen y su autor en Apple Books, Open Library y Wikipedia. Se les envía el título y el autor, nunca quién eres ni lo que lees.")) }
                 Section {
-                    Toggle("Recordatorio diario", isOn: Binding<Bool>(get: { reminder }, set: { turn($0) })).tint(Color.leaf)
-                    if reminder { DatePicker("Hora", selection: hour, displayedComponents: .hourAndMinute) }
+                    Toggle(tr("Recordatorio diario"), isOn: Binding<Bool>(get: { reminder }, set: { turn($0) })).tint(Color.leaf)
+                    if reminder { DatePicker(tr("Hora"), selection: hour, displayedComponents: .hourAndMinute) }
                 } footer: {
                     if refused {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Leer no tiene permiso para enviar avisos.")
-                            Button("Abrir los Ajustes del dispositivo") { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.font(.footnote.weight(.semibold))
+                            Text(tr("Leer no tiene permiso para enviar avisos."))
+                            Button(tr("Abrir los Ajustes del dispositivo")) { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.font(.footnote.weight(.semibold))
                         }
-                    } else { Text("Un aviso al día para leer un rato. Lo pone el propio dispositivo.") }
+                    } else { Text(tr("Un aviso al día para leer un rato. Lo pone el propio dispositivo.")) }
                 }
                 Section {
-                    Button(leaving ? "Cerrando la sesión…" : "Cerrar sesión", role: .destructive) { leaving = true; Task { await model.signOut() } }.disabled(leaving)
-                } footer: { Text("Tus descargas y tu progreso se quedan guardados en este dispositivo. Para usar otro servidor, cierra sesión y escribe su dirección al entrar.") }
+                    Button(leaving ? tr("Cerrando la sesión…") : tr("Cerrar sesión"), role: .destructive) { leaving = true; Task { await model.signOut() } }.disabled(leaving)
+                } footer: { Text(tr("Tus descargas y tu progreso se quedan guardados en este dispositivo. Para usar otro servidor, cierra sesión y escribe su dirección al entrar.")) }
             }
             .destinations()
-            .navigationTitle("Tu cuenta").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Listo") { dismiss() } }
+            .navigationTitle(tr("Tu cuenta")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button(tr("Listo")) { dismiss() } }
             // The wheel goes by many hours before it stops.
             .task(id: minutes) {
                 guard reminder else { return }
@@ -91,23 +94,23 @@ private struct PasswordView: View {
     var body: some View {
         Form {
             Section {
-                SecureField("Contraseña actual", text: $current).textContentType(.password)
-                SecureField("Contraseña nueva", text: $next).textContentType(.newPassword)
-            } footer: { Text("8 o más caracteres.") }
+                SecureField(tr("Contraseña actual"), text: $current).textContentType(.password)
+                SecureField(tr("Contraseña nueva"), text: $next).textContentType(.newPassword)
+            } footer: { Text(tr("8 o más caracteres.")) }
             Section {
-                Button("Cambiar") { change() }.disabled(changing || current.isEmpty || next.count < 8)
+                Button(tr("Cambiar")) { change() }.disabled(changing || current.isEmpty || next.count < 8)
                 if !answer.isEmpty { Text(answer).font(.subheadline).foregroundStyle(Color.quiet) }
             }
         }
-        .navigationTitle("Cambiar la contraseña").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(tr("Cambiar la contraseña")).navigationBarTitleDisplayMode(.inline)
     }
 
     private func change() {
         changing = true
         Task {
             defer { changing = false }
-            do { try await model.api?.changePassword(current: current, next: next); answer = "Contraseña cambiada"; current = ""; next = ""; Haptic.done() }
-            catch { answer = (error as? APIError)?.message ?? "Sin conexión. Inténtalo de nuevo." }
+            do { try await model.api?.changePassword(current: current, next: next); answer = tr("Contraseña cambiada"); current = ""; next = ""; Haptic.done() }
+            catch { answer = (error as? APIError)?.message ?? tr("Sin conexión. Inténtalo de nuevo.") }
         }
     }
 }

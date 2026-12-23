@@ -160,7 +160,7 @@ public enum Suggestions {
             let others = pool.filter { b in mine(b) == k && seen.insert(b.id).inserted }
             guard let least = s.volumes.min() else {
                 // No numbers to go by: the first by title, and without saying it is the next.
-                if let b = others.filter({ fresh($0) }).min(by: { $0.title.compare($1.title, options: [.numeric, .caseInsensitive]) == .orderedAscending }) { next.append(.init(book: b, reason: "De la serie \(s.name)")) }
+                if let b = others.filter({ fresh($0) }).min(by: { $0.title.compare($1.title, options: [.numeric, .caseInsensitive]) == .orderedAscending }) { next.append(.init(book: b, reason: tr("De la serie \(s.name)"))) }
                 continue
             }
             guard let v = others.compactMap(\.volume).filter({ $0 > least && !s.volumes.contains($0) }).min() else { continue }
@@ -168,11 +168,11 @@ public enum Suggestions {
             if copies.contains(where: { hidden.contains($0.id) }) { continue }
             guard let b = ranked(copies.filter { fresh($0) }).first else { continue }
             let follows = v - (s.volumes.filter { $0 < v }.max() ?? v) <= 1
-            next.append(.init(book: b, reason: follows ? "Sigue la serie \(s.name)" : "De la serie \(s.name), número \(v.formatted(.number.locale(Locale(identifier: "es"))))"))
+            next.append(.init(book: b, reason: follows ? tr("Sigue la serie \(s.name)") : tr("De la serie \(s.name), número \(v.formatted(.number.locale(Language.locale)))")))
         }
         let byAuthor: [[Suggestion]] = shelves.map { s in
             let often = (times[s.author] ?? 0) >= 3
-            return ranked(s.items.filter { open($0) }).map { .init(book: $0, reason: $0.series != nil && $0.volume == 1 ? "Empieza una serie de \(s.author)" : "Más de \(s.author)" + (often ? ", que lees a menudo" : "")) }
+            return ranked(s.items.filter { open($0) }).map { .init(book: $0, reason: $0.series != nil && $0.volume == 1 ? tr("Empieza una serie de \(s.author)") : tr("Más de \(s.author)") + (often ? tr(", que lees a menudo") : "")) }
         }
         func byGenre(_ names: [String], _ pages: [BookPage?], _ reason: (String) -> String) -> [[Suggestion]] {
             zip(names, pages).map { c, r in
@@ -208,15 +208,15 @@ public enum Suggestions {
                 }
             }
         }
-        deal([[next], byAuthor, byGenre(kinds, second) { c in from[c].map { "\(c), como otros de \($0)" } ?? "Porque lees \(c)" }], each: 6)
+        deal([[next], byAuthor, byGenre(kinds, second) { c in from[c].map { tr("\(c), como otros de \($0)") } ?? tr("Porque lees \(c)") }], each: 6)
 
         // Little or nothing to go by: a bit of what there is most of.
         if out.count < 6, left > 0 {
             let most = genres.filter { isGenre($0.name) && !kinds.contains($0.name) && (categories.score[$0.name] ?? 0) >= 0 }.sorted { ($1.count, $0.name) < ($0.count, $1.name) }.prefix(min(6, left)).map(\.name)
             let more = await ask(most.map { (unread(Query(category: $0)), page($0)) }, books)
-            deal([byGenre(most, more) { known.isEmpty ? "Para empezar: \($0)" : "Para variar: \($0)" }], each: 3)
+            deal([byGenre(most, more) { known.isEmpty ? tr("Para empezar: \($0)") : tr("Para variar: \($0)") }], each: 3)
         }
-        if out.isEmpty, known.isEmpty { deal([[newest.filter { open($0) && ($0.progress ?? 0) == 0 && $0.finished != true }.map { .init(book: $0, reason: "Recién llegado a la biblioteca") }]], each: 10) }
+        if out.isEmpty, known.isEmpty { deal([[newest.filter { open($0) && ($0.progress ?? 0) == 0 && $0.finished != true }.map { .init(book: $0, reason: tr("Recién llegado a la biblioteca")) }]], each: 10) }
         return out
     }
 }

@@ -13,8 +13,8 @@ enum Reminder {
         let allowed = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
         guard allowed else { return false }
         let content = UNMutableNotificationContent()
-        content.title = "Un rato de lectura"
-        content.body = "Tu libro te espera donde lo dejaste."
+        content.title = tr("Un rato de lectura")
+        content.body = tr("Tu libro te espera donde lo dejaste.")
         content.sound = .default
         var at = DateComponents()
         at.hour = minutes / 60

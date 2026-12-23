@@ -9,23 +9,23 @@ struct AppearanceView: View {
     @State private var icon: String? = UIApplication.shared.alternateIconName
     @State private var iconProblem = false
 
-    private static let accents: [(name: String, rgb: Int)] = [
-        ("Teja", 0xB4532A), ("Mostaza", 0xC08A1E), ("Oliva", 0x6B7A3A), ("Pino", 0x2F6B47), ("Azul", 0x2C6E9F), ("Violeta", 0x6550A3), ("Frambuesa", 0xA8325A),
-    ]
+    private static var accents: [(name: String, rgb: Int)] { [
+        (tr("Teja"), 0xB4532A), (tr("Mostaza"), 0xC08A1E), (tr("Oliva"), 0x6B7A3A), (tr("Pino"), 0x2F6B47), (tr("Azul"), 0x2C6E9F), (tr("Violeta"), 0x6550A3), (tr("Frambuesa"), 0xA8325A),
+    ] }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Plantillas").font(.headline)
+                Text(tr("Plantillas")).font(.headline)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 14)], spacing: 18) { ForEach(Skin.all) { s in template(s) } }
-                Text("A tu gusto").font(.headline)
+                Text(tr("A tu gusto")).font(.headline)
                 VStack(alignment: .leading, spacing: 18) {
                     accentRow
-                    row("Luz") { Picker("Luz", selection: $look.dark) { Text("Automática").tag(Bool?.none); Text("Día").tag(Optional(false)); Text("Noche").tag(Optional(true)) } }.disabled(look.skin.alwaysDark)
-                    if look.skin.alwaysDark { Text("\(look.skin.name) es siempre oscura.").font(.footnote).foregroundStyle(Color.quiet) }
-                    row("Letra de los títulos") { Picker("Letra de los títulos", selection: $look.face) { ForEach(Face.allCases, id: \.self) { Text($0.name).tag($0) } } }
-                    row("Esquinas") { Picker("Esquinas", selection: $look.corners) { ForEach(Corners.allCases, id: \.self) { Text($0.name).tag($0) } } }
-                    row("Biblioteca") { Picker("Biblioteca", selection: $look.shelf) { ForEach(ShelfLayout.allCases, id: \.self) { Text($0.name).tag($0) } } }
+                    row(tr("Luz")) { Picker(tr("Luz"), selection: $look.dark) { Text(tr("Automática")).tag(Bool?.none); Text(tr("Día")).tag(Optional(false)); Text(tr("Noche")).tag(Optional(true)) } }.disabled(look.skin.alwaysDark)
+                    if look.skin.alwaysDark { Text(tr("\(look.skin.name) es siempre oscura.")).font(.footnote).foregroundStyle(Color.quiet) }
+                    row(tr("Letra de los títulos")) { Picker(tr("Letra de los títulos"), selection: $look.face) { ForEach(Face.allCases, id: \.self) { Text($0.name).tag($0) } } }
+                    row(tr("Esquinas")) { Picker(tr("Esquinas"), selection: $look.corners) { ForEach(Corners.allCases, id: \.self) { Text($0.name).tag($0) } } }
+                    row(tr("Biblioteca")) { Picker(tr("Biblioteca"), selection: $look.shelf) { ForEach(ShelfLayout.allCases, id: \.self) { Text($0.name).tag($0) } } }
                 }
                 .card()
                 if UIApplication.shared.supportsAlternateIcons { icons }
@@ -33,8 +33,8 @@ struct AppearanceView: View {
             .frame(maxWidth: 680).padding(20).frame(maxWidth: .infinity)
         }
         .background(Color.page)
-        .navigationTitle("Aspecto de la app").navigationBarTitleDisplayMode(.inline)
-        .alert("No se ha podido cambiar el icono", isPresented: $iconProblem) { Button("Vale", role: .cancel) {} }
+        .navigationTitle(tr("Aspecto de la app")).navigationBarTitleDisplayMode(.inline)
+        .alert(tr("No se ha podido cambiar el icono"), isPresented: $iconProblem) { Button(tr("Vale"), role: .cancel) {} }
     }
 
     private func template(_ s: Skin) -> some View {
@@ -45,16 +45,16 @@ struct AppearanceView: View {
                 Text(s.name).font(.system(.footnote, design: s.face.design).weight(chosen ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
             }
         }
-        .buttonStyle(.plain).accessibilityLabel("Plantilla \(s.name)").accessibilityAddTraits(chosen ? .isSelected : [])
+        .buttonStyle(.plain).accessibilityLabel(tr("Plantilla \(s.name)")).accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     private var accentRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Color de acento").font(.footnote).foregroundStyle(Color.quiet)
+            Text(tr("Color de acento")).font(.footnote).foregroundStyle(Color.quiet)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], alignment: .leading, spacing: 4) {
-                dot("El de la plantilla", look.skin.light[Skin.Part.leaf.rawValue], chosen: look.accent == nil, mark: "a") { look.accent = nil }
+                dot(tr("El de la plantilla"), look.skin.light[Skin.Part.leaf.rawValue], chosen: look.accent == nil, mark: "a") { look.accent = nil }
                 ForEach(Self.accents, id: \.rgb) { a in dot(a.name, a.rgb, chosen: look.accent == a.rgb, mark: nil) { look.accent = a.rgb } }
-                ColorPicker("Otro color", selection: $picked, supportsOpacity: false).labelsHidden().frame(width: 44, height: 44).accessibilityLabel("Otro color")
+                ColorPicker(tr("Otro color"), selection: $picked, supportsOpacity: false).labelsHidden().frame(width: 44, height: 44).accessibilityLabel(tr("Otro color"))
             }
         }
         .onAppear { if let a = look.accent { picked = Color(rgb: a) } }
@@ -73,7 +73,7 @@ struct AppearanceView: View {
                 .padding(4).overlay(Circle().strokeBorder(chosen ? Color.ink : Color.clear, lineWidth: 2.5))
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel("Acento: \(name)").accessibilityAddTraits(chosen ? .isSelected : [])
+        .buttonStyle(.plain).accessibilityLabel(tr("Acento: \(name)")).accessibilityAddTraits(chosen ? .isSelected : [])
     }
     private static func number(_ c: Color) -> Int {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -89,15 +89,15 @@ struct AppearanceView: View {
     // MARK: The icon
 
     private struct IconLook { var file: String?; var name: String; var page: Int; var book: Int; var line: Int; var leaf: Int }
-    private static let iconLooks: [IconLook] = [
-        IconLook(file: nil, name: "Piedra", page: 0xF2F1EE, book: 0x1C1C1A, line: 0xFFFFFF, leaf: 0x9DAC93),
-        IconLook(file: "IconoNoche", name: "Noche", page: 0x0F1626, book: 0xD9B26A, line: 0x0F1626, leaf: 0x7A5A1E),
-        IconLook(file: "IconoCartel", name: "Cartel", page: 0xF5C83B, book: 0x141414, line: 0xF5C83B, leaf: 0xFF7A5C),
-        IconLook(file: "IconoPapel", name: "Papel", page: 0xF5EEDF, book: 0x8A5A2B, line: 0xFFFBF2, leaf: 0xE9C48F),
-    ]
+    private static var iconLooks: [IconLook] { [
+        IconLook(file: nil, name: tr("Piedra"), page: 0xF2F1EE, book: 0x1C1C1A, line: 0xFFFFFF, leaf: 0x9DAC93),
+        IconLook(file: "IconoNoche", name: tr("Noche"), page: 0x0F1626, book: 0xD9B26A, line: 0x0F1626, leaf: 0x7A5A1E),
+        IconLook(file: "IconoCartel", name: tr("Cartel"), page: 0xF5C83B, book: 0x141414, line: 0xF5C83B, leaf: 0xFF7A5C),
+        IconLook(file: "IconoPapel", name: tr("Papel"), page: 0xF5EEDF, book: 0x8A5A2B, line: 0xFFFBF2, leaf: 0xE9C48F),
+    ] }
     private var icons: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Icono").font(.headline)
+            Text(tr("Icono")).font(.headline)
             HStack(alignment: .top, spacing: 14) {
                 ForEach(Self.iconLooks, id: \.name) { i in
                     let chosen = icon == i.file
@@ -108,7 +108,7 @@ struct AppearanceView: View {
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.plain).accessibilityLabel("Icono \(i.name)").accessibilityAddTraits(chosen ? .isSelected : [])
+                    .buttonStyle(.plain).accessibilityLabel(tr("Icono \(i.name)")).accessibilityAddTraits(chosen ? .isSelected : [])
                 }
             }
         }

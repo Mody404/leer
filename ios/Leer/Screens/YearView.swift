@@ -13,7 +13,7 @@ struct YearView: View {
     @State private var problem = ""
     @State private var picture: Image?
 
-    private static let names = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
+    private static var names: [String] { [tr("Enero"), tr("Febrero"), tr("Marzo"), tr("Abril"), tr("Mayo"), tr("Junio"), tr("Julio"), tr("Agosto"), tr("Septiembre"), tr("Octubre"), tr("Noviembre"), tr("Diciembre")] }
     private var now: Int { Int(Day.today().prefix(4)) ?? year }
     private var ready: Bool { monthsOf == year }
     private var done: Int { ready ? months.reduce(0) { $0 + $1.books.count } : 0 }
@@ -22,11 +22,11 @@ struct YearView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 HStack {
-                    Button { year -= 1 } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel("Año anterior")
+                    Button { year -= 1 } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel(tr("Año anterior"))
                     Spacer()
                     Text(String(year)).font(.title(.title2)).monospacedDigit()
                     Spacer()
-                    Button { year += 1 } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.disabled(year > now).accessibilityLabel("Año siguiente")
+                    Button { year += 1 } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.disabled(year > now).accessibilityLabel(tr("Año siguiente"))
                 }
                 challenge
                 if !problem.isEmpty { Trouble(text: problem) { await load() } }
@@ -35,8 +35,8 @@ struct YearView: View {
             .frame(maxWidth: 620).padding(20).frame(maxWidth: .infinity)
         }
         .background(Color.page)
-        .navigationTitle("Tu año en libros").navigationBarTitleDisplayMode(.inline)
-        .toolbar { if let picture, ready { ShareLink(item: picture, preview: SharePreview("Mi \(String(year)) en libros", image: picture)) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Compartir el año") } }
+        .navigationTitle(tr("Tu año en libros")).navigationBarTitleDisplayMode(.inline)
+        .toolbar { if let picture, ready { ShareLink(item: picture, preview: SharePreview(tr("Mi \(String(year)) en libros"), image: picture)) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel(tr("Compartir el año")) } }
         .refreshable { await load() }
         .whenBack(!problem.isEmpty) { await load() }
         .task(id: "\(year)-\(model.changes)") { goal = model.goal(of: String(year)); await load() }
@@ -46,21 +46,21 @@ struct YearView: View {
         let c = Challenge(year: String(year), goal: goal, done: done, today: Day.today())
         VStack(alignment: .leading, spacing: 12) {
             if goal > 0 {
-                Text(goal == 1 ? "1 libro en \(String(year))" : "\(goal) libros en \(String(year))").font(.title(.title3))
+                Text(goal == 1 ? tr("1 libro en \(String(year))") : tr("\(goal) libros en \(String(year))")).font(.title(.title3))
                 if ready {
                     Meter(value: Double(done) / Double(goal))
-                    HStack { Text("\(done) de \(goal)").monospacedDigit(); Spacer(); if year <= now { Text(c.text) } }.font(.subheadline).foregroundStyle(Color.quiet)
+                    HStack { Text(tr("\(done) de \(goal)")).monospacedDigit(); Spacer(); if year <= now { Text(c.text) } }.font(.subheadline).foregroundStyle(Color.quiet)
                 }
                 if year >= now {
-                    Stepper(value: aim, in: 0...500) { Text("Cambiar el reto").font(.subheadline) }.accessibilityValue("\(goal) libros")
+                    Stepper(value: aim, in: 0...500) { Text(tr("Cambiar el reto")).font(.subheadline) }.accessibilityValue(tr("\(goal) libros"))
                 }
             } else {
-                Text(year >= now ? "¿Cuántos libros quieres leer en \(String(year))?" : "Ese año no te pusiste ningún reto").font(.headline)
+                Text(year >= now ? tr("¿Cuántos libros quieres leer en \(String(year))?") : tr("Ese año no te pusiste ningún reto")).font(.headline)
                 if year >= now {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) { ForEach([6, 12, 24, 52], id: \.self) { n in Chip(text: String(n)) { aim.wrappedValue = n; Haptic.tap() }.accessibilityLabel("\(n) libros") } }
+                        HStack(spacing: 10) { ForEach([6, 12, 24, 52], id: \.self) { n in Chip(text: String(n)) { aim.wrappedValue = n; Haptic.tap() }.accessibilityLabel(tr("\(n) libros")) } }
                     }
-                    Text("Se guarda solo en este dispositivo.").font(.caption).foregroundStyle(Color.quiet)
+                    Text(tr("Se guarda solo en este dispositivo.")).font(.caption).foregroundStyle(Color.quiet)
                 }
             }
         }
@@ -71,11 +71,11 @@ struct YearView: View {
     @ViewBuilder private var finished: some View {
         let some = months.filter { !$0.books.isEmpty }.reversed()
         if some.isEmpty {
-            Blank(icon: "books.vertical", title: year > now ? "Aún no ha empezado" : "Ningún libro terminado", text: year > now ? "" : "Aquí verás los que termines, mes a mes.")
+            Blank(icon: "books.vertical", title: year > now ? tr("Aún no ha empezado") : tr("Ningún libro terminado"), text: year > now ? "" : tr("Aquí verás los que termines, mes a mes."))
         }
         ForEach(Array(some)) { m in
             VStack(alignment: .leading, spacing: 10) {
-                HStack { Text(Self.names[m.id - 1]).font(.headline); Spacer(); Text(m.books.count == 1 ? "1 libro" : "\(m.books.count) libros").font(.footnote).foregroundStyle(Color.quiet) }
+                HStack { Text(Self.names[m.id - 1]).font(.headline); Spacer(); Text(m.books.count == 1 ? tr("1 libro") : tr("\(m.books.count) libros")).font(.footnote).foregroundStyle(Color.quiet) }
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) { ForEach(m.books) { b in NavigationLink(value: b) { Cover(book: b, width: 72) }.buttonStyle(.plain).bookMenu(b) } }.padding(.horizontal, 20).padding(.bottom, 10)
                 }
@@ -114,11 +114,11 @@ struct YearView: View {
                 months = (1...12).map { m in Month(id: m, books: mine.filter { Int($0.day.dropFirst(5).prefix(2)) == m }.map(\.book)) }
                 monthsOf = y
             }
-            problem = error is URLError ? "Sin conexión: puede que falten libros." : model.message(error)
+            problem = error is URLError ? tr("Sin conexión: puede que falten libros.") : model.message(error)
         }
         let books = months.flatMap(\.books)
         guard !books.isEmpty else { picture = nil; return }
-        picture = await RecapPicture.make(title: "Mi \(String(y)) en libros", lines: [books.count == 1 ? "1 libro terminado" : "\(books.count) libros terminados"], books: books)
+        picture = await RecapPicture.make(title: tr("Mi \(String(y)) en libros"), lines: [books.count == 1 ? tr("1 libro terminado") : tr("\(books.count) libros terminados")], books: books)
     }
 }
 
@@ -169,11 +169,11 @@ struct AchievementsView: View {
         List {
             if !problem.isEmpty { Trouble(text: problem) { await load() }.listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
             if all.isEmpty && problem.isEmpty { Section { ForEach(0..<8, id: \.self) { _ in Ghost(height: 40).padding(.vertical, 4) } }.listRowBackground(Color.surface) }
-            if all.contains(where: \.done) { Section("Conseguidos") { ForEach(all.filter(\.done)) { a in row(a) } }.listRowBackground(Color.surface) }
-            if all.contains(where: { !$0.done }) { Section("Por llegar") { ForEach(all.filter { !$0.done }) { a in row(a) } }.listRowBackground(Color.surface) }
+            if all.contains(where: \.done) { Section(tr("Conseguidos")) { ForEach(all.filter(\.done)) { a in row(a) } }.listRowBackground(Color.surface) }
+            if all.contains(where: { !$0.done }) { Section(tr("Por llegar")) { ForEach(all.filter { !$0.done }) { a in row(a) } }.listRowBackground(Color.surface) }
         }
         .scrollContentBackground(.hidden).background(Color.page)
-        .navigationTitle("Logros").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(tr("Logros")).navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .whenBack(!problem.isEmpty) { await load() }
         .task { await load() }
@@ -185,7 +185,7 @@ struct AchievementsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(a.name).font(.callout.weight(.medium)).foregroundStyle(Color.ink)
                 Text(a.detail).font(.footnote).foregroundStyle(Color.quiet)
-                if !a.done && a.have > 0 { HStack(spacing: 10) { Meter(value: Double(a.have) / Double(a.goal)); Text("\(a.have) de \(a.goal)").font(.caption).monospacedDigit().foregroundStyle(Color.quiet) } }
+                if !a.done && a.have > 0 { HStack(spacing: 10) { Meter(value: Double(a.have) / Double(a.goal)); Text(tr("\(a.have) de \(a.goal)")).font(.caption).monospacedDigit().foregroundStyle(Color.quiet) } }
             }
         }
         .padding(.vertical, 4).accessibilityElement(children: .combine)

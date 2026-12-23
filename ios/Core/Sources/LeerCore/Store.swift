@@ -453,7 +453,7 @@ public actor Store {
     public func lists() -> [BookList] { c.lists ?? [] }
     private static func named(_ name: String) -> String {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return n.isEmpty ? "Lista" : String(n.prefix(80))
+        return n.isEmpty ? tr("Lista") : String(n.prefix(80))
     }
     public func createList(_ name: String) -> BookList {
         let l = BookList(name: Self.named(name))

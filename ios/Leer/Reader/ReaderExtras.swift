@@ -17,10 +17,10 @@ struct EpubExtras: View {
     var body: some View {
         VStack(spacing: 10) {
             if model.bars, let image = model.offered {
-                Button { model.picture = image } label: { Label("Ampliar la imagen", systemImage: "arrow.up.left.and.arrow.down.right") }.buttonStyle(Filled())
+                Button { model.picture = image } label: { Label(tr("Ampliar la imagen"), systemImage: "arrow.up.left.and.arrow.down.right") }.buttonStyle(Filled())
             }
             if model.bars, model.scrolls {
-                Button { model.startScrolling() } label: { Label("Avanzar solo", systemImage: "arrow.down.to.line") }.buttonStyle(Filled())
+                Button { model.startScrolling() } label: { Label(tr("Avanzar solo"), systemImage: "arrow.down.to.line") }.buttonStyle(Filled())
             }
             if scroller.running, !model.bars { speed }
             if let voice = model.voice { ListenBar(voice: voice, rate: $model.settings.voiceRate) }
@@ -30,9 +30,9 @@ struct EpubExtras: View {
 
     private var speed: some View {
         HStack(spacing: 4) {
-            icon("minus", "Más despacio") { model.settings.scrollSpeed = max(8, (model.settings.scrollSpeed / 1.2).rounded()) }
-            icon("pause.fill", "Parar el avance") { scroller.stop() }
-            icon("plus", "Más deprisa") { model.settings.scrollSpeed = min(120, (model.settings.scrollSpeed * 1.2).rounded(.up)) }
+            icon("minus", tr("Más despacio")) { model.settings.scrollSpeed = max(8, (model.settings.scrollSpeed / 1.2).rounded()) }
+            icon("pause.fill", tr("Parar el avance")) { scroller.stop() }
+            icon("plus", tr("Más deprisa")) { model.settings.scrollSpeed = min(120, (model.settings.scrollSpeed * 1.2).rounded(.up)) }
         }
         .padding(.horizontal, 8).floating()
     }
@@ -53,7 +53,7 @@ struct QuickBar: View {
             HStack(spacing: 2) {
                 ForEach(HighlightColor.allCases, id: \.self) { c in colour(c) }
                 Divider().frame(height: 26).padding(.horizontal, 4)
-                Button { model.fresh = nil; model.panel = .note(mark) } label: { Label("Nota", systemImage: "square.and.pencil").font(.subheadline.weight(.medium)).padding(.horizontal, 8).frame(minHeight: 44) }
+                Button { model.fresh = nil; model.panel = .note(mark) } label: { Label(tr("Nota"), systemImage: "square.and.pencil").font(.subheadline.weight(.medium)).padding(.horizontal, 8).frame(minHeight: 44) }
             }
             HStack(spacing: 2) { ForEach(styles, id: \.self) { s in style(s) } }
         }
@@ -73,7 +73,7 @@ struct QuickBar: View {
                 .overlay { if on { Image(systemName: "checkmark").foregroundStyle(.white).font(.caption.bold()) } }
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .accessibilityLabel("Color \(c.rawValue)").accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityLabel(tr("Color \(c.rawValue)")).accessibilityAddTraits(on ? .isSelected : [])
     }
     private func style(_ s: HighlightStyle) -> some View {
         let on: Bool = mark.style == s
@@ -86,7 +86,7 @@ struct QuickBar: View {
             StyleSample(style: s, color: mark.color ?? .amarillo).padding(.horizontal, 8).frame(minWidth: 62, minHeight: 40)
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Color.ink : Color.clear, lineWidth: 1.5)).contentShape(Rectangle())
         }
-        .accessibilityLabel("Estilo \(s.name)").accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityLabel(tr("Estilo \(s.name)")).accessibilityAddTraits(on ? .isSelected : [])
     }
     private func change(_ m: Mark) {
         model.put(m)
@@ -130,7 +130,7 @@ struct Ruler: View {
                     y = min(most, max(0, (from ?? top) + d.translation.height))
                 }
                 .onEnded { _ in from = nil })
-            .accessibilityElement().accessibilityLabel("Regla de lectura").accessibilityValue("\(Int(top)) puntos desde arriba")
+            .accessibilityElement().accessibilityLabel(tr("Regla de lectura")).accessibilityValue(tr("\(Int(top)) puntos desde arriba"))
             .accessibilityAdjustableAction { way in
                 let step: CGFloat = way == .increment ? height / 2 : -height / 2
                 y = min(most, max(0, top + step))
@@ -146,45 +146,45 @@ private struct ListenBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            icon("backward.end.fill", "Frase anterior") { voice.previous() }
-            icon(voice.playing ? "pause.fill" : "play.fill", voice.playing ? "Pausar" : "Seguir escuchando", size: 22) { voice.toggle() }
-            icon("forward.end.fill", "Frase siguiente") { voice.next() }
-            Menu { Picker("Velocidad", selection: $rate) { ForEach(Self.rates, id: \.self) { Text(text($0)).tag($0) } } } label: { Text(text(rate)).font(.subheadline.weight(.semibold)).frame(minWidth: 50, minHeight: 44) }.accessibilityLabel("Velocidad \(text(rate))")
+            icon("backward.end.fill", tr("Frase anterior")) { voice.previous() }
+            icon(voice.playing ? "pause.fill" : "play.fill", voice.playing ? tr("Pausar") : tr("Seguir escuchando"), size: 22) { voice.toggle() }
+            icon("forward.end.fill", tr("Frase siguiente")) { voice.next() }
+            Menu { Picker(tr("Velocidad"), selection: $rate) { ForEach(Self.rates, id: \.self) { Text(text($0)).tag($0) } } } label: { Text(text(rate)).font(.subheadline.weight(.semibold)).frame(minWidth: 50, minHeight: 44) }.accessibilityLabel(tr("Velocidad \(text(rate))"))
             timer
             more
-            icon("xmark", "Dejar de escuchar") { voice.stop() }
+            icon("xmark", tr("Dejar de escuchar")) { voice.stop() }
         }
         .padding(.horizontal, 8).floating()
     }
 
     private var timer: some View {
         Menu {
-            Picker("Temporizador", selection: $voice.sleep) {
-                Text("Sin temporizador").tag(Voice.Sleep.off)
-                ForEach([10, 20, 30, 60], id: \.self) { (n: Int) in Text("\(n) minutos").tag(Voice.Sleep.minutes(n)) }
-                Text("Al acabar el capítulo").tag(Voice.Sleep.chapter)
+            Picker(tr("Temporizador"), selection: $voice.sleep) {
+                Text(tr("Sin temporizador")).tag(Voice.Sleep.off)
+                ForEach([10, 20, 30, 60], id: \.self) { (n: Int) in Text(tr("\(n) minutos")).tag(Voice.Sleep.minutes(n)) }
+                Text(tr("Al acabar el capítulo")).tag(Voice.Sleep.chapter)
             }
         } label: { Image(systemName: voice.sleep == .off ? "moon" : "moon.fill").frame(width: 42, height: 44) }
-        .accessibilityLabel("Temporizador")
+        .accessibilityLabel(tr("Temporizador"))
     }
     private var more: some View {
         Menu {
-            Button { voice.onChapter?(true) } label: { Label("Capítulo siguiente", systemImage: "forward") }
-            Button { voice.onChapter?(false) } label: { Label("Capítulo anterior", systemImage: "backward") }
+            Button { voice.onChapter?(true) } label: { Label(tr("Capítulo siguiente"), systemImage: "forward") }
+            Button { voice.onChapter?(false) } label: { Label(tr("Capítulo anterior"), systemImage: "backward") }
             if voice.options.count > 1 {
                 Menu {
-                    Picker("Voz", selection: $voice.chosen) {
-                        Text("La mejor que tengas").tag("")
+                    Picker(tr("Voz"), selection: $voice.chosen) {
+                        Text(tr("La mejor que tengas")).tag("")
                         ForEach(voice.options) { o in Text(o.name).tag(o.id) }
                     }
-                } label: { Label("Voz", systemImage: "person.wave.2") }
+                } label: { Label(tr("Voz"), systemImage: "person.wave.2") }
             }
-            Button { if voice.playing { voice.toggle() }; learning = true } label: { Label(voice.hasNatural ? "Conseguir más voces" : "Conseguir una voz mejor", systemImage: "arrow.down.circle") }
+            Button { if voice.playing { voice.toggle() }; learning = true } label: { Label(voice.hasNatural ? tr("Conseguir más voces") : tr("Conseguir una voz mejor"), systemImage: "arrow.down.circle") }
         } label: { Image(systemName: "ellipsis").frame(width: 42, height: 44) }
-        .accessibilityLabel("Voz y capítulos")
+        .accessibilityLabel(tr("Voz y capítulos"))
         .sheet(isPresented: $learning) { VoicesSheet() }
     }
-    private func text(_ r: Double) -> String { r.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "es"))) + "×" }
+    private func text(_ r: Double) -> String { r.formatted(.number.precision(.fractionLength(0...2)).locale(Language.locale)) + "×" }
     private func icon(_ name: String, _ label: String, size: CGFloat = 16, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: name).font(.system(size: size)).frame(width: 42, height: 50) }.accessibilityLabel(label)
     }
@@ -193,21 +193,21 @@ private struct ListenBar: View {
 /// The good voices come free with the device, but it does not bring them until they are asked for.
 private struct VoicesSheet: View {
     @Environment(\.dismiss) private var dismiss
-    private static let steps = ["Abre los Ajustes del dispositivo.", "Entra en Accesibilidad y busca el apartado de contenido leído en voz alta.", "Toca Voces y después el idioma del libro.", "Elige una voz y descarga la versión «Premium» o «Mejorada».", "Vuelve al libro y toca otra vez Leer en voz alta."]
+    private static var steps: [String] { [tr("Abre los Ajustes del dispositivo."), tr("Entra en Accesibilidad y busca el apartado de contenido leído en voz alta."), tr("Toca Voces y después el idioma del libro."), tr("Elige una voz y descarga la versión «Premium» o «Mejorada»."), tr("Vuelve al libro y toca otra vez Leer en voz alta.")] }
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("Tu dispositivo tiene voces mucho más naturales. Son gratis, pero hay que descargarlas una vez. Leer usará sola la mejor.").foregroundStyle(Color.quiet)
+                    Text(tr("Tu dispositivo tiene voces mucho más naturales. Son gratis, pero hay que descargarlas una vez. Leer usará sola la mejor.")).foregroundStyle(Color.quiet)
                     ForEach(Array(Self.steps.enumerated()), id: \.offset) { i, t in
                         HStack(alignment: .firstTextBaseline, spacing: 12) { Text("\(i + 1)").font(.headline).foregroundStyle(Color.leaf).frame(width: 20); Text(t) }.accessibilityElement(children: .combine)
                     }
-                    Text("Ocupan entre 100 y 500 MB. Mejor con Wi-Fi.").font(.footnote).foregroundStyle(Color.quiet)
+                    Text(tr("Ocupan entre 100 y 500 MB. Mejor con Wi-Fi.")).font(.footnote).foregroundStyle(Color.quiet)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(24)
             }
-            .navigationTitle("Una voz mejor").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Listo") { dismiss() } }
+            .navigationTitle(tr("Una voz mejor")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button(tr("Listo")) { dismiss() } }
         }
         .presentationDetents([.medium, .large])
     }

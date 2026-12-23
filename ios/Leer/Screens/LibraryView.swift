@@ -44,17 +44,17 @@ struct LibraryView: View {
     private var columns: [GridItem] {
         listed ? [GridItem(.adaptive(minimum: 300), spacing: 20, alignment: .leading)] : [GridItem(.adaptive(minimum: look.shelf == .big ? 146 : 98, maximum: width + 26), spacing: 14, alignment: .top)]
     }
-    private static let statuses: [(Status, String)] = [(.all, "Todos"), (.inProgress, "En curso"), (.notStarted, "Sin empezar"), (.finished, "Terminados")]
-    private static let sorts: [(Sort, String)] = [(.title, "Título"), (.author, "Autor"), (.added, "Añadidos hace poco")]
+    private static var statuses: [(Status, String)] { [(.all, tr("Todos")), (.inProgress, tr("En curso")), (.notStarted, tr("Sin empezar")), (.finished, tr("Terminados"))] }
+    private static var sorts: [(Sort, String)] { [(.title, tr("Título")), (.author, tr("Autor")), (.added, tr("Añadidos hace poco"))] }
     private var recents: [String] { model.searches }
 
     var body: some View {
         searched
-            .toolbar { if selecting { Button("Listo") { stopSelecting() } } else { menu } }
+            .toolbar { if selecting { Button(tr("Listo")) { stopSelecting() } } else { menu } }
             .safeAreaInset(edge: .bottom) { if selecting { selectionBar } }
-            .confirmationDialog(chosen.count == 1 ? "¿Marcar 1 libro como terminado?" : "¿Marcar \(chosen.count) libros como terminados?", isPresented: $confirming, titleVisibility: .visible) {
-                Button("Marcar como terminados") { let b = picked; stopSelecting(); Task { await model.markFinished(b) } }
-            } message: { Text("Pasarán a «Terminados».") }
+            .confirmationDialog(chosen.count == 1 ? tr("¿Marcar 1 libro como terminado?") : tr("¿Marcar \(chosen.count) libros como terminados?"), isPresented: $confirming, titleVisibility: .visible) {
+                Button(tr("Marcar como terminados")) { let b = picked; stopSelecting(); Task { await model.markFinished(b) } }
+            } message: { Text(tr("Pasarán a «Terminados».")) }
             .sheet(isPresented: $choosingLetter) { LetterSheet(chosen: letter) { l in choosingLetter = false; query.sort = .title; letter = l; Haptic.tap() } }
             .task(id: typed) {
                 let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -71,7 +71,7 @@ struct LibraryView: View {
 
     private var heading: String {
         if !selecting { return title }
-        return chosen.count == 1 ? "1 elegido" : "\(chosen.count) elegidos"
+        return chosen.count == 1 ? tr("1 elegido") : tr("\(chosen.count) elegidos")
     }
     private var searched: some View {
         shelves
@@ -88,7 +88,7 @@ struct LibraryView: View {
         ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
-                    Picker("Mostrar", selection: $query.status) { ForEach(Self.statuses, id: \.0) { Text($0.1).tag($0.0) } }.pickerStyle(.segmented).id("arriba")
+                    Picker(tr("Mostrar"), selection: $query.status) { ForEach(Self.statuses, id: \.0) { Text($0.1).tag($0.0) } }.pickerStyle(.segmented).id("arriba")
                     chips
                     if offline { offlineNote } else if !problem.isEmpty { Trouble(text: problem) { await load() } }
                     if let total, !loading || !books.isEmpty { Text(count(total)).font(.footnote).foregroundStyle(Color.quiet) }
@@ -98,8 +98,8 @@ struct LibraryView: View {
                         ForEach(books) { s in place(s).onAppear { arrived(at: s.id) } }
                     }
                     .opacity(loading && !offline && loaded != asked && !books.isEmpty ? 0.45 : 1)
-                    if moreFailed { Trouble(text: "No se han podido traer más libros.") { moreFailed = false; await more() } }
-                    else if loading && loaded == asked && !books.isEmpty { ProgressView().frame(maxWidth: .infinity).padding().accessibilityLabel("Cargando") }
+                    if moreFailed { Trouble(text: tr("No se han podido traer más libros.")) { moreFailed = false; await more() } }
+                    else if loading && loaded == asked && !books.isEmpty { ProgressView().frame(maxWidth: .infinity).padding().accessibilityLabel(tr("Cargando")) }
                 }
                 .padding(.horizontal, 20).padding(.bottom, 20)
             }
@@ -108,17 +108,17 @@ struct LibraryView: View {
     }
 
     private func count(_ n: Int) -> String {
-        n == 1 ? "1 libro" : "\(n.formatted(.number.locale(Locale(identifier: "es")))) libros"
+        n == 1 ? tr("1 libro") : tr("\(n.formatted(.number.locale(Language.locale))) libros")
     }
 
     private var menu: some View {
         Menu {
-            Picker("Ver como", selection: $look.shelf) { ForEach(ShelfLayout.allCases, id: \.self) { Label($0.name, systemImage: $0.icon).tag($0) } }
-            Picker("Orden", selection: $query.sort) { ForEach(Self.sorts, id: \.0) { Text($0.1).tag($0.0) } }
-            Button { chosen = [:]; selecting = true } label: { Label("Elegir varios", systemImage: "checkmark.circle") }.disabled(books.isEmpty)
-            if isRoot { Button { model.go(Room.lists, in: .library) } label: { Label("Mis listas", systemImage: "text.badge.plus") } }
+            Picker(tr("Ver como"), selection: $look.shelf) { ForEach(ShelfLayout.allCases, id: \.self) { Label($0.name, systemImage: $0.icon).tag($0) } }
+            Picker(tr("Orden"), selection: $query.sort) { ForEach(Self.sorts, id: \.0) { Text($0.1).tag($0.0) } }
+            Button { chosen = [:]; selecting = true } label: { Label(tr("Elegir varios"), systemImage: "checkmark.circle") }.disabled(books.isEmpty)
+            if isRoot { Button { model.go(Room.lists, in: .library) } label: { Label(tr("Mis listas"), systemImage: "text.badge.plus") } }
         } label: { Image(systemName: "line.3.horizontal.decrease.circle") }
-        .accessibilityLabel("Ordenar y filtrar")
+        .accessibilityLabel(tr("Ordenar y filtrar"))
     }
 
     // MARK: Above the books
@@ -126,17 +126,17 @@ struct LibraryView: View {
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                if let l = letter, query.sort == .title { Chip(text: l == Alphabet.others ? "Desde el final de la Z" : "Desde la \(l)", removes: true) { letter = nil } }
-                if query.sort != .title { Chip(text: "Por " + (query.sort == .author ? "autor" : "fecha"), removes: true) { query.sort = .title } }
+                if let l = letter, query.sort == .title { Chip(text: l == Alphabet.others ? tr("Desde el final de la Z") : tr("Desde la \(l)"), removes: true) { letter = nil } }
+                if query.sort != .title { Chip(text: query.sort == .author ? tr("Por autor") : tr("Por fecha"), removes: true) { query.sort = .title } }
                 if query.status == .finished {
-                    if best { Chip(text: "Mejor valorados", removes: true) { best = false } } else { Chip(text: "Mejor valorados", icon: "star") { best = true } }
+                    if best { Chip(text: tr("Mejor valorados"), removes: true) { best = false } } else { Chip(text: tr("Mejor valorados"), icon: "star") { best = true } }
                 }
                 if isRoot {
-                    NavigationLink(value: Room.genres) { ChipLabel(text: "Géneros", icon: "square.grid.2x2") }.buttonStyle(.plain)
-                    NavigationLink(value: Room.writers) { ChipLabel(text: "Autores y series", icon: "person.2") }.buttonStyle(.plain)
-                    NavigationLink(value: Room.requests) { ChipLabel(text: "Pedir un libro", icon: "text.badge.plus") }.buttonStyle(.plain)
+                    NavigationLink(value: Room.genres) { ChipLabel(text: tr("Géneros"), icon: "square.grid.2x2") }.buttonStyle(.plain)
+                    NavigationLink(value: Room.writers) { ChipLabel(text: tr("Autores y series"), icon: "person.2") }.buttonStyle(.plain)
+                    NavigationLink(value: Room.requests) { ChipLabel(text: tr("Pedir un libro"), icon: "text.badge.plus") }.buttonStyle(.plain)
                 }
-                if !offline, !asked.best, (total ?? 0) > pageSize || letter != nil { Chip(text: "A–Z", icon: "textformat.abc") { choosingLetter = true }.accessibilityLabel("Ir a una letra") }
+                if !offline, !asked.best, (total ?? 0) > pageSize || letter != nil { Chip(text: "A–Z", icon: "textformat.abc") { choosingLetter = true }.accessibilityLabel(tr("Ir a una letra")) }
             }
             .padding(.horizontal, 20)
         }
@@ -144,21 +144,21 @@ struct LibraryView: View {
     }
 
     private var offlineNote: some View {
-        Trouble(text: "No se llega al servidor. Se muestra lo que tienes descargado.") { await load() }
+        Trouble(text: tr("No se llega al servidor. Se muestra lo que tienes descargado.")) { await load() }
     }
 
     @ViewBuilder private var nothing: some View {
-        if asked.best { Blank(icon: "star", title: "Aún no has puntuado ninguno", text: "Las estrellas se ponen en la ficha de cada libro terminado.") }
-        else if !query.text.isEmpty { Blank(icon: "magnifyingglass", title: "Nada con «\(query.text)»", text: offline ? "Solo se ha buscado en tus descargas." : "Prueba con menos palabras, o con el nombre del autor.") { if !offline { NavigationLink(value: Room.asking(query.text)) { Text("Pedir este libro") }.buttonStyle(Filled()) } } }
-        else if query.status != .all { Blank(icon: "books.vertical", title: "No hay libros aquí") { Button("Ver todos") { query.status = .all }.buttonStyle(Filled(secondary: true)) } }
-        else { Blank(icon: "books.vertical", title: "No hay libros aquí") }
+        if asked.best { Blank(icon: "star", title: tr("Aún no has puntuado ninguno"), text: tr("Las estrellas se ponen en la ficha de cada libro terminado.")) }
+        else if !query.text.isEmpty { Blank(icon: "magnifyingglass", title: tr("Nada con «\(query.text)»"), text: offline ? tr("Solo se ha buscado en tus descargas.") : tr("Prueba con menos palabras, o con el nombre del autor.")) { if !offline { NavigationLink(value: Room.asking(query.text)) { Text(tr("Pedir este libro")) }.buttonStyle(Filled()) } } }
+        else if query.status != .all { Blank(icon: "books.vertical", title: tr("No hay libros aquí")) { Button(tr("Ver todos")) { query.status = .all }.buttonStyle(Filled(secondary: true)) } }
+        else { Blank(icon: "books.vertical", title: tr("No hay libros aquí")) }
     }
 
     @ViewBuilder private var suggestions: some View {
         if typed.isEmpty, !recents.isEmpty {
-            Section("Búsquedas recientes") {
+            Section(tr("Búsquedas recientes")) {
                 ForEach(recents, id: \.self) { r in Label(r, systemImage: "clock").foregroundStyle(Color.ink).searchCompletion(r) }
-                Button("Borrar las búsquedas recientes") { model.searches = [] }.font(.footnote).foregroundStyle(Color.quiet)
+                Button(tr("Borrar las búsquedas recientes")) { model.searches = [] }.font(.footnote).foregroundStyle(Color.quiet)
             }
         }
     }
@@ -197,11 +197,11 @@ struct LibraryView: View {
     private func stopSelecting() { selecting = false; chosen = [:] }
     private var selectionBar: some View {
         HStack {
-            Button { model.keepSeries(picked, name: "Tu selección", done: "Descargados"); stopSelecting() } label: { Label("Descargar", systemImage: "arrow.down.circle") }.disabled(downloads.batch != nil)
+            Button { model.keepSeries(picked, name: tr("Tu selección"), done: tr("Descargados")); stopSelecting() } label: { Label(tr("Descargar"), systemImage: "arrow.down.circle") }.disabled(downloads.batch != nil)
             Spacer()
             ListMenu(books: picked)
             Spacer()
-            Button { confirming = true } label: { Label("Terminados", systemImage: "checkmark") }
+            Button { confirming = true } label: { Label(tr("Terminados"), systemImage: "checkmark") }
         }
         .labelStyle(.titleAndIcon).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
         .frame(minHeight: 44).disabled(chosen.isEmpty).padding(.horizontal, 16).padding(.vertical, 6).background(.bar)
@@ -220,7 +220,7 @@ struct LibraryView: View {
 
     @ViewBuilder private func extras(_ b: Book, _ copies: Int) -> some View {
         if let n = stars[b.id], n > 0 { SmallStars(stars: n) }
-        if copies > 1 { Text("\(copies) copias").font(.caption2).foregroundStyle(Color.quiet) }
+        if copies > 1 { Text(tr("\(copies) copias")).font(.caption2).foregroundStyle(Color.quiet) }
     }
 
     private func line(_ b: Book, _ copies: Int) -> some View {
@@ -238,7 +238,7 @@ struct LibraryView: View {
         .accessibilityElement(children: .ignore).accessibilityLabel(b.title).accessibilityValue(spoken(b)).accessibilityAddTraits(.isButton)
     }
     private func spoken(_ b: Book) -> String {
-        if b.finished == true { return "Leído" }
+        if b.finished == true { return tr("Leído") }
         if let p = b.progress, p > 0 { return Format.percent(p) }
         return ""
     }
@@ -284,7 +284,7 @@ struct LibraryView: View {
                 if let spot {
                     stacks = Stacks(spot.items); total = spot.total; page = spot.page; pageSize = spot.pageSize
                     atEnd = (spot.page + 1) * spot.pageSize >= spot.total
-                } else { letter = nil; model.say("No hay libros a partir de ahí"); return }
+                } else { letter = nil; model.say(tr("No hay libros a partir de ahí")); return }
             } else {
                 let first = try await api.books(want.query, page: 0)
                 guard want == asked, !Task.isCancelled else { return }
@@ -353,7 +353,7 @@ struct LibraryView: View {
 private struct SearchBox: ViewModifier {
     @Binding var text: String
     @Binding var open: Bool
-    private let prompt = Text("Título, autor o serie")
+    private var prompt: Text { Text(tr("Título, autor o serie")) }
     init(text: Binding<String>, open: Binding<Bool>) { _text = text; _open = open }
     func body(content: Content) -> some View {
         if #available(iOS 17.0, *) {
@@ -381,13 +381,13 @@ private struct LetterSheet: View {
                                 .background(on ? Color.ink : Color.surface, in: RoundedRectangle(cornerRadius: min(12, Appearance.shared.corners.block)))
                                 .foregroundStyle(on ? Color.onInk : Color.ink)
                         }
-                        .buttonStyle(.plain).accessibilityLabel(l == Alphabet.others ? "Títulos que empiezan por acento o signo" : l)
+                        .buttonStyle(.plain).accessibilityLabel(l == Alphabet.others ? tr("Títulos que empiezan por acento o signo") : l)
                     }
                 }
                 .padding(20)
             }
             .background(Color.page)
-            .navigationTitle("Ir a una letra").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(tr("Ir a una letra")).navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium, .large])
     }
@@ -433,38 +433,36 @@ struct GenresView: View {
                 if !ready && problem.isEmpty { ForEach(0..<10, id: \.self) { _ in Ghost(height: 20).padding(.vertical, 6) } }
                 ForEach(others, id: \.name) { c in
                     NavigationLink(value: Shelf(title: c.name, category: c.name)) {
-                        HStack { Text(c.name).foregroundStyle(Color.ink); Spacer(); Text(c.count.formatted(.number.locale(Locale(identifier: "es")))).monospacedDigit().foregroundStyle(Color.quiet) }
+                        HStack { Text(c.name).foregroundStyle(Color.ink); Spacer(); Text(c.count.formatted(.number.locale(Language.locale))).monospacedDigit().foregroundStyle(Color.quiet) }
                     }
-                    .accessibilityLabel("\(c.name), \(c.count) libros")
+                    .accessibilityLabel(tr("\(c.name), \(c.count) libros"))
                 }
-            } header: { if typed.isEmpty, !kinds.isEmpty, !others.isEmpty { Text("Otras carpetas") } }
+            } header: { if typed.isEmpty, !kinds.isEmpty, !others.isEmpty { Text(tr("Otras carpetas")) } }
             .listRowBackground(Color.surface)
         }
         .scrollContentBackground(.hidden).background(Color.page)
-        .overlay { if ready && shown.isEmpty { Blank(icon: "square.grid.2x2", title: typed.isEmpty ? "La biblioteca no tiene géneros" : "Nada con «\(typed)»") } }
-        .searchable(text: $typed, prompt: Text("Buscar un género"))
-        .navigationTitle("Géneros")
+        .overlay { if ready && shown.isEmpty { Blank(icon: "square.grid.2x2", title: typed.isEmpty ? tr("La biblioteca no tiene géneros") : tr("Nada con «\(typed)»")) } }
+        .searchable(text: $typed, prompt: Text(tr("Buscar un género")))
+        .navigationTitle(tr("Géneros"))
         .whenBack(!problem.isEmpty) { await load() }
         .toolbar {
-            Menu { Picker("Orden de las carpetas", selection: $byCount) { Text("Por nombre").tag(false); Text("Con más libros").tag(true) } } label: { Image(systemName: "arrow.up.arrow.down") }.accessibilityLabel("Ordenar")
+            Menu { Picker(tr("Orden de las carpetas"), selection: $byCount) { Text(tr("Por nombre")).tag(false); Text(tr("Con más libros")).tag(true) } } label: { Image(systemName: "arrow.up.arrow.down") }.accessibilityLabel(tr("Ordenar"))
         }
         .task { if !ready { await load() } }
     }
     private func tile(_ g: Genre, _ n: Int) -> some View {
         // Each link by itself: in a list, a row with several would open them all.
         Button { model.go(GenreRoom(genre: g)) } label: {
-            HStack(spacing: 12) {
-                Image(systemName: g.icon).font(.system(size: 18)).foregroundStyle(Color.leaf).frame(width: 26).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(g.name).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(2).multilineTextAlignment(.leading)
-                    Text(n == 1 ? "1 libro" : "\(n.formatted(.number.locale(Locale(identifier: "es")))) libros").font(.caption).foregroundStyle(Color.quiet)
+            Painted(tone: Color(rgb: g.tone), scene: g.scene) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(g.name).font(.title(.title3)).lineLimit(2).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Text(n == 1 ? tr("1 libro") : tr("\(n.formatted(.number.locale(Language.locale))) libros")).font(.footnote)
                 }
-                Spacer(minLength: 0)
+                .padding(14).frame(maxWidth: .infinity, minHeight: 100, alignment: .leading)
             }
-            .padding(12).frame(maxWidth: .infinity, minHeight: 60)
-            .background(Color.surface, in: RoundedRectangle(cornerRadius: min(14, Appearance.shared.corners.block), style: .continuous)).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityElement(children: .combine)
+        .buttonStyle(Pressed()).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
     }
     private func load() async {
         learned = await Learned.shared.counts()
@@ -486,7 +484,7 @@ struct GenreView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 28) {
-                Toggle("Solo sin empezar", isOn: $unread).tint(Color.leaf)
+                Toggle(tr("Solo sin empezar"), isOn: $unread).tint(Color.leaf)
                 if !problem.isEmpty { Trouble(text: problem) { await load() } }
                 else if !ready { ForEach(0..<3, id: \.self) { _ in GhostRow() } }
                 ForEach(rows, id: \.folder.name) { r in
@@ -495,7 +493,7 @@ struct GenreView: View {
                             NavigationLink(value: Shelf(title: r.folder.name, category: r.folder.name)) {
                                 HStack(spacing: 6) {
                                     Text(r.folder.name).font(.headline).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
-                                    Text(r.folder.count.formatted(.number.locale(Locale(identifier: "es")))).font(.subheadline).foregroundStyle(Color.quiet)
+                                    Text(r.folder.count.formatted(.number.locale(Language.locale))).font(.subheadline).foregroundStyle(Color.quiet)
                                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet).accessibilityHidden(true)
                                 }.frame(minHeight: 36)
                             }.buttonStyle(.plain)
@@ -504,9 +502,9 @@ struct GenreView: View {
                     }
                 }
                 if !learned.isEmpty {
-                    VStack(alignment: .leading, spacing: 14) { Text(rows.isEmpty ? "Los que conocemos" : "En otras carpetas").font(.headline).foregroundStyle(Color.ink); row(learned) }
+                    VStack(alignment: .leading, spacing: 14) { Text(rows.isEmpty ? tr("Los que conocemos") : tr("En otras carpetas")).font(.headline).foregroundStyle(Color.ink); row(learned) }
                 }
-                if ready, learned.isEmpty, rows.allSatisfy({ $0.books.isEmpty }) { Blank(icon: genre.icon, title: "Nada por aquí", text: unread ? "Ya has empezado todos." : "") }
+                if ready, learned.isEmpty, rows.allSatisfy({ $0.books.isEmpty }) { Blank(icon: genre.icon, title: tr("Nada por aquí"), text: unread ? tr("Ya has empezado todos.") : "") }
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
         }
@@ -558,7 +556,7 @@ struct WritersView: View {
                 Section {
                     NavigationLink(value: Shelf(title: w.name, author: w.name)) { Text(w.name).font(.body.weight(.medium)).foregroundStyle(Color.ink) }
                     ForEach(w.series, id: \.self) { s in
-                        NavigationLink(value: SeriesRoom(name: s)) { Label(s, systemImage: "square.stack").font(.subheadline).foregroundStyle(Color.quiet) }.accessibilityLabel("Serie \(s)")
+                        NavigationLink(value: SeriesRoom(name: s)) { Label(s, systemImage: "square.stack").font(.subheadline).foregroundStyle(Color.quiet) }.accessibilityLabel(tr("Serie \(s)"))
                     }
                 }
                 .listRowBackground(Color.surface)
@@ -568,9 +566,9 @@ struct WritersView: View {
             else if loading { ForEach(0..<(writers.isEmpty ? 8 : 1), id: \.self) { _ in Ghost(height: 20).padding(.vertical, 6).listRowBackground(Color.surface) } }
         }
         .scrollContentBackground(.hidden).background(Color.page)
-        .overlay { if writers.isEmpty && !loading && problem.isEmpty && loaded != nil { Blank(icon: "person.2", title: text.isEmpty ? "No hay autores" : "Nada con «\(text)»") } }
-        .searchable(text: $typed, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Autor o serie")).autocorrectionDisabled()
-        .navigationTitle("Autores y series")
+        .overlay { if writers.isEmpty && !loading && problem.isEmpty && loaded != nil { Blank(icon: "person.2", title: text.isEmpty ? tr("No hay autores") : tr("Nada con «\(text)»")) } }
+        .searchable(text: $typed, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(tr("Autor o serie"))).autocorrectionDisabled()
+        .navigationTitle(tr("Autores y series"))
         .whenBack(!problem.isEmpty) { problem = ""; if loaded == text { await more() } else { await start() } }
         .task(id: typed) {
             let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -623,7 +621,7 @@ struct SeriesView: View {
                     ForEach(Array(books.enumerated()), id: \.element.id) { i, b in
                         NavigationLink(value: b) { SeriesLine(number: i + 1, book: b) }.buttonStyle(.plain).bookMenu(b)
                     }
-                } else if ready { Blank(icon: "square.stack", title: "No hay libros de esta serie") } else if problem.isEmpty { ForEach(0..<5, id: \.self) { _ in Ghost(height: 72) } }
+                } else if ready { Blank(icon: "square.stack", title: tr("No hay libros de esta serie")) } else if problem.isEmpty { ForEach(0..<5, id: \.self) { _ in Ghost(height: 72) } }
             }
             .frame(maxWidth: 680).padding(20).frame(maxWidth: .infinity)
         }
@@ -654,7 +652,7 @@ struct SeriesLine: View {
                 ReadState(book: book).frame(maxWidth: 180, alignment: .leading)
             }
             Spacer(minLength: 0)
-            if downloads.has(book.id) { Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.quiet).accessibilityLabel("Descargado") }
+            if downloads.has(book.id) { Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.quiet).accessibilityLabel(tr("Descargado")) }
         }
         .contentShape(Rectangle())
     }
@@ -671,17 +669,17 @@ struct SeriesDownload: View {
         if let b = downloads.batch, Series.isSame(b.name, name) {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Descargando \(min(b.done + 1, b.total)) de \(b.total)").font(.subheadline.weight(.medium)).monospacedDigit()
+                    Text(tr("Descargando \(min(b.done + 1, b.total)) de \(b.total)")).font(.subheadline.weight(.medium)).monospacedDigit()
                     Meter(value: (Double(b.done) + current) / Double(max(1, b.total)))
                 }
-                Button("Cancelar") { downloads.cancelBatch() }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                Button(tr("Cancelar")) { downloads.cancelBatch() }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
             }
             .card()
         } else if missing.isEmpty {
-            Label("Serie descargada", systemImage: "checkmark").font(.footnote).foregroundStyle(Color.quiet)
+            Label(tr("Serie descargada"), systemImage: "checkmark").font(.footnote).foregroundStyle(Color.quiet)
         } else {
             Button { model.keepSeries(books, name: name) } label: {
-                Label(missing.count == books.count ? "Descargar la serie" : missing.count == 1 ? "Descargar el que falta" : "Descargar los \(missing.count) que faltan", systemImage: "arrow.down").frame(maxWidth: .infinity)
+                Label(missing.count == books.count ? tr("Descargar la serie") : missing.count == 1 ? tr("Descargar el que falta") : tr("Descargar los \(missing.count) que faltan"), systemImage: "arrow.down").frame(maxWidth: .infinity)
             }
             .buttonStyle(Filled(secondary: true)).disabled(downloads.batch != nil)
         }

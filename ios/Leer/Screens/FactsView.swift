@@ -71,7 +71,7 @@ struct ThumbButtons: View {
         let on = model.thumbs[book.id] == up
         let icon = up ? "hand.thumbsup" : "hand.thumbsdown"
         return Button { model.like(book, up) } label: {
-            Label(up ? "Me gusta" : "No me gusta", systemImage: on ? icon + ".fill" : icon)
+            Label(up ? tr("Me gusta") : tr("No me gusta"), systemImage: on ? icon + ".fill" : icon)
                 .font(.subheadline.weight(on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
                 .foregroundStyle(on ? Color.leaf : Color.quiet).padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
         }
@@ -83,8 +83,8 @@ struct ThumbMenu: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
         let now = model.thumbs[book.id]
-        Button { model.like(book, true) } label: { Label(now == true ? "Quitar «Me gusta»" : "Me gusta", systemImage: now == true ? "hand.thumbsup.fill" : "hand.thumbsup") }
-        Button { model.like(book, false) } label: { Label(now == false ? "Quitar «No me gusta»" : "No me gusta", systemImage: now == false ? "hand.thumbsdown.fill" : "hand.thumbsdown") }
+        Button { model.like(book, true) } label: { Label(now == true ? tr("Quitar «Me gusta»") : tr("Me gusta"), systemImage: now == true ? "hand.thumbsup.fill" : "hand.thumbsup") }
+        Button { model.like(book, false) } label: { Label(now == false ? tr("Quitar «No me gusta»") : tr("No me gusta"), systemImage: now == false ? "hand.thumbsdown.fill" : "hand.thumbsdown") }
     }
 }
 
@@ -99,16 +99,16 @@ struct ScoresRow: View {
         }
     }
     private func one(_ s: Score) -> some View {
-        let n = s.stars.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "es"))), votes = s.votes.formatted(.number.locale(Locale(identifier: "es")))
+        let n = s.stars.formatted(.number.precision(.fractionLength(1)).locale(Language.locale)), votes = s.votes.formatted(.number.locale(Language.locale))
         return Button { if let u = s.link.flatMap(URL.init(string:)) { openURL(u) } } label: {
             VStack(spacing: 2) {
                 HStack(spacing: 5) { Text(n).font(.title3.weight(.semibold)).foregroundStyle(Color.ink); Image(systemName: "star.fill").font(.footnote).foregroundStyle(Color.leaf) }
-                Text(s.votes == 1 ? "\(s.source), 1 voto" : "\(s.source), \(votes) votos").font(.caption).foregroundStyle(Color.quiet)
+                Text(s.votes == 1 ? tr("\(s.source), 1 voto") : tr("\(s.source), \(votes) votos")).font(.caption).foregroundStyle(Color.quiet)
             }
             .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(s.link == nil)
-        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityLabel("\(n) de 5 en \(s.source), \(votes) votos")
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityLabel(tr("\(n) de 5 en \(s.source), \(votes) votos"))
     }
 }
 
@@ -120,7 +120,7 @@ private struct Folded: View {
     private var long: Bool { text.count > lines * 45 || text.filter { $0 == "\n" }.count >= lines }
     var body: some View {
         Text(text).font(.system(.body, design: .serif)).lineSpacing(4).lineLimit(open || !long ? nil : lines).textSelection(.enabled)
-        if long { Button(open ? "Ver menos" : "Ver más") { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } }.font(.subheadline.weight(.semibold)).frame(minHeight: 36) }
+        if long { Button(open ? tr("Ver menos") : tr("Ver más")) { withAnimation(.easeOut(duration: 0.2)) { open.toggle() } }.font(.subheadline.weight(.semibold)).frame(minHeight: 36) }
     }
 }
 
@@ -131,7 +131,7 @@ struct SummaryCard: View {
     let genres: [String]
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Resumen").font(.headline)
+            Text(tr("Resumen")).font(.headline)
             Folded(text: text, lines: 9)
             if !genres.isEmpty { Text(genres.prefix(3).joined(separator: ", ")).font(.footnote).foregroundStyle(Color.quiet) }
             if let source { Origin(name: source, link: link) }
@@ -163,7 +163,7 @@ private struct Origin: View {
     let name: String
     let link: String?
     var body: some View {
-        if let u = link.flatMap(URL.init(string:)) { Link("De \(name)", destination: u).font(.footnote).foregroundStyle(Color.quiet).underline().frame(minHeight: 32) }
-        else { Text("De \(name)").font(.footnote).foregroundStyle(Color.quiet) }
+        if let u = link.flatMap(URL.init(string:)) { Link(tr("De \(name)"), destination: u).font(.footnote).foregroundStyle(Color.quiet).underline().frame(minHeight: 32) }
+        else { Text(tr("De \(name)")).font(.footnote).foregroundStyle(Color.quiet) }
     }
 }

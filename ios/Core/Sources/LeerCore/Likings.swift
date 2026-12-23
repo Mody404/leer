@@ -6,28 +6,28 @@ public enum Genre: String, Codable, CaseIterable, Sendable, Identifiable {
     public var id: String { rawValue }
     public var name: String {
         switch self {
-        case .negra: return "Novela negra"
-        case .suspense: return "Suspense"
-        case .fantasia: return "Fantasía"
-        case .cienciaFiccion: return "Ciencia ficción"
-        case .terror: return "Terror"
-        case .romantica: return "Romántica"
-        case .historica: return "Novela histórica"
-        case .narrativa: return "Narrativa"
-        case .clasicos: return "Clásicos"
-        case .aventuras: return "Aventuras"
-        case .juvenil: return "Juvenil"
-        case .infantil: return "Infantil"
-        case .humor: return "Humor"
-        case .poesia: return "Poesía"
-        case .comic: return "Cómic"
-        case .biografia: return "Biografías"
-        case .historia: return "Historia"
-        case .ciencia: return "Ciencia"
-        case .ensayo: return "Ensayo"
-        case .crecimiento: return "Crecimiento personal"
-        case .viajes: return "Viajes"
-        case .cocina: return "Cocina"
+        case .negra: return tr("Novela negra")
+        case .suspense: return tr("Suspense")
+        case .fantasia: return tr("Fantasía")
+        case .cienciaFiccion: return tr("Ciencia ficción")
+        case .terror: return tr("Terror")
+        case .romantica: return tr("Romántica")
+        case .historica: return tr("Novela histórica")
+        case .narrativa: return tr("Narrativa")
+        case .clasicos: return tr("Clásicos")
+        case .aventuras: return tr("Aventuras")
+        case .juvenil: return tr("Juvenil")
+        case .infantil: return tr("Infantil")
+        case .humor: return tr("Humor")
+        case .poesia: return tr("Poesía")
+        case .comic: return tr("Cómic")
+        case .biografia: return tr("Biografías")
+        case .historia: return tr("Historia")
+        case .ciencia: return tr("Ciencia")
+        case .ensayo: return tr("Ensayo")
+        case .crecimiento: return tr("Crecimiento personal")
+        case .viajes: return tr("Viajes")
+        case .cocina: return tr("Cocina")
         }
     }
     /// Without accents or capitals. The longer ones go first, and what one has taken is not there for the next: "ciencia ficcion" is not science.
@@ -65,12 +65,12 @@ public enum Mood: String, Codable, CaseIterable, Sendable, Identifiable {
     public var id: String { rawValue }
     public var name: String {
         switch self {
-        case .short: return "Algo corto"
-        case .gripping: return "Que enganche"
-        case .light: return "Ligero"
-        case .moving: return "Que emocione"
-        case .thinking: return "Para pensar"
-        case .learning: return "Para aprender"
+        case .short: return tr("Algo corto")
+        case .gripping: return tr("Que enganche")
+        case .light: return tr("Ligero")
+        case .moving: return tr("Que emocione")
+        case .thinking: return tr("Para pensar")
+        case .learning: return tr("Para aprender")
         }
     }
     public var genres: Set<Genre> {
@@ -93,7 +93,7 @@ public enum Mood: String, Codable, CaseIterable, Sendable, Identifiable {
 public enum Length: String, Codable, CaseIterable, Sendable, Identifiable {
     case short, medium, long
     public var id: String { rawValue }
-    public var name: String { self == .short ? "Cortos, hasta 250 páginas" : self == .medium ? "Normales" : "Largos, más de 450 páginas" }
+    public var name: String { self == .short ? tr("Cortos, hasta 250 páginas") : self == .medium ? tr("Normales") : tr("Largos, más de 450 páginas") }
     static func of(pages: Int) -> Length { pages <= 250 ? .short : pages <= 450 ? .medium : .long }
 }
 
@@ -135,9 +135,9 @@ extension Suggestions {
         let l = tastes.likings ?? Likings()
         func unread(_ q: Query) -> Query { var q = q; q.status = .notStarted; return q }
         func some(_ n: Int, _ salt: String) -> Int { Int(dice(day, salt) % UInt64(max(1, (n + 59) / 60))) }
-        var asked: [(query: Query, page: Int, reason: String?)] = l.authors.prefix(4).map { (unread(Query(author: $0)), 0, "Elegiste a \($0)") }
+        var asked: [(query: Query, page: Int, reason: String?)] = l.authors.prefix(4).map { (unread(Query(author: $0)), 0, tr("Elegiste a \($0)")) }
         let shelves = h.genres.filter { c in let k = Genre.of(c.name); return !k.isDisjoint(with: l.genres) && !l.avoids(k) }.sorted { dice(day, $0.name) < dice(day, $1.name) }
-        asked += shelves.prefix(4).map { (unread(Query(category: $0.name)), some($0.count, $0.name), "Porque te gusta \($0.name)") }
+        asked += shelves.prefix(4).map { (unread(Query(category: $0.name)), some($0.count, $0.name), tr("Porque te gusta \($0.name)")) }
         let total = h.genres.reduce(0) { $0 + $1.count }
         var pages = Set<Int>()
         for n in 0..<3 where pages.insert(some(total, "azar\(n)")).inserted { asked.append((Query(), some(total, "azar\(n)"), nil)) }

@@ -203,10 +203,10 @@ final class AppModel: ObservableObject {
     func message(_ error: Error) -> String {
         if let e = error as? APIError {
             if e.status == 401, e.fromServer, reading == nil, user != nil { forget(); expired = true }
-            return e.status >= 500 || !e.fromServer ? "El servidor no responde bien ahora mismo. Inténtalo dentro de un rato." : e.message
+            return e.status >= 500 || !e.fromServer ? tr("El servidor no responde bien ahora mismo. Inténtalo dentro de un rato.") : e.message
         }
-        if error is DecodingError { return "El servidor ha contestado algo que esta versión de la app no entiende." }
-        return "Sin conexión. Puedes leer lo que tengas en Descargas."
+        if error is DecodingError { return tr("El servidor ha contestado algo que esta versión de la app no entiende.") }
+        return tr("Sin conexión. Puedes leer lo que tengas en Descargas.")
     }
 
     func say(_ text: String) {
@@ -282,7 +282,7 @@ final class AppModel: ObservableObject {
         if isWished(book.id) { wish(book, false, quietly: true) }
         if Preferences.removeFinished, downloads.has(book.id) {
             downloads.remove(book.id)
-            say("«\(book.title)» terminado. Se ha quitado de tus descargas.")
+            say(tr("«\(book.title)» terminado. Se ha quitado de tus descargas."))
         }
     }
     private func fetchNext(after book: Book) async {
@@ -295,7 +295,7 @@ final class AppModel: ObservableObject {
     func mark(_ b: Book, done: Bool) async {
         if !done {
             // It takes the book back to the beginning. What says it is finished may be old, or about someone else: only what is known now counts.
-            guard await sync?.open(b.id).position?.finished == true else { say("Este libro no consta como terminado"); touched(b.id); return }
+            guard await sync?.open(b.id).position?.finished == true else { say(tr("Este libro no consta como terminado")); touched(b.id); return }
         }
         Haptic.done()
         // Where it was left may only be known by the server, if it was read on another device. Without a place, it opens at the beginning.
@@ -311,7 +311,7 @@ final class AppModel: ObservableObject {
     /// Several at once, with a single trip to the server at the end.
     func markFinished(_ books: [Book]) async {
         guard let sync, let store else { return }
-        notice = "Marcando…"
+        notice = tr("Marcando…")
         // Eight at a time: each may wait a while for a server that does not answer.
         var places: [String: String] = [:], rest = books[...]
         while !rest.isEmpty {
@@ -329,7 +329,7 @@ final class AppModel: ObservableObject {
         Haptic.done()
         await sync.now()
         for b in books { touched(b.id) }
-        say(books.count == 1 ? "1 libro marcado como terminado" : "\(books.count) libros marcados como terminados")
+        say(books.count == 1 ? tr("1 libro marcado como terminado") : tr("\(books.count) libros marcados como terminados"))
     }
 
     func stars(of ids: [String]) async -> [String: Int] {
@@ -360,7 +360,7 @@ final class AppModel: ObservableObject {
             let l = await store.createList(name)
             for b in books { await store.setInList(l.id, b, true) }
             lists = await store.lists()
-            Haptic.done(); say("Lista «\(name)» creada")
+            Haptic.done(); say(tr("Lista «\(name)» creada"))
         }
     }
     func put(_ books: [Book], in list: BookList, _ on: Bool) {
@@ -368,7 +368,7 @@ final class AppModel: ObservableObject {
         Task {
             for b in books { await store.setInList(list.id, b, on) }
             lists = await store.lists()
-            Haptic.done(); say(on ? "Añadido a «\(list.name)»" : "Quitado de «\(list.name)»")
+            Haptic.done(); say(on ? tr("Añadido a «\(list.name)»") : tr("Quitado de «\(list.name)»"))
         }
     }
     func renameList(_ id: String, _ name: String) {
@@ -422,7 +422,7 @@ final class AppModel: ObservableObject {
     func wish(_ book: Book, _ on: Bool, quietly: Bool = false) {
         wished.removeAll { $0.id == book.id }
         if on { wished.insert(book, at: 0) }
-        if !quietly { Haptic.done(); say(on ? "Guardado en Quiero leer" : "Quitado de Quiero leer") }
+        if !quietly { Haptic.done(); say(on ? tr("Guardado en Quiero leer") : tr("Quitado de Quiero leer")) }
         Task { [store] in await store?.setWished(book, on) }
     }
 
@@ -440,7 +440,7 @@ final class AppModel: ObservableObject {
         let next: Bool? = thumbs[book.id] == up ? nil : up
         thumbs[book.id] = next
         Haptic.tap()
-        say(next == nil ? "Quitado" : up ? "Te sugeriremos más como este" : "Te sugeriremos menos como este")
+        say(next == nil ? tr("Quitado") : up ? tr("Te sugeriremos más como este") : tr("Te sugeriremos menos como este"))
         Task { [store] in await store?.setLiked(book, next); note(book.id) }
     }
     func readThumbs() async {
@@ -458,10 +458,10 @@ final class AppModel: ObservableObject {
     /// The file has changed in the library: fetches it anew.
     func keepAgain(_ book: Book) {
         Task {
-            do { try await downloads.keep(book, again: true); Haptic.done(); say("Descargada la versión nueva") } catch { complain(error) }
+            do { try await downloads.keep(book, again: true); Haptic.done(); say(tr("Descargada la versión nueva")) } catch { complain(error) }
         }
     }
-    func keepSeries(_ books: [Book], name: String, done: String = "Serie descargada") {
+    func keepSeries(_ books: [Book], name: String, done: String = tr("Serie descargada")) {
         Task {
             do { try await downloads.keepAll(books, name: name); Haptic.done(); say(done) } catch { complain(error) }
         }
@@ -469,10 +469,10 @@ final class AppModel: ObservableObject {
     private func complain(_ error: Error) {
         if error is CancellationError { return }
         let code = (error as? CocoaError)?.code, net = (error as? URLError)?.code
-        if code == .fileWriteOutOfSpace { say("No queda espacio en el dispositivo") }
-        else if net == .cannotWriteToFile || net == .cannotCreateFile { say("No se ha podido guardar. Puede que no quede espacio en el dispositivo.") }
+        if code == .fileWriteOutOfSpace { say(tr("No queda espacio en el dispositivo")) }
+        else if net == .cannotWriteToFile || net == .cannotCreateFile { say(tr("No se ha podido guardar. Puede que no quede espacio en el dispositivo.")) }
         else if error is APIError { say(message(error)) }
-        else { say("No se ha podido descargar. Inténtalo de nuevo.") }
+        else { say(tr("No se ha podido descargar. Inténtalo de nuevo.")) }
     }
 
     // MARK: Books by their number

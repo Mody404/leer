@@ -25,7 +25,7 @@ final class SelfScroller: NSObject, ObservableObject {
         let l = CADisplayLink(target: self, selector: #selector(step(_:)))
         l.add(to: .main, forMode: .common)
         link = l
-        UIAccessibility.post(notification: .announcement, argument: "Avance automático en marcha")
+        UIAccessibility.post(notification: .announcement, argument: tr("Avance automático en marcha"))
     }
     func stop() {
         guard running else { return }

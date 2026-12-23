@@ -9,7 +9,7 @@ struct CodePicture: View {
     var body: some View {
         if let i = Self.draw(text) {
             Image(uiImage: i).interpolation(.none).resizable().scaledToFit().frame(width: 220, height: 220)
-                .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 18)).accessibilityLabel("Código QR")
+                .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 18)).accessibilityLabel(tr("Código QR"))
         }
     }
     static func draw(_ text: String) -> UIImage? {
@@ -39,10 +39,10 @@ private struct CodeCard: View {
                         .accessibilityLabel(code.code.map(String.init).joined(separator: " "))
                     TimelineView(.periodic(from: .now, by: 1)) { t in
                         let left = Int(code.expiresAt / 1000 - t.date.timeIntervalSince1970)
-                        if left <= 0 { Button("Ha caducado. Crear otro") { Task { await load() } }.buttonStyle(Filled()) }
-                        else { Text(left > 86_400 ? "Vale 7 días y una sola vez" : "Caduca en \(left / 60):\(String(format: "%02d", left % 60))").font(.footnote.monospacedDigit()).foregroundStyle(Color.quiet) }
+                        if left <= 0 { Button(tr("Ha caducado. Crear otro")) { Task { await load() } }.buttonStyle(Filled()) }
+                        else { Text(left > 86_400 ? tr("Vale 7 días y una sola vez") : tr("Caduca en \(left / 60):\(String(format: "%02d", left % 60))")).font(.footnote.monospacedDigit()).foregroundStyle(Color.quiet) }
                     }
-                    if let share { ShareLink(item: "\(share)\n\(pairing.url.absoluteString)\n\nServidor: \(pairing.server)\nCódigo: \(code.code)") { Label("Enviar la invitación", systemImage: "square.and.arrow.up") }.buttonStyle(Filled()) }
+                    if let share { ShareLink(item: tr("\(share)\n\(pairing.url.absoluteString)\n\nServidor: \(pairing.server)\nCódigo: \(code.code)")) { Label(tr("Enviar la invitación"), systemImage: "square.and.arrow.up") }.buttonStyle(Filled()) }
                 } else if !problem.isEmpty { Trouble(text: problem) { await load() } } else { ProgressView().frame(height: 252) }
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(Array(steps.enumerated()), id: \.offset) { i, s in
@@ -58,7 +58,7 @@ private struct CodeCard: View {
     }
     private func load() async {
         code = nil; problem = ""
-        do { if let api = model.api { code = try await make(api) } } catch { problem = (error as? APIError)?.status == 404 ? "Tu servidor aún no lo admite." : model.message(error) }
+        do { if let api = model.api { code = try await make(api) } } catch { problem = (error as? APIError)?.status == 404 ? tr("Tu servidor aún no lo admite.") : model.message(error) }
     }
 }
 
@@ -67,21 +67,21 @@ struct LinkDeviceView: View {
     @State private var others = 0
     @State private var closing = false
     var body: some View {
-        CodeCard(make: { try await $0.myCode() }, steps: ["Abre Leer en el otro dispositivo.", "Toca «Entrar con un código».", "Escanea este código, o escríbelo. Entrarás con tu cuenta."])
+        CodeCard(make: { try await $0.myCode() }, steps: [tr("Abre Leer en el otro dispositivo."), tr("Toca «Entrar con un código»."), tr("Escanea este código, o escríbelo. Entrarás con tu cuenta.")])
             .safeAreaInset(edge: .bottom) {
-                if others > 0 { Button(others == 1 ? "Cerrar la sesión en el otro dispositivo" : "Cerrar la sesión en los otros \(others) dispositivos") { closing = true }.font(.subheadline.weight(.medium)).padding(14).frame(maxWidth: .infinity).background(Color.page) }
+                if others > 0 { Button(others == 1 ? tr("Cerrar la sesión en el otro dispositivo") : tr("Cerrar la sesión en los otros \(others) dispositivos")) { closing = true }.font(.subheadline.weight(.medium)).padding(14).frame(maxWidth: .infinity).background(Color.page) }
             }
-            .navigationTitle("Vincular un dispositivo").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(tr("Vincular un dispositivo")).navigationBarTitleDisplayMode(.inline)
             .task { others = (try? await model.api?.otherSessions()) ?? 0 }
-            .confirmationDialog("¿Cerrar las demás sesiones?", isPresented: $closing, titleVisibility: .visible) {
-                Button("Cerrar sesiones", role: .destructive) { Task { do { try await model.api?.closeOtherSessions(); others = 0; model.say("Sesiones cerradas") } catch { model.say(model.message(error)) } } }
-            } message: { Text("Habrá que volver a entrar en ellos. En este sigues dentro.") }
+            .confirmationDialog(tr("¿Cerrar las demás sesiones?"), isPresented: $closing, titleVisibility: .visible) {
+                Button(tr("Cerrar sesiones"), role: .destructive) { Task { do { try await model.api?.closeOtherSessions(); others = 0; model.say(tr("Sesiones cerradas")) } catch { model.say(model.message(error)) } } }
+            } message: { Text(tr("Habrá que volver a entrar en ellos. En este sigues dentro.")) }
     }
 }
 struct InviteView: View {
     var body: some View {
-        CodeCard(make: { try await $0.invite() }, steps: ["La persona invitada instala Leer.", "Escanea el código o abre el enlace que le envíes.", "Elige su nombre y su contraseña, y ya está dentro."], share: "Te invito a mi biblioteca en Leer. Abre este enlace en tu iPhone o iPad con la app instalada:")
-            .navigationTitle("Invitar").navigationBarTitleDisplayMode(.inline)
+        CodeCard(make: { try await $0.invite() }, steps: [tr("La persona invitada instala Leer."), tr("Escanea el código o abre el enlace que le envíes."), tr("Elige su nombre y su contraseña, y ya está dentro.")], share: tr("Te invito a mi biblioteca en Leer. Abre este enlace en tu iPhone o iPad con la app instalada:"))
+            .navigationTitle(tr("Invitar")).navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -109,27 +109,27 @@ struct JoinView: View {
         NavigationStack {
             Form {
                 if let invited {
-                    Section { Text("Tu invitación vale. Elige cómo quieres entrar a partir de ahora.") }
+                    Section { Text(tr("Tu invitación vale. Elige cómo quieres entrar a partir de ahora.")) }
                     Section {
-                        TextField("Nombre de usuario", text: $name).textContentType(.username)
-                        SecureField("Contraseña", text: $password).textContentType(.newPassword)
-                    } footer: { Text("El nombre, de 3 o más letras o números, sin espacios. La contraseña, de 8 o más caracteres.") }
-                    Section { Button { go(invited, name.trimmingCharacters(in: .whitespaces), password) } label: { working("Crear mi cuenta") }.disabled(busy || name.count < 3 || password.count < 8) }
+                        TextField(tr("Nombre de usuario"), text: $name).textContentType(.username)
+                        SecureField(tr("Contraseña"), text: $password).textContentType(.newPassword)
+                    } footer: { Text(tr("El nombre, de 3 o más letras o números, sin espacios. La contraseña, de 8 o más caracteres.")) }
+                    Section { Button { go(invited, name.trimmingCharacters(in: .whitespaces), password) } label: { working(tr("Crear mi cuenta")) }.disabled(busy || name.count < 3 || password.count < 8) }
                 } else {
                     if DataScannerViewController.isSupported, DataScannerViewController.isAvailable {
-                        Section { Scanner { t in guard !busy, let p = Pairing(t) else { return }; server = p.server; code = p.code; Haptic.done(); go(p) }.frame(height: 260).listRowInsets(EdgeInsets()) } footer: { Text("Apunta al código que sale en el otro dispositivo o en la invitación.") }
+                        Section { Scanner { t in guard !busy, let p = Pairing(t) else { return }; server = p.server; code = p.code; Haptic.done(); go(p) }.frame(height: 260).listRowInsets(EdgeInsets()) } footer: { Text(tr("Apunta al código que sale en el otro dispositivo o en la invitación.")) }
                     }
-                    Section("O escríbelo") {
-                        TextField("Servidor: libros.ejemplo.com", text: $server).keyboardType(.URL)
-                        TextField("Código: K7QM-4RXD", text: $code).font(.body.monospaced()).textInputAutocapitalization(.characters)
-                        Button { go(Pairing(server: server, code: code)) } label: { working("Entrar") }.disabled(busy || server.isEmpty || !Pairing.fits(code))
+                    Section(tr("O escríbelo")) {
+                        TextField(tr("Servidor: libros.ejemplo.com"), text: $server).keyboardType(.URL)
+                        TextField(tr("Código: K7QM-4RXD"), text: $code).font(.body.monospaced()).textInputAutocapitalization(.characters)
+                        Button { go(Pairing(server: server, code: code)) } label: { working(tr("Entrar")) }.disabled(busy || server.isEmpty || !Pairing.fits(code))
                     }
                 }
                 if !problem.isEmpty { Label(problem, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
             }
             .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .navigationTitle(invited == nil ? "Entrar con un código" : "Tu cuenta nueva").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } } }
+            .navigationTitle(invited == nil ? tr("Entrar con un código") : tr("Tu cuenta nueva")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("Cancelar")) { dismiss() } } }
         }
         .task { if let given { go(given) } }
     }
@@ -143,10 +143,10 @@ struct JoinView: View {
             do {
                 if try await model.signIn(with: p, username: user, password: pass) { entered(model.user?.username ?? ""); Haptic.done(); dismiss() }
                 else { withAnimation { invited = p } }
-            } catch ServerError.invalid { problem = "Esa dirección no es válida. Escríbela así: libros.ejemplo.com" }
-            catch ServerError.noServer { problem = "No se encuentra un servidor de Leer en esa dirección. Compruébala, y que tengas conexión." }
-            catch let e as APIError { problem = e.status == 404 ? "Ese servidor aún no admite códigos." : e.message }
-            catch { problem = "Sin conexión. Comprueba la red e inténtalo de nuevo." }
+            } catch ServerError.invalid { problem = tr("Esa dirección no es válida. Escríbela así: libros.ejemplo.com") }
+            catch ServerError.noServer { problem = tr("No se encuentra un servidor de Leer en esa dirección. Compruébala, y que tengas conexión.") }
+            catch let e as APIError { problem = e.status == 404 ? tr("Ese servidor aún no admite códigos.") : e.message }
+            catch { problem = tr("Sin conexión. Comprueba la red e inténtalo de nuevo.") }
         }
     }
 }

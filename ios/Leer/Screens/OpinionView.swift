@@ -11,7 +11,7 @@ struct Stars: View {
                 Button { choose(n == stars ? 0 : n); Haptic.tap() } label: {
                     Image(systemName: n <= stars ? "star.fill" : "star").imageScale(.large).foregroundStyle(n <= stars ? Color.leaf : Color.quiet).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityLabel(n == 1 ? "1 estrella" : "\(n) estrellas").accessibilityAddTraits(n == stars ? .isSelected : [])
+                .buttonStyle(.plain).accessibilityLabel(n == 1 ? tr("1 estrella") : tr("\(n) estrellas")).accessibilityAddTraits(n == stars ? .isSelected : [])
             }
         }
     }
@@ -22,7 +22,7 @@ struct SmallStars: View {
     var body: some View {
         HStack(spacing: 2) { ForEach(0..<stars, id: \.self) { _ in Image(systemName: "star.fill") } }
             .font(.system(size: 9)).foregroundStyle(Color.leaf)
-            .accessibilityElement(children: .ignore).accessibilityLabel(stars == 1 ? "1 estrella" : "\(stars) estrellas")
+            .accessibilityElement(children: .ignore).accessibilityLabel(stars == 1 ? tr("1 estrella") : tr("\(stars) estrellas"))
     }
 }
 
@@ -46,19 +46,19 @@ struct OpinionSheet: View {
                     Text(book.title).font(.title(.title3)).multilineTextAlignment(.center)
                     Stars(stars: stars) { stars = $0 }
                     ThumbButtons(book: book)
-                    TextField("Tu opinión, si quieres", text: $text, axis: .vertical).lineLimit(3...10)
+                    TextField(tr("Tu opinión, si quieres"), text: $text, axis: .vertical).lineLimit(3...10)
                         .padding(14).background(Color.surface, in: RoundedRectangle(cornerRadius: min(14, Appearance.shared.corners.block)))
-                    Toggle(isOn: $shared) { VStack(alignment: .leading, spacing: 2) { Text("Compartirla como reseña").font(.callout.weight(.medium)); Text(shared ? "La verán, con tu nombre, los demás lectores de tu servidor." : "Ahora solo la ves tú.").font(.footnote).foregroundStyle(Color.quiet) } }.tint(Color.leaf)
+                    Toggle(isOn: $shared) { VStack(alignment: .leading, spacing: 2) { Text(tr("Compartirla como reseña")).font(.callout.weight(.medium)); Text(shared ? tr("La verán, con tu nombre, los demás lectores de tu servidor.") : tr("Ahora solo la ves tú.")).font(.footnote).foregroundStyle(Color.quiet) } }.tint(Color.leaf)
                     if !problem.isEmpty { Text(problem).font(.footnote).foregroundStyle(.red) }
                 }
                 .frame(maxWidth: 480).padding(24).frame(maxWidth: .infinity)
             }
             .background(Color.page)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("¿Qué te ha parecido?").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(tr("¿Qué te ha parecido?")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Ahora no") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Guardar") { save() }.disabled(!ready) }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Ahora no")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(tr("Guardar")) { save() }.disabled(!ready) }
             }
         }
         .presentationDetents([.medium, .large])
@@ -73,7 +73,7 @@ struct OpinionSheet: View {
         ready = false; problem = ""
         Task { [store = model.store] in
             defer { ready = true }
-            guard await model.share(o, of: book.id) else { problem = "Sin conexión no se puede cambiar la reseña que ven los demás. Desactiva compartir o inténtalo luego."; return }
+            guard await model.share(o, of: book.id) else { problem = tr("Sin conexión no se puede cambiar la reseña que ven los demás. Desactiva compartir o inténtalo luego."); return }
             await store?.setOpinion(book.id, o)
             saved(o)
             model.touched(book.id)
@@ -96,11 +96,11 @@ struct OpinionCard: View {
         VStack(spacing: 0) {
             if finished || opinion != nil {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(opinion == nil ? "¿Qué te ha parecido?" : "Tu opinión").font(.headline)
+                    Text(opinion == nil ? tr("¿Qué te ha parecido?") : tr("Tu opinión")).font(.headline)
                     Stars(stars: opinion?.stars ?? 0) { rate($0) }.padding(.leading, -10)
                     if let t = opinion?.text, !t.isEmpty { Text(t).font(.system(.callout, design: .serif)).textSelection(.enabled) }
-                    Button(opinion?.text.isEmpty ?? true ? "Escribir unas palabras" : "Cambiar lo escrito") { writing = true }.font(.subheadline.weight(.medium)).frame(minHeight: 36)
-                    Text(opinion?.shared == true ? "La ven los demás lectores de tu servidor." : "Solo la ves tú.").font(.caption).foregroundStyle(Color.quiet)
+                    Button(opinion?.text.isEmpty ?? true ? tr("Escribir unas palabras") : tr("Cambiar lo escrito")) { writing = true }.font(.subheadline.weight(.medium)).frame(minHeight: 36)
+                    Text(opinion?.shared == true ? tr("La ven los demás lectores de tu servidor.") : tr("Solo la ves tú.")).font(.caption).foregroundStyle(Color.quiet)
                 }
                 .card()
             }
@@ -114,7 +114,7 @@ struct OpinionCard: View {
         let before = opinion
         opinion = o
         Task { [store = model.store] in
-            guard await model.share(o, of: book.id) else { opinion = before; model.say("Sin conexión no se puede cambiar una reseña compartida"); return }
+            guard await model.share(o, of: book.id) else { opinion = before; model.say(tr("Sin conexión no se puede cambiar una reseña compartida")); return }
             await store?.setOpinion(book.id, o); model.touched(book.id) }
     }
 }

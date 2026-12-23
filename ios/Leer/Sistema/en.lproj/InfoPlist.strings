@@ -1,0 +1,2 @@
+"NSCameraUsageDescription" = "To read the code that links this device with your server.";
+"NSLocalNetworkUsageDescription" = "To connect to your Leer server if it is at your home.";

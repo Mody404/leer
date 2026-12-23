@@ -13,7 +13,7 @@ struct NotebookView: View {
     @AppStorage("cuaderno-orden") private var order = Order.recent
     private struct Entry: Identifiable { var book: Book; var marks: [Mark]; var named = true; var id: String { book.id } }
     enum Order: String, CaseIterable { case recent, place, title
-        var name: String { ["recent": "Los últimos primero", "place": "En el orden en que se subrayaron", "title": "Por título del libro"][rawValue]! }
+        var name: String { ["recent": tr("Los últimos primero"), "place": tr("En el orden en que se subrayaron"), "title": tr("Por título del libro")][rawValue]! }
     }
 
     private var filtered: Bool { color != nil || style != nil || !typed.isEmpty }
@@ -36,25 +36,25 @@ struct NotebookView: View {
 
     var body: some View {
         List {
-            NavigationLink(value: Room.words) { Label("Mis palabras", systemImage: "character.book.closed").foregroundStyle(Color.ink) }.listRowBackground(Color.surface)
+            NavigationLink(value: Room.words) { Label(tr("Mis palabras"), systemImage: "character.book.closed").foregroundStyle(Color.ink) }.listRowBackground(Color.surface)
             if !groups.isEmpty { filters.listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden) }
             if !ready { ForEach(0..<6, id: \.self) { _ in Ghost(height: 56).padding(.vertical, 4) }.listRowBackground(Color.surface) }
             ForEach(shown) { g in section(g) }
         }
         .scrollContentBackground(.hidden).background(Color.page)
         .overlay {
-            if ready && groups.isEmpty { Blank(icon: "highlighter", title: "Aún no has subrayado nada", text: "Mantén el dedo sobre el texto de un libro y elige Subrayar.").allowsHitTesting(false) }
-            else if ready && shown.isEmpty { Blank(icon: "magnifyingglass", title: typed.isEmpty ? "Nada con esos filtros" : "Nada con «\(typed)»").allowsHitTesting(false) }
+            if ready && groups.isEmpty { Blank(icon: "highlighter", title: tr("Aún no has subrayado nada"), text: tr("Mantén el dedo sobre el texto de un libro y elige Subrayar.")).allowsHitTesting(false) }
+            else if ready && shown.isEmpty { Blank(icon: "magnifyingglass", title: typed.isEmpty ? tr("Nada con esos filtros") : tr("Nada con «\(typed)»")).allowsHitTesting(false) }
         }
-        .searchable(text: $typed, prompt: "Buscar en tus subrayados")
-        .navigationTitle("Tus subrayados")
+        .searchable(text: $typed, prompt: tr("Buscar en tus subrayados"))
+        .navigationTitle(tr("Tus subrayados"))
         .toolbar {
             if !groups.isEmpty {
                 Menu {
-                    Picker("Orden", selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.name).tag($0) } }
-                    if let file { ShareLink(item: file) { Label("Exportar todo", systemImage: "square.and.arrow.up") } }
+                    Picker(tr("Orden"), selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.name).tag($0) } }
+                    if let file { ShareLink(item: file) { Label(tr("Exportar todo"), systemImage: "square.and.arrow.up") } }
                 } label: { Image(systemName: "ellipsis.circle") }
-                .accessibilityLabel("Ordenar y exportar")
+                .accessibilityLabel(tr("Ordenar y exportar"))
             }
         }
         .task(id: model.changes) { await load() }
@@ -71,12 +71,12 @@ struct NotebookView: View {
                             .padding(4).overlay(Circle().strokeBorder(on ? Color.ink : Color.clear, lineWidth: 2))
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityLabel("Solo en \(c.rawValue)").accessibilityAddTraits(on ? .isSelected : [])
+                    .buttonStyle(.plain).accessibilityLabel(tr("Solo en \(c.rawValue)")).accessibilityAddTraits(on ? .isSelected : [])
                 }
                 if usedStyles.count > 1 || style != nil {
                     if let style { Chip(text: style.name, removes: true) { self.style = nil } }
                     else {
-                        Menu { ForEach(usedStyles, id: \.self) { s in Button(s.name) { style = s } } } label: { ChipLabel(text: "Estilo", icon: "chevron.down") }.accessibilityLabel("Filtrar por estilo")
+                        Menu { ForEach(usedStyles, id: \.self) { s in Button(s.name) { style = s } } } label: { ChipLabel(text: tr("Estilo"), icon: "chevron.down") }.accessibilityLabel(tr("Filtrar por estilo"))
                     }
                 }
             }
@@ -94,17 +94,17 @@ struct NotebookView: View {
                     }
                     .padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).accessibilityHint("Abre el libro por aquí")
+                .buttonStyle(.plain).accessibilityHint(tr("Abre el libro por aquí"))
                 .contextMenu {
-                    Button { open(g, m) } label: { Label("Abrir el libro por aquí", systemImage: "book") }
-                    Button { UIPasteboard.general.string = m.text; Haptic.tap() } label: { Label("Copiar", systemImage: "doc.on.doc") }
+                    Button { open(g, m) } label: { Label(tr("Abrir el libro por aquí"), systemImage: "book") }
+                    Button { UIPasteboard.general.string = m.text; Haptic.tap() } label: { Label(tr("Copiar"), systemImage: "doc.on.doc") }
                 }
             }
         } header: {
             HStack {
                 NavigationLink(value: g.book) { Text(g.book.title).font(.headline).foregroundStyle(Color.ink) }
                 Spacer()
-                ShareLink(item: Format.notes(title: g.book.title, authors: g.book.authors, marks: g.marks)) { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 32) }.accessibilityLabel("Compartir los de \(g.book.title)")
+                ShareLink(item: Format.notes(title: g.book.title, authors: g.book.authors, marks: g.marks)) { Image(systemName: "square.and.arrow.up").frame(width: 44, height: 32) }.accessibilityLabel(tr("Compartir los de \(g.book.title)"))
             }.textCase(nil)
         }
         .listRowBackground(Color.surface)
@@ -114,7 +114,7 @@ struct NotebookView: View {
     private func open(_ g: Entry, _ m: Mark) {
         if g.named { model.read(g.book, at: m.location); return }
         Task {
-            if let b = await model.book(g.id) { model.read(b, at: m.location) } else { model.say("Hace falta conexión para abrir este libro") }
+            if let b = await model.book(g.id) { model.read(b, at: m.location) } else { model.say(tr("Hace falta conexión para abrir este libro")) }
         }
     }
 
@@ -128,7 +128,7 @@ struct NotebookView: View {
         for id in order {
             let book = model.localBook(id) ?? before.first { $0.id == id && $0.named }?.book
             if book == nil { unnamed.append(id) }
-            out.append(Entry(book: book ?? Book(id: id, title: "Buscando el título…"), marks: (byBook[id] ?? []).reversed(), named: book != nil))
+            out.append(Entry(book: book ?? Book(id: id, title: tr("Buscando el título…")), marks: (byBook[id] ?? []).reversed(), named: book != nil))
         }
         groups = out; ready = true
         await withTaskGroup(of: Void.self) { group in
@@ -140,13 +140,13 @@ struct NotebookView: View {
     private func name(_ id: String) async {
         let book = await model.book(id)
         if Task.isCancelled { return }
-        if let i = groups.firstIndex(where: { $0.id == id }) { groups[i].book = book ?? Book(id: id, title: "Libro sin conexión"); groups[i].named = book != nil }
+        if let i = groups.firstIndex(where: { $0.id == id }) { groups[i].book = book ?? Book(id: id, title: tr("Libro sin conexión")); groups[i].named = book != nil }
     }
 
     private func export(_ all: [Entry]) -> URL? {
         guard !all.isEmpty else { return nil }
         let text = all.map { Format.markdown(title: $0.book.title, authors: $0.book.authors, marks: $0.marks) }.joined(separator: "\n\n")
-        let to = FileManager.default.temporaryDirectory.appendingPathComponent("Subrayados.md")
+        let to = FileManager.default.temporaryDirectory.appendingPathComponent(tr("Subrayados.md"))
         do { try Data(text.utf8).write(to: to, options: .atomic) } catch { return nil }
         return to
     }

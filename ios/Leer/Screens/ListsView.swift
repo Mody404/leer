@@ -12,8 +12,8 @@ struct ListMenu: View {
                 let inside = holds(l)
                 Button { model.put(books, in: l, !inside) } label: { if inside { Label(l.name, systemImage: "checkmark") } else { Text(l.name) } }
             }
-            Button { model.newListWith = books } label: { Label("Lista nueva…", systemImage: "plus") }
-        } label: { Label("Añadir a una lista", systemImage: "text.badge.plus") }
+            Button { model.newListWith = books } label: { Label(tr("Lista nueva…"), systemImage: "plus") }
+        } label: { Label(tr("Añadir a una lista"), systemImage: "text.badge.plus") }
         .disabled(books.isEmpty)
     }
     private func holds(_ l: BookList) -> Bool {
@@ -30,29 +30,29 @@ struct ListsView: View {
     var body: some View {
         List {
             if model.thumbs.values.contains(true) {
-                Section { NavigationLink(value: Room.liked) { Label("Me gusta", systemImage: "hand.thumbsup.fill").foregroundStyle(Color.ink).frame(minHeight: 44) } }.listRowBackground(Color.surface)
+                Section { NavigationLink(value: Room.liked) { Label(tr("Me gusta"), systemImage: "hand.thumbsup.fill").foregroundStyle(Color.ink).frame(minHeight: 44) } }.listRowBackground(Color.surface)
             }
             Section {
                 ForEach(model.lists) { l in
                     NavigationLink(value: Room.list(l.id)) { row(l) }
-                        .swipeActions { Button("Borrar", role: .destructive) { deleting = l } }
+                        .swipeActions { Button(tr("Borrar"), role: .destructive) { deleting = l } }
                 }
-            } footer: { if !model.lists.isEmpty { Text("Tus listas están en todos tus dispositivos.") } }
+            } footer: { if !model.lists.isEmpty { Text(tr("Tus listas están en todos tus dispositivos.")) } }
             .listRowBackground(Color.surface)
         }
         .scrollContentBackground(.hidden).background(Color.page)
         .overlay {
             if model.lists.isEmpty, !model.thumbs.values.contains(true) {
-                Blank(icon: "text.badge.plus", title: "Aún no tienes listas", text: "Para agrupar libros a tu manera: los del verano, los del club de lectura… Las tendrás en todos tus dispositivos.") {
-                    Button("Crear una lista") { model.newListWith = [] }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
+                Blank(icon: "text.badge.plus", title: tr("Aún no tienes listas"), text: tr("Para agrupar libros a tu manera: los del verano, los del club de lectura… Las tendrás en todos tus dispositivos.")) {
+                    Button(tr("Crear una lista")) { model.newListWith = [] }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
                 }
             }
         }
-        .navigationTitle("Mis listas")
-        .toolbar { Button { model.newListWith = [] } label: { Image(systemName: "plus") }.accessibilityLabel("Lista nueva") }
-        .confirmationDialog("¿Borrar la lista «\(deleting?.name ?? "")»?", isPresented: Binding<Bool>(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { l in
-            Button("Borrar la lista", role: .destructive) { model.deleteList(l.id) }
-        } message: { _ in Text("Los libros siguen en la biblioteca.") }
+        .navigationTitle(tr("Mis listas"))
+        .toolbar { Button { model.newListWith = [] } label: { Image(systemName: "plus") }.accessibilityLabel(tr("Lista nueva")) }
+        .confirmationDialog(tr("¿Borrar la lista «\(deleting?.name ?? "")»?"), isPresented: Binding<Bool>(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { l in
+            Button(tr("Borrar la lista"), role: .destructive) { model.deleteList(l.id) }
+        } message: { _ in Text(tr("Los libros siguen en la biblioteca.")) }
     }
 
     private func row(_ l: BookList) -> some View {
@@ -60,7 +60,7 @@ struct ListsView: View {
             HStack(spacing: -26) { ForEach(l.books.prefix(3)) { b in Cover(book: b, width: 38) } }.frame(width: 64, alignment: .leading).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(l.name).font(.callout.weight(.medium)).foregroundStyle(Color.ink)
-                Text(l.books.count == 1 ? "1 libro" : "\(l.books.count) libros").font(.footnote).foregroundStyle(Color.quiet)
+                Text(l.books.count == 1 ? tr("1 libro") : tr("\(l.books.count) libros")).font(.footnote).foregroundStyle(Color.quiet)
             }
         }
         .padding(.vertical, 4).frame(minHeight: 62)
@@ -74,8 +74,8 @@ struct LikedView: View {
     var body: some View {
         List { ForEach(books) { b in NavigationLink(value: b) { BookLine(book: b) }.bookMenu(b).listRowBackground(Color.surface) } }
             .scrollContentBackground(.hidden).background(Color.page)
-            .overlay { if books.isEmpty { Blank(icon: "hand.thumbsup", title: "Aún no hay nada aquí", text: "Toca «Me gusta» en la ficha de un libro.") } }
-            .navigationTitle("Me gusta")
+            .overlay { if books.isEmpty { Blank(icon: "hand.thumbsup", title: tr("Aún no hay nada aquí"), text: tr("Toca «Me gusta» en la ficha de un libro.")) } }
+            .navigationTitle(tr("Me gusta"))
             .task(id: model.changes) { books = await model.withProgress(await model.store?.tastes().liked ?? []) }
     }
 }
@@ -94,28 +94,28 @@ struct ListView: View {
         List {
             ForEach(list?.books ?? []) { b in
                 NavigationLink(value: b) { BookLine(book: b) }.bookMenu(b).listRowBackground(Color.surface)
-                    .swipeActions { Button("Quitar", role: .destructive) { if let list { model.put([b], in: list, false) } } }
+                    .swipeActions { Button(tr("Quitar"), role: .destructive) { if let list { model.put([b], in: list, false) } } }
             }
         }
         .scrollContentBackground(.hidden).background(Color.page)
         .overlay {
-            if list?.books.isEmpty ?? true { Blank(icon: "books.vertical", title: "Esta lista está vacía", text: "Mantén el dedo sobre una portada y elige «Añadir a una lista».") }
+            if list?.books.isEmpty ?? true { Blank(icon: "books.vertical", title: tr("Esta lista está vacía"), text: tr("Mantén el dedo sobre una portada y elige «Añadir a una lista».")) }
         }
-        .navigationTitle(list?.name ?? "Lista")
+        .navigationTitle(list?.name ?? tr("Lista"))
         .toolbar {
             Menu {
-                Button { name = list?.name ?? ""; renaming = true } label: { Label("Cambiar el nombre", systemImage: "pencil") }
-                Button(role: .destructive) { deleting = true } label: { Label("Borrar la lista", systemImage: "trash") }
+                Button { name = list?.name ?? ""; renaming = true } label: { Label(tr("Cambiar el nombre"), systemImage: "pencil") }
+                Button(role: .destructive) { deleting = true } label: { Label(tr("Borrar la lista"), systemImage: "trash") }
             } label: { Image(systemName: "ellipsis.circle") }
-            .accessibilityLabel("Más opciones")
+            .accessibilityLabel(tr("Más opciones"))
         }
-        .alert("Nombre de la lista", isPresented: $renaming) {
-            TextField("Nombre", text: $name)
-            Button("Guardar") { model.renameList(id, name) }
-            Button("Cancelar", role: .cancel) {}
+        .alert(tr("Nombre de la lista"), isPresented: $renaming) {
+            TextField(tr("Nombre"), text: $name)
+            Button(tr("Guardar")) { model.renameList(id, name) }
+            Button(tr("Cancelar"), role: .cancel) {}
         }
-        .confirmationDialog("¿Borrar la lista?", isPresented: $deleting, titleVisibility: .visible) {
-            Button("Borrar la lista", role: .destructive) { dismiss(); model.deleteList(id) }
-        } message: { Text("Los libros siguen en la biblioteca.") }
+        .confirmationDialog(tr("¿Borrar la lista?"), isPresented: $deleting, titleVisibility: .visible) {
+            Button(tr("Borrar la lista"), role: .destructive) { dismiss(); model.deleteList(id) }
+        } message: { Text(tr("Los libros siguen en la biblioteca.")) }
     }
 }

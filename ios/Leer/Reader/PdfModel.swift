@@ -69,10 +69,10 @@ final class PdfModel: ReadingModel {
         host.onInk = { [weak self] id in self?.touch(id) }
         host.onLink = { [weak self] in self?.leave(label: nil); self?.jumpedUntil = Date().addingTimeInterval(0.8) }
         host.pdf.choices = [
-            ("Subrayar", { [weak self] in self?.highlightSelection() }),
-            ("Nota", { [weak self] in self?.annotateSelection() }),
-            ("¿Quién es?", { [weak self] in self?.askSelection() }),
-            ("Guardar palabra", { [weak self] in self?.keepSelection() }),
+            (tr("Subrayar"), { [weak self] in self?.highlightSelection() }),
+            (tr("Nota"), { [weak self] in self?.annotateSelection() }),
+            (tr("¿Quién es?"), { [weak self] in self?.askSelection() }),
+            (tr("Guardar palabra"), { [weak self] in self?.keepSelection() }),
         ]
         var entries: [TocEntry] = [], named: [(title: String, start: Double)] = []
         let count = Double(d.pageCount)
@@ -80,7 +80,7 @@ final class PdfModel: ReadingModel {
             for i in 0..<o.numberOfChildren {
                 guard let c = o.child(at: i) else { continue }
                 if let page = (c.destination ?? (c.action as? PDFActionGoTo)?.destination)?.page {
-                    let n = d.index(for: page) + 1, title = c.label ?? "Página \(n)"
+                    let n = d.index(for: page) + 1, title = c.label ?? tr("Página \(n)")
                     entries.append(TocEntry(id: entries.count, title: title, depth: depth, start: Double(n) / count, go: { [weak self] in self?.jump(to: String(n)) }))
                     named.append((title, Double(n) / count))
                 }
@@ -143,7 +143,7 @@ final class PdfModel: ReadingModel {
     private var isAtEnd: Bool { mode == .pair ? lastVisible >= pageCount : page >= pageCount }
     private func describe() {
         let n = page, last = mode == .pair ? max(n, lastVisible) : n
-        foot = last > n ? "Páginas \(n) y \(last) de \(pageCount)" : "Página \(n) de \(pageCount)"
+        foot = last > n ? tr("Páginas \(n) y \(last) de \(pageCount)") : tr("Página \(n) de \(pageCount)")
         progress = Double(last) / Double(pageCount)
         chapter = chapterTitle(at: progress)
     }
@@ -198,12 +198,12 @@ final class PdfModel: ReadingModel {
         return Warmth.tint(margins, warmth)
     }
     override var step: Double { 0.5 / Double(pageCount) }
-    override var currentPlace: (location: String, label: String)? { (String(page), "Página \(page)") }
+    override var currentPlace: (location: String, label: String)? { (String(page), tr("Página \(page)")) }
     override func go(to location: String, text: String?) { if case .page(let n) = Place(location) { wanted = nil; before = nil; jumpedUntil = Date().addingTimeInterval(0.5); show(n) } }
     override func go(toProgress p: Double) { go(to: String(number(at: p)), text: nil) }
     private func number(at p: Double) -> Int { min(pageCount, max(1, Int((p * Double(pageCount)).rounded()))) }
-    override func pageLabel(at p: Double) -> String { "Página \(number(at: p)) de \(pageCount)" }
-    override func leave(label: String?) { super.leave(label: label ?? "Volver a la página \(page)") }
+    override func pageLabel(at p: Double) -> String { tr("Página \(number(at: p)) de \(pageCount)") }
+    override func leave(label: String?) { super.leave(label: label ?? tr("Volver a la página \(page)")) }
 
     // MARK: How it is shown
 
@@ -293,7 +293,7 @@ final class PdfModel: ReadingModel {
         if whites == nil { whites = (try? Data(contentsOf: marginsFile)).flatMap { try? JSONDecoder().decode(PageMargins.self, from: $0) } }
         if let whites { cut(whites); return }
         guard measuring == nil else { return }
-        say("Midiendo los márgenes…")
+        say(tr("Midiendo los márgenes…"))
         let desk = self.desk, count = pageCount, file = marginsFile
         measuring = Task { [weak self] in
             var edges: [PageMargins.Edges?] = []
@@ -415,7 +415,7 @@ final class PdfModel: ReadingModel {
             let n = document.index(for: p) + 1, span = PdfSpan(page: n, start: range.location, length: range.length)
             if let same = highlights.first(where: { PdfSpan(location: $0.location) == span }) { out.append(same); continue }
             let title = chapterTitle(at: Double(n) / Double(pageCount))
-            var m = Mark(bookId: book.id, location: span.location, label: title.isEmpty ? "Página \(n)" : title, color: color, text: text, note: "")
+            var m = Mark(bookId: book.id, location: span.location, label: title.isEmpty ? tr("Página \(n)") : title, color: color, text: text, note: "")
             m.style = style
             put(m)
             out.append(m)
@@ -453,7 +453,7 @@ final class PdfModel: ReadingModel {
                     if Task.isCancelled { return }
                     let number = i + 1
                     for m in await desk.mentions(of: name, in: i) {
-                        out.yield(Hit(id: n, before: m.before, match: m.match, after: m.after, place: "Página \(number)", go: { [weak self] in self?.jump(to: String(number)) }))
+                        out.yield(Hit(id: n, before: m.before, match: m.match, after: m.after, place: tr("Página \(number)"), go: { [weak self] in self?.jump(to: String(number)) }))
                         n += 1
                     }
                 }
@@ -472,7 +472,7 @@ final class PdfModel: ReadingModel {
                     if Task.isCancelled { return }
                     let number = i + 1
                     for f in await desk.find(query, in: i) {
-                        out.yield(Hit(id: n, before: f.before, match: f.match, after: f.after, place: "Página \(number)", go: { [weak self] in self?.jump(to: String(number)) }))
+                        out.yield(Hit(id: n, before: f.before, match: f.match, after: f.after, place: tr("Página \(number)"), go: { [weak self] in self?.jump(to: String(number)) }))
                         n += 1
                     }
                 }

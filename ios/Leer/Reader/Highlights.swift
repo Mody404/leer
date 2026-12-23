@@ -7,17 +7,17 @@ extension HighlightColor { var rgb: Int { [.amarillo: 0xE0B23C, .verde: 0x7FA867
 extension HighlightStyle {
     var name: String {
         switch self {
-        case .relleno: return "Relleno"
-        case .marcador: return "Rotulador"
-        case .subrayado: return "Línea"
-        case .doble: return "Doble línea"
-        case .punteado: return "Punteado"
-        case .ondas: return "Ondas"
-        case .rayas: return "Rayas"
-        case .lunares: return "Lunares"
-        case .cuadros: return "Cuadros"
-        case .recuadro: return "Recuadro"
-        case .tachado: return "Tachado"
+        case .relleno: return tr("Relleno")
+        case .marcador: return tr("Rotulador")
+        case .subrayado: return tr("Línea")
+        case .doble: return tr("Doble línea")
+        case .punteado: return tr("Punteado")
+        case .ondas: return tr("Ondas")
+        case .rayas: return tr("Rayas")
+        case .lunares: return tr("Lunares")
+        case .cuadros: return tr("Cuadros")
+        case .recuadro: return tr("Recuadro")
+        case .tachado: return tr("Tachado")
         }
     }
 

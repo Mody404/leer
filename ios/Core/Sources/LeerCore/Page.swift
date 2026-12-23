@@ -26,7 +26,7 @@ public struct TapRun {
         public init(turn: Int = 0, bars: Bool? = nil) { self.turn = turn; self.bars = bars }
     }
     private struct Tap { var at: Double, x: Double, y: Double, turn: Int }
-    static let pair = 0.25, run = 0.6
+    static let pair = 0.33, run = 0.6
     private var last: Tap?
     /// The last tap already came right behind another.
     private var running = false
@@ -232,12 +232,12 @@ public enum FollowUp {
         func fresh(_ b: Book) -> Bool { b.id != book.id && b.title.lowercased() != book.title.lowercased() }
         if let s = book.series, !s.isEmpty {
             let others = ((try? await Series.load(s, books: books)) ?? []).filter(fresh), name = Series(s).name
-            if let next = Series.next(after: book, in: others + [book]) { return Suggestion(book: next, reason: "Sigue la serie \(name)") }
-            if let earlier = others.first(where: { $0.finished != true && ($0.progress ?? 0) == 0 }) { return Suggestion(book: earlier, reason: "De la serie \(name)") }
+            if let next = Series.next(after: book, in: others + [book]) { return Suggestion(book: next, reason: tr("Sigue la serie \(name)")) }
+            if let earlier = others.first(where: { $0.finished != true && ($0.progress ?? 0) == 0 }) { return Suggestion(book: earlier, reason: tr("De la serie \(name)")) }
         }
         if let a = book.authors.first, !a.isEmpty {
             var q = Query(author: a); q.status = .notStarted
-            if let next = (try? await books(q, 0))?.items.first(where: fresh) { return Suggestion(book: next, reason: "También de \(a)") }
+            if let next = (try? await books(q, 0))?.items.first(where: fresh) { return Suggestion(book: next, reason: tr("También de \(a)")) }
         }
         return nil
     }

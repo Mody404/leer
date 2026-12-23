@@ -14,23 +14,23 @@ struct BackupView: View {
     var body: some View {
         Form {
             Section {
-                if let file { ShareLink(item: file) { Label("Guardar una copia", systemImage: "square.and.arrow.up") } }
-                else if problem.isEmpty { Text("Preparando la copia…").foregroundStyle(Color.quiet) }
-                else { Text(problem).foregroundStyle(Color.quiet); Button("Reintentar") { Task { await prepare() } } }
-            } header: { Text("Copia") } footer: {
-                Text("Lleva lo que es solo tuyo: tus listas, «me gusta», estrellas y opiniones, palabras, Quiero leer, el reto de cada año, sugerencias que quitaste y los minutos leídos cada día.\n\nNo lleva tu contraseña ni tu sesión. Tampoco los libros descargados, ni el progreso y los subrayados: esos ya están en el servidor.")
+                if let file { ShareLink(item: file) { Label(tr("Guardar una copia"), systemImage: "square.and.arrow.up") } }
+                else if problem.isEmpty { Text(tr("Preparando la copia…")).foregroundStyle(Color.quiet) }
+                else { Text(problem).foregroundStyle(Color.quiet); Button(tr("Reintentar")) { Task { await prepare() } } }
+            } header: { Text(tr("Copia")) } footer: {
+                Text(tr("Lleva lo que es solo tuyo: tus listas, «me gusta», estrellas y opiniones, palabras, Quiero leer, el reto de cada año, sugerencias que quitaste y los minutos leídos cada día.\n\nNo lleva tu contraseña ni tu sesión. Tampoco los libros descargados, ni el progreso y los subrayados: esos ya están en el servidor."))
             }
             Section {
-                Button { choosing = true } label: { Label(busy ? "Recuperando…" : "Recuperar una copia", systemImage: "arrow.down.doc") }.disabled(busy)
+                Button { choosing = true } label: { Label(busy ? tr("Recuperando…") : tr("Recuperar una copia"), systemImage: "arrow.down.doc") }.disabled(busy)
                 if !answer.isEmpty { Text(answer).font(.subheadline) }
-            } footer: { Text("Añade lo que haya en la copia a lo que ya tienes. No borra nada.") }
+            } footer: { Text(tr("Añade lo que haya en la copia a lo que ya tienes. No borra nada.")) }
         }
-        .navigationTitle("Copia de seguridad").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(tr("Copia de seguridad")).navigationBarTitleDisplayMode(.inline)
         .task { await prepare() }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [UTType.json, UTType.data]) { result in
             switch result {
             case .success(let url): Task { await restore(url) }
-            case .failure: answer = "No se ha podido abrir ese archivo."
+            case .failure: answer = tr("No se ha podido abrir ese archivo.")
             }
         }
     }
@@ -40,10 +40,10 @@ struct BackupView: View {
         problem = ""
         do {
             guard let data = try await model.backup() else { return }
-            let to = FileManager.default.temporaryDirectory.appendingPathComponent("Copia de Leer \(Day.today()).json")
+            let to = FileManager.default.temporaryDirectory.appendingPathComponent(tr("Copia de Leer \(Day.today()).json"))
             try data.write(to: to, options: .atomic)
             file = to
-        } catch { file = nil; problem = (error as? BackupError)?.localizedDescription ?? "No se ha podido preparar la copia." }
+        } catch { file = nil; problem = (error as? BackupError)?.localizedDescription ?? tr("No se ha podido preparar la copia.") }
     }
     private func restore(_ url: URL) async {
         busy = true; answer = ""
@@ -52,11 +52,11 @@ struct BackupView: View {
         defer { if allowed { url.stopAccessingSecurityScopedResource() } }
         do {
             let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            guard size < 50_000_000 else { answer = "Ese archivo no es una copia de Leer."; return }
+            guard size < 50_000_000 else { answer = tr("Ese archivo no es una copia de Leer."); return }
             let n = try await model.restore(try Data(contentsOf: url))
-            answer = n == 0 ? "Ya tenías todo lo que hay en esa copia." : n == 1 ? "Recuperado: 1 cosa nueva." : "Recuperado: \(n) cosas nuevas."
+            answer = n == 0 ? tr("Ya tenías todo lo que hay en esa copia.") : n == 1 ? tr("Recuperado: 1 cosa nueva.") : tr("Recuperado: \(n) cosas nuevas.")
             Haptic.done()
             await prepare()
-        } catch { answer = (error as? BackupError)?.localizedDescription ?? "No se ha podido leer ese archivo." }
+        } catch { answer = (error as? BackupError)?.localizedDescription ?? tr("No se ha podido leer ese archivo.") }
     }
 }

@@ -12,9 +12,9 @@ struct ReviewsCard: View {
         VStack(spacing: 0) {
             if !others.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Lo que dicen otros lectores").font(.headline)
+                    Text(tr("Lo que dicen otros lectores")).font(.headline)
                     ForEach(whole ? others : Array(others.prefix(3))) { r in ReviewRow(review: r) }
-                    if others.count > 3, !whole { Button("Ver las \(others.count)") { withAnimation { whole = true } }.font(.subheadline.weight(.medium)).frame(minHeight: 36) }
+                    if others.count > 3, !whole { Button(tr("Ver las \(others.count)")) { withAnimation { whole = true } }.font(.subheadline.weight(.medium)).frame(minHeight: 36) }
                 }.card()
             }
         }
@@ -39,11 +39,11 @@ struct ReviewRow: View {
 extension Report.Kind {
     var name: String {
         switch self {
-        case .broken: return "No se abre o está dañado"
-        case .wrong: return "Es otro libro"
-        case .details: return "El título, el autor o la serie están mal"
-        case .cover: return "La portada no es la suya"
-        case .other: return "Otra cosa"
+        case .broken: return tr("No se abre o está dañado")
+        case .wrong: return tr("Es otro libro")
+        case .details: return tr("El título, el autor o la serie están mal")
+        case .cover: return tr("La portada no es la suya")
+        case .other: return tr("Otra cosa")
         }
     }
     var icon: String { switch self { case .broken: return "exclamationmark.triangle"; case .wrong: return "questionmark.folder"; case .details: return "character.cursor.ibeam"; case .cover: return "photo"; case .other: return "ellipsis.bubble" } }
@@ -62,20 +62,20 @@ struct ReportSheet: View {
         NavigationStack {
             Form {
                 Section { BookLine(book: book) }
-                Section("¿Qué le pasa?") {
+                Section(tr("¿Qué le pasa?")) {
                     ForEach(Report.Kind.allCases, id: \.self) { k in
                         Button { kind = k; Haptic.tap() } label: {
                             HStack { Label(k.name, systemImage: k.icon).foregroundStyle(Color.ink); Spacer(); if kind == k { Image(systemName: "checkmark").foregroundStyle(Color.leaf) } }.contentShape(Rectangle())
                         }.accessibilityAddTraits(kind == k ? .isSelected : [])
                     }
                 }
-                Section { TextField("Explícalo, si quieres", text: $note, axis: .vertical).lineLimit(2...6) } footer: { Text("Lo verá quien lleva la biblioteca, con tu nombre. Te avisaremos cuando lo resuelva.") }
+                Section { TextField(tr("Explícalo, si quieres"), text: $note, axis: .vertical).lineLimit(2...6) } footer: { Text(tr("Lo verá quien lleva la biblioteca, con tu nombre. Te avisaremos cuando lo resuelva.")) }
                 if !problem.isEmpty { Text(problem).foregroundStyle(.red) }
             }
-            .navigationTitle("Avisar de un problema").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(tr("Avisar de un problema")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Enviar") { send() }.disabled(kind == nil || sending) }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancelar")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(tr("Enviar")) { send() }.disabled(kind == nil || sending) }
             }
         }
     }
@@ -84,8 +84,8 @@ struct ReportSheet: View {
         sending = true
         Task {
             defer { sending = false }
-            do { try await model.api?.report(book.id, kind, note: note); Haptic.done(); model.say("Enviado. Gracias por avisar"); dismiss() }
-            catch { problem = (error as? APIError)?.status == 404 ? "Tu servidor aún no lo admite." : model.message(error) }
+            do { try await model.api?.report(book.id, kind, note: note); Haptic.done(); model.say(tr("Enviado. Gracias por avisar")); dismiss() }
+            catch { problem = (error as? APIError)?.status == 404 ? tr("Tu servidor aún no lo admite.") : model.message(error) }
         }
     }
 }

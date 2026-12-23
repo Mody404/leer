@@ -44,9 +44,9 @@ struct TastesView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                if step > 0 { Button { move(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel("Pregunta anterior") } else { Color.clear.frame(width: 44, height: 44) }
+                if step > 0 { Button { move(-1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel(tr("Pregunta anterior")) } else { Color.clear.frame(width: 44, height: 44) }
                 Meter(value: Double(step + 1) / Double(Self.last + 1)).frame(maxWidth: 220).frame(maxWidth: .infinity)
-                Button("Saltar") { done(false) }.font(.subheadline).foregroundStyle(Color.quiet).frame(minWidth: 44, minHeight: 44)
+                Button(tr("Saltar")) { done(false) }.font(.subheadline).foregroundStyle(Color.quiet).frame(minWidth: 44, minHeight: 44)
             }
             .padding(.horizontal, 12)
             ScrollView {
@@ -54,7 +54,7 @@ struct TastesView: View {
                     .frame(maxWidth: 620, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 20).frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
-            Button { if step == Self.last { finish() } else { move(1) } } label: { Text(step == Self.last ? "Empezar a descubrir" : "Seguir").frame(maxWidth: 420) }
+            Button { if step == Self.last { finish() } else { move(1) } } label: { Text(step == Self.last ? tr("Empezar a descubrir") : tr("Seguir")).frame(maxWidth: 420) }
                 .buttonStyle(Filled()).padding(.horizontal, 24).padding(.vertical, 12)
         }
         .background(Color.page.ignoresSafeArea())
@@ -70,28 +70,28 @@ struct TastesView: View {
     @ViewBuilder private var question: some View {
         switch step {
         case 0:
-            heading("¿Qué te gusta leer?", "Elige todo lo que quieras.")
+            heading(tr("¿Qué te gusta leer?"), tr("Elige todo lo que quieras."))
             genres(\.genres, but: \.avoided)
         case 1:
-            heading("¿Hay algo que no quieras ver?", "No te lo propondremos.")
+            heading(tr("¿Hay algo que no quieras ver?"), tr("No te lo propondremos."))
             genres(\.avoided, but: \.genres)
         case 2:
-            heading("¿Qué buscas en un libro?", "Puede ser más de una cosa.")
+            heading(tr("¿Qué buscas en un libro?"), tr("Puede ser más de una cosa."))
             choices(Mood.allCases.filter { $0 != .short }, \.moods) { $0.name }
         case 3:
-            heading("¿Cómo de largos?", "Si te da igual, sigue sin elegir.")
+            heading(tr("¿Cómo de largos?"), tr("Si te da igual, sigue sin elegir."))
             choices(Length.allCases, \.lengths) { $0.name }
         case 4:
-            heading("¿En qué idiomas lees?", "Si te da igual, sigue sin elegir.")
+            heading(tr("¿En qué idiomas lees?"), tr("Si te da igual, sigue sin elegir."))
             choices(["es", "en", "ca", "fr", "de", "it", "pt"].map(Tongue.init), Binding<Set<Tongue>>(get: { Set(l.languages.map(Tongue.init)) }, set: { l.languages = Set($0.map(\.id)) })) { $0.name }
         default:
-            heading("¿Tienes autores favoritos?", "Busca los que estén en tu biblioteca.")
+            heading(tr("¿Tienes autores favoritos?"), tr("Busca los que estén en tu biblioteca."))
             authors
         }
     }
     private struct Tongue: Identifiable, Hashable {
         let id: String
-        var name: String { (Locale(identifier: "es").localizedString(forLanguageCode: id) ?? id).capitalized(with: Locale(identifier: "es")) }
+        var name: String { (Language.locale.localizedString(forLanguageCode: id) ?? id).capitalized(with: Language.locale) }
     }
 
     private func heading(_ t: String, _ text: String) -> some View {
@@ -137,13 +137,13 @@ struct TastesView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Color.quiet).accessibilityHidden(true)
-                TextField("Nombre del autor", text: $typed).autocorrectionDisabled().textInputAutocapitalization(.words)
+                TextField(tr("Nombre del autor"), text: $typed).autocorrectionDisabled().textInputAutocapitalization(.words)
                 if looking { ProgressView() }
             }
             .padding(.horizontal, 14).frame(minHeight: 48).background(Color.surface, in: Capsule())
             ForEach(l.authors, id: \.self) { a in option(a, icon: "checkmark", on: true) { l.authors.removeAll { $0 == a } } }
             ForEach(found.filter { !l.authors.contains($0) }, id: \.self) { a in option(a, icon: "plus", on: false) { l.authors.append(a); typed = "" } }
-            if !typed.isEmpty, found.isEmpty, !looking { Text("Nadie con ese nombre en la biblioteca.").font(.footnote).foregroundStyle(Color.quiet) }
+            if !typed.isEmpty, found.isEmpty, !looking { Text(tr("Nadie con ese nombre en la biblioteca.")).font(.footnote).foregroundStyle(Color.quiet) }
         }
         .task(id: typed) { await look() }
     }

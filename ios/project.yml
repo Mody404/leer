@@ -23,7 +23,7 @@ targets:
         CFBundleDisplayName: Leer
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        CFBundleLocalizations: [es]
+        CFBundleLocalizations: [es, en, de, fr, it, pt, ca]
         UILaunchScreen: { UIColorName: Fondo }
         # The code to join a device, read by the system's camera.
         CFBundleURLTypes: [{ CFBundleURLName: io.github.mody404.leer, CFBundleURLSchemes: [leer] }]

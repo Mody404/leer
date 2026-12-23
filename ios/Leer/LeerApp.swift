@@ -9,7 +9,11 @@ struct LeerApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel()
     @StateObject private var look = Appearance.shared
+    @StateObject private var tongue = Tongue.shared
     @Environment(\.scenePhase) private var phase
+
+    // Before anything else is made: from then on every text asks for its language.
+    init() { Tongue.shared.start() }
 
     var body: some Scene {
         WindowGroup {
@@ -17,6 +21,7 @@ struct LeerApp: App {
                 .environmentObject(model)
                 .environmentObject(model.downloads)
                 .environmentObject(look)
+                .environment(\.locale, Locale(identifier: tongue.code))
                 .preferredColorScheme(look.scheme)
         }
         .onChange(of: phase) { now in
@@ -27,7 +32,7 @@ struct LeerApp: App {
             Notifier.plan()
             await model.lookForNews(aloud: true)
         }
-        .commands { CommandMenu("Ir a") { GoTo(model: model) } }
+        .commands { CommandMenu(tr("Ir a")) { GoTo(model: model) } }
     }
 }
 
@@ -37,14 +42,14 @@ private struct GoTo: View {
     var body: some View {
         // The open book has shortcuts of its own.
         if model.user != nil, model.reading == nil {
-            Button("Leyendo") { model.tab = .reading }.keyboardShortcut("1", modifiers: .command)
-            Button("Descubrir") { model.tab = .discover }.keyboardShortcut("2", modifiers: .command)
-            Button("Biblioteca") { model.tab = .library }.keyboardShortcut("3", modifiers: .command)
-            Button("Descargas") { model.tab = .downloads }.keyboardShortcut("4", modifiers: .command)
-            Button("Recap") { model.tab = .recap }.keyboardShortcut("5", modifiers: .command)
-            Button("Buscar un libro") { model.search() }.keyboardShortcut("f", modifiers: .command)
-            Button("Continuar el último libro") { if let b = model.lastBook { model.read(b) } }.keyboardShortcut("l", modifiers: .command)
-            Button("Tu cuenta") { model.account = true }.keyboardShortcut(",", modifiers: .command)
+            Button(tr("Leyendo")) { model.tab = .reading }.keyboardShortcut("1", modifiers: .command)
+            Button(tr("Descubrir")) { model.tab = .discover }.keyboardShortcut("2", modifiers: .command)
+            Button(tr("Biblioteca")) { model.tab = .library }.keyboardShortcut("3", modifiers: .command)
+            Button(tr("Descargas")) { model.tab = .downloads }.keyboardShortcut("4", modifiers: .command)
+            Button(tr("Recap")) { model.tab = .recap }.keyboardShortcut("5", modifiers: .command)
+            Button(tr("Buscar un libro")) { model.search() }.keyboardShortcut("f", modifiers: .command)
+            Button(tr("Continuar el último libro")) { if let b = model.lastBook { model.read(b) } }.keyboardShortcut("l", modifiers: .command)
+            Button(tr("Tu cuenta")) { model.account = true }.keyboardShortcut(",", modifiers: .command)
         }
     }
 }
@@ -52,36 +57,41 @@ private struct GoTo: View {
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var look: Appearance
+    @ObservedObject private var tongue = Tongue.shared
     @ObservedObject private var shortcuts = Shortcuts.shared
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var listName = ""
     @State private var listBooks: [Book] = []
     private var naming: Binding<Bool> { Binding<Bool>(get: { model.newListWith != nil }, set: { if !$0 { model.newListWith = nil } }) }
 
-    var body: some View {
-        let _ = look.dressTitles()
+    /// In a piece of its own: all together is too much for the compiler.
+    private var dressed: some View {
         Group {
             if model.user == nil { LoginView() } else { Tabs() }
         }
-        .id(look.signature)
+        .id(look.signature + tongue.code)
         .tint(Color.ink)
         .overlay(alignment: .bottom) { notice }
         .animation(still ? nil : .easeOut(duration: 0.25), value: model.notice)
+    }
+    var body: some View {
+        let _ = look.dressTitles()
+        dressed
         .sheet(isPresented: $model.account) { AccountView().tint(Color.ink) }
         .background { Color.clear.sheet(item: $model.recommending) { b in RecommendSheet(book: b).environmentObject(model).environmentObject(model.downloads).tint(Color.ink) } }
         .background { Color.clear.sheet(item: $model.reporting) { b in ReportSheet(book: b).environmentObject(model).environmentObject(model.downloads).tint(Color.ink) } }
         .onOpenURL { u in
             guard let p = Pairing(u.absoluteString) else { return }
-            if model.user == nil { model.pairing = p } else { model.say("Ya has entrado con una cuenta. Cierra la sesión para usar ese código.") }
+            if model.user == nil { model.pairing = p } else { model.say(tr("Ya has entrado con una cuenta. Cierra la sesión para usar ese código.")) }
         }
         .onReceive(Notifier.shared.$opened) { id in follow(book: id) }
         .onChange(of: model.user?.id) { _ in follow(book: Notifier.shared.opened) }
         .sheet(item: $model.asking) { b in OpinionSheet(book: b).tint(Color.ink) }
-        .alert("Lista nueva", isPresented: naming) {
-            TextField("Nombre", text: $listName)
-            Button("Crear") { model.createList(listName, with: listBooks) }
-            Button("Cancelar", role: .cancel) {}
-        } message: { Text("La tendrás en todos tus dispositivos.") }
+        .alert(tr("Lista nueva"), isPresented: naming) {
+            TextField(tr("Nombre"), text: $listName)
+            Button(tr("Crear")) { model.createList(listName, with: listBooks) }
+            Button(tr("Cancelar"), role: .cancel) {}
+        } message: { Text(tr("La tendrás en todos tus dispositivos.")) }
         .onChange(of: model.newListWith) { b in if let b { listBooks = b; listName = "" } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in model.newDay() }
         .onContinueUserActivity(CSSearchableItemActionType) { a in found(a) }
@@ -141,11 +151,11 @@ private struct Tabs: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
         TabView(selection: $model.tab) {
-            Tab(route: route(.reading)) { HomeView() }.tabItem { Label("Leyendo", systemImage: "book") }.tag(AppTab.reading)
-            Tab(route: route(.discover)) { DiscoverView() }.tabItem { Label("Descubrir", systemImage: "rectangle.stack") }.tag(AppTab.discover)
-            Tab(route: route(.library)) { LibraryView(query: .init(), title: "Biblioteca", isRoot: true) }.tabItem { Label("Biblioteca", systemImage: "books.vertical") }.tag(AppTab.library)
-            Tab(route: route(.downloads)) { DownloadsView() }.tabItem { Label("Descargas", systemImage: "arrow.down.circle") }.tag(AppTab.downloads)
-            Tab(route: route(.recap)) { RecapView() }.tabItem { Label("Recap", systemImage: "chart.bar") }.tag(AppTab.recap)
+            Tab(route: route(.reading)) { HomeView() }.tabItem { Label(tr("Leyendo"), systemImage: "book") }.tag(AppTab.reading)
+            Tab(route: route(.discover)) { DiscoverView() }.tabItem { Label(tr("Descubrir"), systemImage: "rectangle.stack") }.tag(AppTab.discover)
+            Tab(route: route(.library)) { LibraryView(query: .init(), title: tr("Biblioteca"), isRoot: true) }.tabItem { Label(tr("Biblioteca"), systemImage: "books.vertical") }.tag(AppTab.library)
+            Tab(route: route(.downloads)) { DownloadsView() }.tabItem { Label(tr("Descargas"), systemImage: "arrow.down.circle") }.tag(AppTab.downloads)
+            Tab(route: route(.recap)) { RecapView() }.tabItem { Label(tr("Recap"), systemImage: "chart.bar") }.tag(AppTab.recap)
         }
     }
 
@@ -173,10 +183,10 @@ final class Shortcuts: ObservableObject {
     static func offer(_ book: Book?) {
         var items: [UIApplicationShortcutItem] = []
         if let book {
-            items.append(UIApplicationShortcutItem(type: Kind.continueReading.rawValue, localizedTitle: "Continuar leyendo", localizedSubtitle: book.title,
+            items.append(UIApplicationShortcutItem(type: Kind.continueReading.rawValue, localizedTitle: tr("Continuar leyendo"), localizedSubtitle: book.title,
                                                    icon: UIApplicationShortcutIcon(systemImageName: "book"), userInfo: nil))
         }
-        items.append(UIApplicationShortcutItem(type: Kind.search.rawValue, localizedTitle: "Buscar un libro", localizedSubtitle: nil,
+        items.append(UIApplicationShortcutItem(type: Kind.search.rawValue, localizedTitle: tr("Buscar un libro"), localizedSubtitle: nil,
                                                icon: UIApplicationShortcutIcon(systemImageName: "magnifyingglass"), userInfo: nil))
         UIApplication.shared.shortcutItems = items
     }

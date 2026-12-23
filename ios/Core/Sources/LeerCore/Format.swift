@@ -1,27 +1,31 @@
 import Foundation
 
 public enum Format {
-    static let short = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
-    static let long = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+    static var short: [String] { list(tr("ene feb mar abr may jun jul ago sep oct nov dic")) }
+    static var long: [String] { list(tr("enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre")) }
+    private static func list(_ s: String) -> [String] { s.split(separator: " ").map(String.init) }
+    /// Monday first.
+    public static var weekdays: [String] { list(tr("L M X J V S D")) }
     public static var months: [String] { short }
 
     public static func size(_ bytes: Double) -> String {
-        if bytes < 1_048_576 { return "\(max(1, Int((bytes / 1024).rounded()))) KB" }
+        if bytes < 1_048_576 { return tr("\(max(1, Int((bytes / 1024).rounded()))) KB") }
         let mb = bytes / 1_048_576
-        if mb >= 10 { return "\(Int(mb.rounded())) MB" }
+        if mb >= 10 { return tr("\(Int(mb.rounded())) MB") }
         let tenths = Int((mb * 10).rounded())
-        return tenths % 10 == 0 ? "\(tenths / 10) MB" : "\(tenths / 10),\(tenths % 10) MB"
+        return tenths % 10 == 0 ? tr("\(tenths / 10) MB") : tr("\(tenths / 10)\(Language.code == "en" ? "." : ",")\(tenths % 10) MB")
     }
     public static func duration(_ seconds: Double) -> String {
-        if seconds < 60 { return "menos de 1 min" }
+        if seconds < 60 { return tr("menos de 1 min") }
         let total = Int((seconds / 60).rounded()), h = total / 60, m = total % 60
-        return [h > 0 ? "\(h) h" : "", m > 0 ? "\(m) min" : ""].filter { !$0.isEmpty }.joined(separator: " ")
+        return [h > 0 ? "\(h) h" : "", m > 0 ? tr("\(m) min") : ""].filter { !$0.isEmpty }.joined(separator: " ")
     }
     /// Whole percent; never 0 once started nor 100 before the end.
     public static func percent(_ p: Double) -> String {
-        if p >= 1 { return "100 %" }
-        if p <= 0 || p.isNaN { return "0 %" }
-        return "\(min(99, max(1, Int((p * 100).rounded())))) %"
+        let sign = ["en", "it", "pt"].contains(Language.code) ? "%" : " %"
+        if p >= 1 { return "100" + sign }
+        if p <= 0 || p.isNaN { return "0" + sign }
+        return "\(min(99, max(1, Int((p * 100).rounded()))))" + sign
     }
     public static func period(_ period: Period, from: String, to: String) -> String {
         let f = from.split(separator: "-").compactMap { Int($0) }, t = to.split(separator: "-").compactMap { Int($0) }

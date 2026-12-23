@@ -16,30 +16,30 @@ struct RecapView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Picker("Periodo", selection: $period) { Text("Semana").tag(Period.week); Text("Mes").tag(Period.month); Text("Año").tag(Period.year) }.pickerStyle(.segmented)
+                Picker(tr("Periodo"), selection: $period) { Text(tr("Semana")).tag(Period.week); Text(tr("Mes")).tag(Period.month); Text(tr("Año")).tag(Period.year) }.pickerStyle(.segmented)
                 HStack {
-                    Button { date = Day.shift(period, date, -1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel("Periodo anterior")
+                    Button { date = Day.shift(period, date, -1) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel(tr("Periodo anterior"))
                     Spacer()
                     if let r = recap, r.period == period { Text(Format.period(r.period, from: r.from, to: r.to)).font(.headline) }
                     Spacer()
-                    Button { date = min(Day.today(), Day.shift(period, date, 1)) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.disabled(atPresent).accessibilityLabel("Periodo siguiente")
+                    Button { date = min(Day.today(), Day.shift(period, date, 1)) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.disabled(atPresent).accessibilityLabel(tr("Periodo siguiente"))
                 }
                 if !problem.isEmpty {
-                    Blank(icon: noNetwork ? "wifi.slash" : "exclamationmark.triangle", title: noNetwork ? "El recap necesita conexión" : "No se ha podido cargar el recap", text: noNetwork ? "Se calcula en el servidor, con lo leído en todos tus dispositivos." : problem) {
-                        Button("Reintentar") { Task { await load() } }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
+                    Blank(icon: noNetwork ? "wifi.slash" : "exclamationmark.triangle", title: noNetwork ? tr("El recap necesita conexión") : tr("No se ha podido cargar el recap"), text: noNetwork ? tr("Se calcula en el servidor, con lo leído en todos tus dispositivos.") : problem) {
+                        Button(tr("Reintentar")) { Task { await load() } }.buttonStyle(Filled(secondary: true)).padding(.top, 6)
                     }
-                } else if recap?.period != period { VStack(spacing: 14) { Ghost(height: 190); Ghost(height: 104) }.accessibilityElement(children: .ignore).accessibilityLabel("Cargando") }
+                } else if recap?.period != period { VStack(spacing: 14) { Ghost(height: 190); Ghost(height: 104) }.accessibilityElement(children: .ignore).accessibilityLabel(tr("Cargando")) }
                 if let r = recap, r.period == period {
-                    if r.seconds == 0 && r.booksFinished.isEmpty { Blank(icon: "book.closed", title: "Aún no has leído en este periodo") } else { content(r) }
+                    if r.seconds == 0 && r.booksFinished.isEmpty { Blank(icon: "book.closed", title: tr("Aún no has leído en este periodo")) } else { content(r) }
                 }
                 more
             }
             .frame(maxWidth: 620).padding(.horizontal, 20).padding(.bottom, 24).frame(maxWidth: .infinity)
         }
         .background(Color.page)
-        .navigationTitle("Recap")
+        .navigationTitle(tr("Recap"))
         .whenBack(!problem.isEmpty) { await load() }
-        .toolbar { if let picture, let r = recap, r.period == period { ShareLink(item: picture, preview: SharePreview("Mi recap", image: picture)) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel("Compartir el recap") } }
+        .toolbar { if let picture, let r = recap, r.period == period { ShareLink(item: picture, preview: SharePreview(tr("Mi recap"), image: picture)) { Image(systemName: "square.and.arrow.up") }.accessibilityLabel(tr("Compartir el recap")) } }
         .refreshable { await load() }
         .onChange(of: model.day) { d in if date == today { date = d }; today = d }
         .task(id: "\(period)\(date)\(model.changes)") { await load() }
@@ -47,11 +47,11 @@ struct RecapView: View {
 
     private var more: some View {
         VStack(spacing: 0) {
-            way(.profile, "person.text.rectangle", "Tu perfil de lector", "Lo que más te gusta, y qué leer ahora")
+            way(.profile, "person.text.rectangle", tr("Tu perfil de lector"), tr("Lo que más te gusta, y qué leer ahora"))
             Rectangle().fill(Color.soft).frame(height: 1).padding(.vertical, 4)
-            way(.year, "calendar", "Tu año en libros", "Un reto, y lo terminado mes a mes")
+            way(.year, "calendar", tr("Tu año en libros"), tr("Un reto, y lo terminado mes a mes"))
             Rectangle().fill(Color.soft).frame(height: 1).padding(.vertical, 4)
-            way(.achievements, "rosette", "Logros", "Lo que has conseguido leyendo")
+            way(.achievements, "rosette", tr("Logros"), tr("Lo que has conseguido leyendo"))
         }
         .card()
     }
@@ -70,9 +70,9 @@ struct RecapView: View {
 
     @ViewBuilder private func content(_ r: Recap) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Tiempo leído").font(.footnote).foregroundStyle(Color.quiet)
+            Text(tr("Tiempo leído")).font(.footnote).foregroundStyle(Color.quiet)
             Text(Format.duration(r.seconds)).font(.title(size: 40))
-            if r.streakDays > 0 { Label(r.streakDays == 1 ? "1 día seguido" : "\(r.streakDays) días seguidos", systemImage: "flame").font(.subheadline.weight(.medium)) }
+            if r.streakDays > 0 { Label(r.streakDays == 1 ? tr("1 día seguido") : tr("\(r.streakDays) días seguidos"), systemImage: "flame").font(.subheadline.weight(.medium)) }
             days(r).padding(.top, 8)
         }.card()
         if let top = r.topBook {
@@ -80,7 +80,7 @@ struct RecapView: View {
                 HStack(spacing: 14) {
                     Cover(book: Book(id: top.id, title: top.title), width: 48)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Lo que más has leído").font(.footnote).foregroundStyle(Color.quiet)
+                        Text(tr("Lo que más has leído")).font(.footnote).foregroundStyle(Color.quiet)
                         Text(top.title).font(.title(.body)).multilineTextAlignment(.leading)
                         Text(Format.duration(top.seconds)).font(.footnote).foregroundStyle(Color.quiet)
                     }
@@ -89,12 +89,12 @@ struct RecapView: View {
         }
         if !r.booksFinished.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                Text(r.booksFinished.count == 1 ? "1 libro terminado" : "\(r.booksFinished.count) libros terminados").font(.headline)
+                Text(r.booksFinished.count == 1 ? tr("1 libro terminado") : tr("\(r.booksFinished.count) libros terminados")).font(.headline)
                 ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 14) { ForEach(r.booksFinished) { b in NavigationLink(value: b) { Cover(book: b, width: 84) }.buttonStyle(.plain) } }.padding(.bottom, 10) }
             }.card()
         }
-        rank("Autores", r.topAuthors)
-        rank("Categorías", r.topCategories)
+        rank(tr("Autores"), r.topAuthors)
+        rank(tr("Categorías"), r.topCategories)
     }
 
     @ViewBuilder private func days(_ r: Recap) -> some View {
@@ -106,13 +106,13 @@ struct RecapView: View {
                         .accessibilityElement(children: .combine)
                 }
             }
-            Text("Días leídos por mes").font(.caption).foregroundStyle(Color.quiet)
+            Text(tr("Días leídos por mes")).font(.caption).foregroundStyle(Color.quiet)
         } else {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
                 ForEach(Day.between(r.from, r.to), id: \.self) { d in
                     Text(String(Int(d.suffix(2)) ?? 0)).font(.footnote.weight(.medium)).frame(maxWidth: .infinity, minHeight: 36)
                         .background(read.contains(d) ? Color.leaf : Color.soft, in: RoundedRectangle(cornerRadius: min(10, Appearance.shared.corners.block))).foregroundStyle(read.contains(d) ? Color.onLeaf : Color.quiet)
-                        .accessibilityLabel("\(d.suffix(2)), \(read.contains(d) ? "leído" : "sin leer")")
+                        .accessibilityLabel("\(d.suffix(2)), \(read.contains(d) ? tr("leído") : tr("sin leer"))")
                 }
             }
         }
@@ -130,9 +130,9 @@ struct RecapView: View {
     }
 
     private func draw(_ r: Recap) async -> Image? {
-        var lines = [Format.duration(r.seconds) + " de lectura", r.daysRead.count == 1 ? "1 día" : "\(r.daysRead.count) días"]
-        if !r.booksFinished.isEmpty { lines.append(r.booksFinished.count == 1 ? "1 libro terminado" : "\(r.booksFinished.count) libros terminados") }
-        if r.booksFinished.isEmpty, let top = r.topBook { lines.append("Sobre todo, «\(top.title)»") }
+        var lines = [tr("\(Format.duration(r.seconds)) de lectura"), r.daysRead.count == 1 ? tr("1 día") : tr("\(r.daysRead.count) días")]
+        if !r.booksFinished.isEmpty { lines.append(r.booksFinished.count == 1 ? tr("1 libro terminado") : tr("\(r.booksFinished.count) libros terminados")) }
+        if r.booksFinished.isEmpty, let top = r.topBook { lines.append(tr("Sobre todo, «\(top.title)»")) }
         let books = r.booksFinished.isEmpty ? r.topBook.map { [Book(id: $0.id, title: $0.title)] } ?? [] : r.booksFinished
         return await RecapPicture.make(title: Format.period(r.period, from: r.from, to: r.to), lines: lines, books: books)
     }

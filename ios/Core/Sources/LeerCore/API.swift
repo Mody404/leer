@@ -106,11 +106,11 @@ public struct API: SyncAPI {
     public static func failure(_ status: Int, _ data: Data) -> APIError {
         struct Body: Decodable { var message: String? }
         let message = (try? JSONDecoder().decode(Body.self, from: data))?.message
-        return APIError(status: status, message: message ?? "No se ha podido completar", fromServer: message != nil)
+        return APIError(status: status, message: message.map { tr(known: $0) } ?? tr("No se ha podido completar"), fromServer: message != nil)
     }
     /// Leer always answers in JSON.
     static func confirm(_ data: Data) throws {
-        if (try? JSONSerialization.jsonObject(with: data)) == nil { throw APIError(status: 0, message: "La red no deja llegar al servidor", fromServer: false) }
+        if (try? JSONSerialization.jsonObject(with: data)) == nil { throw APIError(status: 0, message: tr("La red no deja llegar al servidor"), fromServer: false) }
     }
 
     func get<T: Decodable>(_ path: String, _ query: [URLQueryItem] = []) async throws -> T {
