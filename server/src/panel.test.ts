@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { beforeEach, expect, test } from 'vitest'
 import { makeKit, type Kit } from './testkit'
 
@@ -7,6 +9,11 @@ const P = '/leer/panel'
 const enter = (username: string, password = `clave-de-${username}`, headers: Record<string, string> = { 'x-leer-panel': '1' }) => k.app.inject({ method: 'POST', url: `${P}/session`, payload: { username, password }, headers })
 const cookieOf = (res: any) => String(res.headers['set-cookie']).split(';')[0]
 const sessions = () => k.db.prepare('select count(*) from sessions').pluck().get()
+
+test('the script can be read by a browser', () => {
+  // Nothing compiles it: one name used twice and the page stays blank.
+  execFileSync(process.execPath, ['--check', '--input-type=module'], { input: readFileSync(new URL('../panel/panel.js', import.meta.url)), stdio: ['pipe', 'ignore', 'inherit'] })
+})
 
 test('the page is served with nothing from outside allowed in it', async () => {
   const page = await k.app.inject({ url: `${P}/` })
