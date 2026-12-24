@@ -39,17 +39,28 @@ bool Doc::open(const string& p, bool isPdf, const string& key) {
     fz_always(x) fz_drop_archive(x, z); fz_catch(x) { problem = fz_caught_message(x); return false; } return true;
 }
 void Doc::lay(const Look& l, int W, int H) {
-    look = l; w = W; h = H; cache.clear(); fits.clear(); tallness.clear(); if (pdf) { look.cols = l.wide ? 1 : l.cols; tocDone = false; return; } look.wide = false; W /= across(); leer_letters = float(l.letters); leer_words = float(l.words); fz_context* x = fz(); char b[700];
+    look = l; w = W; h = H; cache.clear(); fits.clear(); tallness.clear(); counted.clear(); if (pdf) { look.cols = l.wide ? 1 : l.cols; tocDone = false; return; } look.wide = false; W /= across(); leer_letters = float(l.letters); leer_words = float(l.words); fz_context* x = fz(); char b[700];
     // The page is laid out with letters of 16, as the books expect, and drawn larger: that way what they give in px, pt or rem is seen at its size too, and nothing is wider than the page.
-    scale = pt(18) * l.size / 16; snprintf(b, sizeof b, "@page{margin:0}body{margin:0 %.1fpx;padding:0}", pt(26) * l.margins / scale); string css = string(b) + "img,svg{max-width:100%}p,div,section,article{width:auto !important}";
-    if (!l.font.empty()) css += "body,p,div,span,li,blockquote,a,em,i,b,strong{font-family:" + l.font + "}h1,h2,h3,h4{font-family:Literata}"; if (l.bold) css += "body,p,div,span,li{font-weight:bold}";
-    if (l.align) css += l.align == 1 ? "p,div,li{text-align:left}" : "p,li{text-align:justify}"; if (l.spacing > 0) { snprintf(b, sizeof b, "body,p,div,li{line-height:%.2f}", l.spacing); css += b; } if (l.paragraphs > 0) { snprintf(b, sizeof b, "p{margin-bottom:%.2fem}", l.paragraphs); css += b; }
+    scale = pt(18) * l.size / 16; snprintf(b, sizeof b, "@page{margin:0 !important}html{margin:0 !important;padding:0 !important}body{margin:0 %.1fpx !important;padding:0 !important}", pt(26) * l.margins / scale); string css = string(b) + "img,svg{max-width:100%}p,div,section,article{width:auto !important}";
+    // What the reader has chosen goes before what the book says of itself; what they have not touched is left to the book.
+    if (!l.font.empty()) css += "body,p,div,span,li,blockquote,a,em,i,b,strong{font-family:" + l.font + " !important}h1,h2,h3,h4{font-family:Literata}"; if (l.bold) css += "body,p,div,span,li{font-weight:bold !important}";
+    if (l.align) css += l.align == 1 ? "p,li{text-align:left !important}" : "p,li{text-align:justify !important}"; if (l.spacing > 0) { snprintf(b, sizeof b, "body,p,div,li{line-height:%.2f !important}", l.spacing); css += b; } if (l.paragraphs > 0) { snprintf(b, sizeof b, "p{margin-bottom:%.2fem !important}", l.paragraphs); css += b; }
     fz_empty_store(x); // pages laid out before are kept there with the old style
     hyphens(l.align == 1 || !l.hyphens ? "" : language); leer_hyphens = breaks;
     fz_try(x) { fz_set_user_css(x, css.c_str()); fz_layout_document(x, doc, float(W / scale), float(H / scale), 16); } fz_catch(x) problem = fz_caught_message(x); tocDone = false;
 }
 int Doc::chapters() { int n = 0; fz_context* x = fz(); fz_try(x) n = fz_count_chapters(x, doc); fz_catch(x) n = 0; return n; }
-int Doc::pages(int c) { int n = 0; fz_context* x = fz(); fz_try(x) n = fz_count_chapter_pages(x, doc, c); fz_catch(x) n = 0; return n; }
+int Doc::pages(int c) {
+    if (auto i = counted.find(c); i != counted.end()) return i->second; int n = 0; fz_context* x = fz(); fz_try(x) n = fz_count_chapter_pages(x, doc, c); fz_catch(x) n = 0; if (pdf) return n;
+    // What the book leaves after its last words may take a page of its own, with nothing on it.
+    for (bool some = false; n > 1; n--) {
+        fz_page* p = nullptr; fz_stext_page* t = nullptr; fz_var(p); fz_var(t); fz_stext_options o{}; o.flags = FZ_STEXT_PRESERVE_IMAGES;
+        fz_try(x) { p = fz_load_chapter_page(x, doc, c, n - 1); t = fz_new_stext_page_from_page(x, p, &o); for (auto* k = t->first_block; k && !some; k = k->next) { if (k->type != FZ_STEXT_BLOCK_TEXT) some = true; else for (auto* l = k->u.t.first_line; l; l = l->next) for (auto* r = l->first_char; r; r = r->next) if (r->c > 32 && r->c != 0xA0) some = true; } }
+        fz_always(x) { fz_drop_stext_page(x, t); fz_drop_page(x, p); } fz_catch(x) some = true;
+        if (some) break;
+    }
+    return counted[c] = n;
+}
 Spot Doc::last() { int c = std::max(0, chapters() - 1); while (c > 0 && pages(c) < 1) c--; return {c, std::max(0, pages(c) - 1)}; }
 int Doc::parts(Spot s) {
     if (!pdf || !look.wide) return 1; auto i = tallness.find(s.page); if (i == tallness.end()) { fz_context* x = fz(); fz_page* p = nullptr; fz_var(p); int n = h + head; fz_try(x) { p = fz_load_chapter_page(x, doc, 0, s.page); fz_rect r = area(p); n = int(double(r.y1 - r.y0) * w / (r.x1 - r.x0)); } fz_always(x) fz_drop_page(x, p); fz_catch(x) {} i = tallness.emplace(s.page, n).first; }

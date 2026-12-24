@@ -31,5 +31,5 @@ struct Doc {
     std::optional<Hit> search(const string& what, Spot& from); string words(Spot s); string note(const string& uri);
     std::optional<Pic> pictureAt(Spot s, int x, int y);
 private:
-    fz_document* doc = nullptr; vector<string> hrefs; string navText, navDir; vector<double> weight; vector<Entry> toc; bool tocDone = false; std::map<Spot, Letters> cache; std::map<Spot, fz_matrix> fits; fz_rect area(fz_page* p); fz_matrix fit(fz_page* p, Spot s); std::map<int, int> tallness; int hrefAt(const string& h); double scale = 1; string source; int sourceOf = -1; void soften(Letters& l, int ch); void settle(Entry& e); void readSpine(fz_context*, fz_archive*);
+    fz_document* doc = nullptr; vector<string> hrefs; string navText, navDir; vector<double> weight; vector<Entry> toc; bool tocDone = false; std::map<Spot, Letters> cache; std::map<Spot, fz_matrix> fits; fz_rect area(fz_page* p); fz_matrix fit(fz_page* p, Spot s); std::map<int, int> tallness; int hrefAt(const string& h); std::map<int, int> counted; double scale = 1; string source; int sourceOf = -1; void soften(Letters& l, int ch); void settle(Entry& e); void readSpine(fz_context*, fz_archive*);
 };

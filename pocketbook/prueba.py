@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Drives the app for this computer against a server with the made-up library: prueba.py http://127.0.0.1:8199 [folder for the pictures]"""
-import concurrent.futures as cf, json, os, pathlib, shutil, subprocess, sys, tempfile, urllib.request
+import concurrent.futures as cf, json, os, pathlib, shutil, subprocess, sys, tempfile, urllib.request, zipfile
 url = sys.argv[1]; out = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else tempfile.mkdtemp()).resolve(); out.mkdir(parents=True, exist_ok=True)
 T = pathlib.Path(os.environ.get('LEER_PB', pathlib.Path.home() / '.leer-pb')) / 'build/sim'; sim = T / 'leer-sim-vigila' if (T / 'leer-sim-vigila').exists() else T / 'leer-sim'; bad = []
 def q(m, p, b=None, t=None):
@@ -44,6 +44,12 @@ def here(h): return json.loads(json.load(open(next((out / h).rglob('sitios.json'
 w0 = books['El largo invierno']['id']; shutil.rmtree(out / 'm', ignore_errors=True); size = lambda n, up: 'tecla menu\ntoca Ajustes\n' + f'toca @{897 if up else 692},455\n' * n + 'tecla atras\n'
 run('sitio', 'm', enter('pb-dos') + 'toca Biblioteca\nespera 700\ntoca El largo invierno\nespera 700\ntoca Leer\nespera 1500\n' + 'tecla sig\n' * 9 + 'foto antes.png\ntecla atras\nespera 600\n'); a0 = here('m')
 run('sitio', 'm', 'toca Continuar\nespera 1200\n' + size(4, True) + 'foto grande.png\n' + size(6, False) + size(2, True) + 'foto igual.png\ntecla sig\ntecla ant\ntecla menu\ntoca @770,45\nescribe nevaba. bartolome, desacostumbrado a las conversaciones, respondia con monosilabos\nintro\nespera 1500\nnove Nada con\nfoto frase.png\ntecla atras\ntecla atras\nespera 600\n'); check('probar tamaños no mueve el sitio', abs(here('m') - a0) < 1e-6)
+# What the reader chooses goes before what the book says: with styles of its own, the page is the same one.
+cf0 = next((out / 'm').rglob('ajustes.json')); cj = json.loads(cf0.read_text()); cj.setdefault('lector', {}).update(font='Literata', spacing=1.5, align=2, paragraphs=.5); cf0.write_text(json.dumps(cj))
+look = 'toca Continuar\nespera 1200\nfoto {}.png\ntecla atras\nespera 300\n'; run('margen', 'm', look.format('margen-uno')); e = next((out / 'm').rglob(f'{w0}.epub')); had = zipfile.ZipFile(e); inside = [(i, had.read(i)) for i in had.infolist()]
+with zipfile.ZipFile(e, 'w') as z:
+    for i, b in inside: z.writestr(i, b.replace(b'</head>', b'<style>@page{margin:9pt}body.suyo{margin:3px 5pt;padding:4px}.suyo p{font-family:serif;line-height:3;text-align:center;margin-bottom:4em}</style></head>').replace(b'<body', b'<body class="suyo"') if i.filename.endswith('html') else b)
+run('margen', 'm', look.format('margen-dos')); one, two = (next(out.rglob(f'margen-{n}.png')).read_bytes() for n in ('uno', 'dos')); check('manda lo que elige quien lee', one == two)
 # Several downloads at once, a day to finish by, two accounts on one device, a book sent from it, and what the reader knows of the book.
 for h in ('h', 'i', 'j', 'k', 'l', 'm'): shutil.rmtree(out / h, ignore_errors=True)
 sent = out / 'k/copias'; sent.mkdir(parents=True, exist_ok=True); req = urllib.request.Request(f"{url}/leer/api/books/{books['Marea baja']['id']}/file", headers={'authorization': 'Bearer ' + admin}); (sent / 'Prueba enviada.epub').write_bytes(urllib.request.urlopen(req).read())
