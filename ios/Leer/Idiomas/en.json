@@ -1469,5 +1469,16 @@
 "amarillo": "yellow",
 "verde": "green",
 "azul": "blue",
-"rosa": "pink"
+"rosa": "pink",
+"Ya tienes {} peticiones pendientes": "You already have {} pending requests",
+"Este libro es de la carpeta de la biblioteca: se puede retirar, no borrar": "This book belongs to the library folder: it can be withdrawn, not deleted",
+"Rol no válido": "Not a valid role",
+"Falta el archivo": "The file is missing",
+"El archivo no ha llegado entero": "The file did not arrive complete",
+"El nombre debe tener entre 3 y 32 caracteres: letras, números, punto, guion o guion bajo": "The name must have 3 to 32 characters: letters, numbers, dots, hyphens or underscores",
+"Ya tienes muchos avisos pendientes": "You already have many reports pending",
+"La contraseña es demasiado larga": "The password is too long",
+"La contraseña debe tener al menos 8 caracteres": "The password must have at least 8 characters",
+"Ajustes demasiado grandes": "The settings are too large",
+"Solo se admiten libros en epub o PDF": "Only epub or PDF books are accepted"
 }

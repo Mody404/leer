@@ -19,6 +19,12 @@ final class LanguageTests: XCTestCase {
         Language.set("de", words: ["«{}» y «{}»": "„{}“ und „{}“"])
         XCTAssertEqual(tr("«\("{}")» y «\("{2}")»"), "„{}“ und „{2}“")
     }
+    func testTheNumbersInWhatTheServerAnswersAreNotPartOfTheText() {
+        Language.set("en", words: ["Ya tienes {} peticiones pendientes": "You already have {} pending requests", "Datos no válidos": "Invalid data"])
+        XCTAssertEqual(tr(known: "Ya tienes 50 peticiones pendientes"), "You already have 50 pending requests")
+        XCTAssertEqual(tr(known: "Datos no válidos"), "Invalid data")
+        XCTAssertEqual(tr(known: "Quedan 3 días"), "Quedan 3 días")
+    }
     func testWhatIsMissingStaysInSpanish() {
         Language.set("de", words: [:])
         XCTAssertEqual(tr("Faltan \(2)"), "Faltan 2")

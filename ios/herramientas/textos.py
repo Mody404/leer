@@ -31,6 +31,7 @@ def keys():
         if ".test." in f: continue
         s = open(f, encoding="utf-8").read()
         for m in re.finditer(r"HttpError\([^;'\n]*?'([^']+)'|BAD_CODE = '([^']+)'|LAST_ADMIN = '([^']+)'|BAD_LOGIN = '([^']+)'|class \w+ extends HttpError.*?'([^']+)'", s): out.setdefault(next(g for g in m.groups() if g), f)
+        for m in re.finditer(r"ValidationError\('([^']+)'\)|ValidationError\(`([^`]+)`\)", s): out.setdefault(re.sub(r"\$\{[^}]*\}", "{}", m[1] or m[2]), f)
     for k in SERVER: out.setdefault(k, "server")
     return list(out)
 

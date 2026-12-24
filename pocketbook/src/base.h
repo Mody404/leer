@@ -50,6 +50,7 @@ void setLanguage(const string& code);
 const string& language();
 /// "{}" are filled in with what follows.
 string tr(const string& key);
+string trKnown(const string& k);
 string tr(const string& key, const vector<string>& with);
 
 // ---- Ways of saying things
@@ -84,7 +85,7 @@ void onMain(function<void()> f);
 /// What has to live until the work it asked for is back: the page on screen.
 extern function<std::shared_ptr<void>()> keeper;
 #ifndef APP_VERSION
-#define APP_VERSION "1.3"
+#define APP_VERSION "1.4"
 #endif
 
 struct Asset { const unsigned char* data; size_t size; };

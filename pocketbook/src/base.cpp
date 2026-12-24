@@ -98,6 +98,8 @@ static string lang = "es"; static json words;
 void setLanguage(const string& c) { static const std::set<string> all = {"en", "de", "fr", "it", "pt", "ca"}; lang = all.count(c) ? c : "es"; words = json(); if (lang != "es") { Asset a = asset(lang + ".json"); words = parse(string((const char*)a.data, a.size)); } }
 const string& language() { return lang; }
 string tr(const string& k) { return words.is_object() ? str(words, k.c_str(), k) : k; }
+/// What the server answers: its numbers are not part of the text.
+string trKnown(const string& k) { if (words.is_object() && words.contains(k)) return tr(k); string t; vector<string> n; for (size_t i = 0; i < k.size();) if (isdigit((unsigned char)k[i])) { string d; while (i < k.size() && isdigit((unsigned char)k[i])) d += k[i++]; n.push_back(d); t += "{}"; } else t += k[i++]; return !n.empty() && words.is_object() && words.contains(t) ? tr(t, n) : k; }
 string tr(const string& k, const vector<string>& w) { string t = tr(k), o; size_t n = 0; for (size_t i = 0; i < t.size(); i++) if (t[i] == '{' && i + 1 < t.size() && t[i + 1] == '}') { if (n < w.size()) o += w[n++]; i++; } else o += t[i]; return o; }
 
 static string sign() { return lang == "en" || lang == "it" || lang == "pt" ? "%" : " %"; }

@@ -67,3 +67,34 @@
  	return 1;
  }
  
+--- a/source/fitz/noto.c
++++ b/source/fitz/noto.c
+@@ -331,22 +331,25 @@
+ 	return search_by_script_lang(size, NULL, MUPDF_SCRIPT_MUSIC, FZ_LANG_UNSET);
+ }
+ 
++/* Leer: the app has these fonts */
++extern const unsigned char *leer_sign(int which, int *size);
++
+ const unsigned char *
+ fz_lookup_noto_symbol1_font(fz_context *ctx, int *size)
+ {
+-	return search_by_script_lang(size, NULL, MUPDF_SCRIPT_SYMBOLS, FZ_LANG_UNSET);
++	return leer_sign(0, size);
+ }
+ 
+ const unsigned char *
+ fz_lookup_noto_symbol2_font(fz_context *ctx, int *size)
+ {
+-	return search_by_script_lang(size, NULL, MUPDF_SCRIPT_SYMBOLS2, FZ_LANG_UNSET);
++	return leer_sign(1, size);
+ }
+ 
+ const unsigned char *
+ fz_lookup_noto_emoji_font(fz_context *ctx, int *size)
+ {
+-	return search_by_script_lang(size, NULL, MUPDF_SCRIPT_EMOJI, FZ_LANG_UNSET);
++	return leer_sign(2, size);
+ }
+ 
+ const unsigned char *

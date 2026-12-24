@@ -17,7 +17,7 @@ Leer en voz alta, Apple Pencil, animaciones, colores y temas, desplazamiento con
 
 ## Compilar
 
-`LEER_PB` (por defecto `~/.leer-pb`) guarda las herramientas: zig 0.14.1 en `zig/` con sus envoltorios en `bin/`, MuPDF 1.26.10 con `mupdf.patch` aplicado, curl con mbedTLS en `out-arm/` y `out-host/`, las letras en `fonts/`, los iconos en `icons/` y los patrones de guiones en `guiones/`.
+`LEER_PB` (por defecto `~/.leer-pb`) guarda las herramientas: zig 0.14.1 en `zig/` con sus envoltorios en `bin/`, MuPDF 1.26.10 con `mupdf.patch` aplicado, curl con mbedTLS en `out-arm/` y `out-host/`, las letras en `fonts/` (las de `fonts/reserva/`, Noto y Droid, libres y sacadas de MuPDF, ponen lo que no tienen las demás: griego antiguo, hebreo, árabe, chino, japonés, coreano, signos y emojis), los iconos en `icons/` y los patrones de guiones en `guiones/`.
 
     ./motor.sh                    # MuPDF, después de aplicar o cambiar mupdf.patch
     ./construye.py arm            # Leer.app

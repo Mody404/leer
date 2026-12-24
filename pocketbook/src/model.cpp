@@ -11,7 +11,7 @@ static const json* byId(const json& l, const string& id);
 static const char* AGENT = "Leer/1 (PocketBook)";
 static json at(const string& p, json def) { json j = parse(readFile(p)); return j.is_discarded() || (!def.is_null() && j.type() != def.type()) ? def : j; }
 static json noOwn() { return {{"app", "leer-copia"}, {"version", 1}, {"lists", json::array()}, {"opinions", json::object()}, {"words", json::array()}, {"wished", json::array()}, {"hidden", json::array()}, {"days", json::object()}, {"finished", json::array()}}; }
-string Reply::message() const { if (!status) return tr("Sin conexión con el servidor"); string m = str(j(), "message"); return m.empty() ? tr("No se ha podido completar") : tr(m); }
+string Reply::message() const { if (!status) return tr("Sin conexión con el servidor"); string m = str(j(), "message"); return m.empty() ? tr("No se ha podido completar") : trKnown(m); }
 
 static void tellWho(const json& conf); static bool whole(json& own);
 void Model::load() {

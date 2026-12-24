@@ -210,7 +210,7 @@ final class AppModel: ObservableObject {
         ownTimer?.cancel(); ownTimer = nil; exchanging = nil; lastOwn = nil; lastNews = nil; tooMuch = false
         account = false; askingTastes = false; openAt = nil; opens = []; wished = []; thumbs = [:]; known = BookRecords()
         lists = []; newListWith = nil; asking = nil; recommending = nil; reporting = nil; reading = nil
-        Notifier.shared.leave()
+        Notifier.shared.leave(); Uploads.shared.leave()
         user = nil; api = nil; store = nil; sync = nil
         searches = []
         downloads.leave()

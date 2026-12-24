@@ -1469,5 +1469,16 @@
 "amarillo": "jaune",
 "verde": "vert",
 "azul": "bleu",
-"rosa": "rose"
+"rosa": "rose",
+"Ya tienes {} peticiones pendientes": "Vous avez déjà {} demandes en attente",
+"Este libro es de la carpeta de la biblioteca: se puede retirar, no borrar": "Ce livre vient du dossier de la bibliothèque : on peut le retirer, pas le supprimer",
+"Rol no válido": "Rôle non valide",
+"Falta el archivo": "Le fichier manque",
+"El archivo no ha llegado entero": "Le fichier n'est pas arrivé en entier",
+"El nombre debe tener entre 3 y 32 caracteres: letras, números, punto, guion o guion bajo": "Le nom doit avoir de 3 à 32 caractères : lettres, chiffres, point, tiret ou tiret bas",
+"Ya tienes muchos avisos pendientes": "Vous avez déjà beaucoup de signalements en attente",
+"La contraseña es demasiado larga": "Le mot de passe est trop long",
+"La contraseña debe tener al menos 8 caracteres": "Le mot de passe doit avoir au moins 8 caractères",
+"Ajustes demasiado grandes": "Les réglages sont trop volumineux",
+"Solo se admiten libros en epub o PDF": "Seuls les livres en epub ou PDF sont acceptés"
 }

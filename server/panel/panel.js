@@ -259,7 +259,7 @@ async function repeated({ body, still, again }) {
   if (!r.total) return fill(body, blank('No hay repetidos', 'Ningún libro está dos veces con el mismo título y autor.'))
   const groups = [], list = h('div.stack'), all = h('div.row.wrap'), end = h('div.empty')
   let total = r.total
-  fill(body, h('p.quiet', 'Elige la copia que se queda. Las demás se retiran, sin borrar ningún archivo, y a quien las leía se le guarda por dónde iba. Los subrayados de una copia retirada se quedan en ella.'), all, list, end)
+  fill(body, h('p.quiet', 'Elige la copia que se queda. Las demás se retiran, sin borrar ningún archivo, y lo de quien las leía pasa a la que se queda: por dónde iba, subrayados, listas, opinión y plan. Si los archivos son muy distintos, un subrayado puede salir en su lista y no sobre la página.'), all, list, end)
   const tell = () => { fill(all, h('h2.grow', some(total, 'libro repetido', 'libros repetidos')), groups.length > 1 && button(`Juntar los ${n(Math.min(200, groups.length))} que se ven`, async () => {
     const m = await ask({ title: `¿Juntar ${n(Math.min(200, groups.length))} libros?`, text: 'De cada uno se queda la copia marcada. Después podrás deshacerlo.', action: 'Juntar', act: () => merge([...groups]) }); return m
   }, { kind: 'main', icon: 'check' })); fill(end, total > groups.length ? button('Ver más', async () => { const have = new Set(groups.map(g => g.best)), at = Math.floor(groups.length / 20), next = await Promise.all([at, at + 1].map(p => get(`/admin/repeated?page=${p}`))), fresh = next.flatMap(r => r.groups).filter(g => !have.has(g.best) && have.add(g.best)); if (!fresh.length) return again(); fresh.forEach(draw); tell() }) : null) }

@@ -1469,5 +1469,16 @@
 "amarillo": "groc",
 "verde": "verd",
 "azul": "blau",
-"rosa": "rosa"
+"rosa": "rosa",
+"Ya tienes {} peticiones pendientes": "Ja tens {} peticions pendents",
+"Este libro es de la carpeta de la biblioteca: se puede retirar, no borrar": "Aquest llibre és de la carpeta de la biblioteca: es pot retirar, no esborrar",
+"Rol no válido": "Rol no vàlid",
+"Falta el archivo": "Falta el fitxer",
+"El archivo no ha llegado entero": "El fitxer no ha arribat sencer",
+"El nombre debe tener entre 3 y 32 caracteres: letras, números, punto, guion o guion bajo": "El nom ha de tenir entre 3 i 32 caràcters: lletres, números, punt, guió o guió baix",
+"Ya tienes muchos avisos pendientes": "Ja tens molts avisos pendents",
+"La contraseña es demasiado larga": "La contrasenya és massa llarga",
+"La contraseña debe tener al menos 8 caracteres": "La contrasenya ha de tenir com a mínim 8 caràcters",
+"Ajustes demasiado grandes": "La configuració és massa gran",
+"Solo se admiten libros en epub o PDF": "Només s'admeten llibres en epub o PDF"
 }

@@ -1469,5 +1469,16 @@
 "amarillo": "amarelo",
 "verde": "verde",
 "azul": "azul",
-"rosa": "rosa"
+"rosa": "rosa",
+"Ya tienes {} peticiones pendientes": "Você já tem {} pedidos pendentes",
+"Este libro es de la carpeta de la biblioteca: se puede retirar, no borrar": "Este livro é da pasta da biblioteca: pode ser retirado, não apagado",
+"Rol no válido": "Função inválida",
+"Falta el archivo": "Falta o arquivo",
+"El archivo no ha llegado entero": "O arquivo não chegou inteiro",
+"El nombre debe tener entre 3 y 32 caracteres: letras, números, punto, guion o guion bajo": "O nome deve ter entre 3 e 32 caracteres: letras, números, ponto, hífen ou sublinhado",
+"Ya tienes muchos avisos pendientes": "Você já tem muitos avisos pendentes",
+"La contraseña es demasiado larga": "A senha é longa demais",
+"La contraseña debe tener al menos 8 caracteres": "A senha deve ter pelo menos 8 caracteres",
+"Ajustes demasiado grandes": "Os ajustes são grandes demais",
+"Solo se admiten libros en epub o PDF": "Só são aceitos livros em epub ou PDF"
 }

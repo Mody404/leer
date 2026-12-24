@@ -8,6 +8,7 @@ import type { Ctx } from '../app'
 import { HttpError } from '../errors'
 import { Busy, find, get } from '../finder'
 import { first, HIDDEN, pageOf } from '../library'
+import { swapped } from '../joined'
 import { fold, placeOf } from '../titles'
 import { summariesByIds } from './catalog'
 import type { LibraryTools } from './library'
@@ -159,6 +160,7 @@ export default function careRoutes(app: FastifyInstance, { db, auth, dataDir, as
   /** Puts the others away, and nobody loses how far they were. No file is touched, and it can be taken back. */
   app.post('/admin/repeated/merge', admin, async req => {
     const { groups } = Merge.parse(req.body), before: any[] = []
+    const to = new Map<string, string>()
     let undo = 0
     db.transaction(() => {
       for (const { keep, drop } of groups) {
@@ -170,7 +172,8 @@ export default function careRoutes(app: FastifyInstance, { db, auth, dataDir, as
           if (!r || r.sort_title !== k.sort_title || r.sort_author !== k.sort_author) throw new HttpError(409, 'Esas copias han cambiado. Vuelve a cargar la página.')
           const was = db.prepare('select fields from edits where book_id = ?').pluck().get(id) as string | undefined
           correct(r, { hidden: true })
-          before.push({ id, fields: JSON.parse(was ?? '{}'), missing: 0, keys: ['hidden'] })
+          to.set(id, keep)
+          before.push({ id, fields: JSON.parse(was ?? '{}'), missing: 0, keys: ['hidden'], marks: db.prepare('update bookmarks set book_id = ? where book_id = ? returning id').pluck().all(keep, id), told: db.prepare('update recommendations set book_id = ? where book_id = ? returning id').pluck().all(keep, id) })
         }
         const marks = others.map(() => '?').join(',')
         // The exact place is of the other file: how far it was does for this one. Pages of a PDF are the same in both.
@@ -188,6 +191,18 @@ export default function careRoutes(app: FastifyInstance, { db, auth, dataDir, as
         db.prepare(`update requests set book_id = ? where book_id in (${marks})`).run(keep, ...others)
         before.push({ id: keep, fields: {}, missing: 0, keys: [], moved, said })
       }
+      // Their lists, opinions and plans, that name books too. The apps notice, as with what another device writes.
+      for (const [id, k] of to) { let last = k; while (to.has(last) && to.get(last) !== id) last = to.get(last)!; to.set(id, last) }
+      const owns: [number, number, string][] = [], stay = [...new Set(to.values())], CORE = ['id', 'title', 'authors', 'series', 'category', 'format', 'addedAt']
+      for (const o of db.prepare('select user_id, version, json from own').all() as { user_id: number; version: number; json: string }[]) {
+        if (![...to.keys()].some(id => o.json.includes(id))) continue
+        const books = new Map(summariesByIds(db, o.user_id, stay).map(b => [b.id, Object.fromEntries(Object.entries(b).filter(([k]) => CORE.includes(k)))]))
+        const now = swapped(JSON.parse(o.json), new Map([...to].flatMap(([id, k]) => { const b = books.get(k); return b ? [[id, b] as const] : [] })))
+        if (!now) continue
+        db.prepare('update own set json = ?, version = version + 1, updated_at = ? where user_id = ?').run(JSON.stringify(now), Date.now(), o.user_id)
+        owns.push([o.user_id, o.version + 1, o.json])
+      }
+      if (owns.length) before[0].owns = owns
       undo = remember(['hidden'], before)
       log(req, 'Juntar repetidos', String(groups.length))
     })()

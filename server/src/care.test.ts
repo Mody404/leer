@@ -139,6 +139,28 @@ describe('repeated', () => {
     expect(at(k.ids.jefa, 'b')).toBeUndefined(); expect(at(k.ids.luis, 'b').progress).toBe(0.9); expect(at(k.ids.ana, 'b').progress).toBe(0.5)
     expect((await k.req('GET', '/books/b/reviews', k.tokens.ana)).json()).toHaveLength(0)
   })
+  test('what each one marked, listed and said goes with the book, and comes back', async () => {
+    const book = (id: string, title: string) => ({ id, title, authors: ['Ana Ruiz'], category: 'Novela', format: 'epub', addedAt: 5 }), A = book('a', 'El faro'), B = book('b', 'El Faro'), C = book('c', 'Otro')
+    const mark = (id: string, bookId: string) => k.req('PUT', `/bookmarks/${id}`, k.tokens.ana, { id, bookId, location: '{}', label: 'x', createdAt: 1, color: 'amarillo', text: 'luz', note: '' })
+    await mark('m1', 'a'); await mark('m2', 'b')
+    const data = { lists: [{ id: 'l1', name: 'Mar', books: [A, C] }, { id: 'l2', name: 'Dos', books: [B, A] }], wished: [A], hidden: ['a', 'c'], opinions: { a: { stars: 4, text: '' } }, plans: { a: { until: '2027-01-01', since: '2026-01-01', from: 0, set: 1 } }, words: [], finished: [{ day: '2026-01-01', book: A }] }
+    await k.req('PUT', '/own', k.tokens.ana, { base: 0, data }); await k.req('PUT', '/own', k.tokens.luis, { base: 0, data: { lists: [], wished: [C] } })
+    const own = async (t: string) => (await k.req('GET', '/own', t)).json(), marks = async (b: string) => (await k.req('GET', `/books/${b}/bookmarks`, k.tokens.ana)).json().map((m: any) => m.id)
+    const r = (await jefa('POST', '/admin/repeated/merge', { groups: [{ keep: 'b', drop: ['a'] }] })).json()
+    expect(await marks('b')).toEqual(['m1', 'm2']); expect(await marks('a')).toEqual([])
+    const now = await own(k.tokens.ana), ids = (l: any[]) => l.map(b => b.id)
+    expect(now.version).toBe(2); expect(now.data.lists.map((l: any) => ids(l.books))).toEqual([['b', 'c'], ['b']]); expect(ids(now.data.wished)).toEqual(['b']); expect(now.data.wished[0].title).toBe('El Faro')
+    expect(now.data.hidden).toEqual(['b', 'c']); expect(now.data.opinions).toEqual({ b: { stars: 4, text: '' } }); expect(Object.keys(now.data.plans)).toEqual(['b']); expect(now.data.finished).toEqual(data.finished)
+    expect((await own(k.tokens.luis)).version).toBe(1)
+    await jefa('POST', `/admin/books/batch/${r.undo}/undo`)
+    expect(await marks('a')).toEqual(['m1']); expect(await own(k.tokens.ana)).toEqual({ version: 3, data })
+  })
+  test('taking it back leaves alone the lists that were changed since', async () => {
+    const A = { id: 'a', title: 'El faro', authors: ['Ana Ruiz'], category: 'Novela', format: 'epub', addedAt: 5 }
+    await k.req('PUT', '/own', k.tokens.ana, { base: 0, data: { wished: [A] } }); const r = (await jefa('POST', '/admin/repeated/merge', { groups: [{ keep: 'b', drop: ['a'] }] })).json()
+    expect((await k.req('PUT', '/own', k.tokens.ana, { base: 2, data: { wished: [] } })).statusCode).toBe(200)
+    await jefa('POST', `/admin/books/batch/${r.undo}/undo`); expect((await k.req('GET', '/own', k.tokens.ana)).json().data).toEqual({ wished: [] })
+  })
   test('two different books are not put together, and all or none', async () => {
     expect((await jefa('POST', '/admin/repeated/merge', { groups: [{ keep: 'a', drop: ['b'] }, { keep: 'a', drop: ['c'] }] })).statusCode).toBe(409)
     expect(row('b').missing).toBe(0)

@@ -1469,5 +1469,16 @@
 "amarillo": "Gelb",
 "verde": "Grün",
 "azul": "Blau",
-"rosa": "Rosa"
+"rosa": "Rosa",
+"Ya tienes {} peticiones pendientes": "Du hast schon {} offene Wünsche",
+"Este libro es de la carpeta de la biblioteca: se puede retirar, no borrar": "Dieses Buch gehört zum Bibliotheksordner: Es kann zurückgezogen, aber nicht gelöscht werden",
+"Rol no válido": "Ungültige Rolle",
+"Falta el archivo": "Die Datei fehlt",
+"El archivo no ha llegado entero": "Die Datei ist nicht vollständig angekommen",
+"El nombre debe tener entre 3 y 32 caracteres: letras, números, punto, guion o guion bajo": "Der Name braucht 3 bis 32 Zeichen: Buchstaben, Ziffern, Punkt, Binde- oder Unterstrich",
+"Ya tienes muchos avisos pendientes": "Du hast schon viele offene Meldungen",
+"La contraseña es demasiado larga": "Das Passwort ist zu lang",
+"La contraseña debe tener al menos 8 caracteres": "Das Passwort braucht mindestens 8 Zeichen",
+"Ajustes demasiado grandes": "Die Einstellungen sind zu groß",
+"Solo se admiten libros en epub o PDF": "Nur Bücher als epub oder PDF sind möglich"
 }

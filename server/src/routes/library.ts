@@ -229,7 +229,7 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
   app.post('/admin/books/batch/:id/undo', admin, async req => {
     const b = db.prepare('select * from batches where id = ?').get(Number((req.params as any).id)) as any
     if (!b) throw new HttpError(404, 'Ese cambio ya no se puede deshacer')
-    const was = JSON.parse(b.before) as { id: string; fields: Record<string, unknown>; missing: number; keys?: string[]; coverV?: number; moved?: [number, number][]; said?: [number, number][] }[]
+    const was = JSON.parse(b.before) as { id: string; fields: Record<string, unknown>; missing: number; keys?: string[]; coverV?: number; moved?: [number, number][]; said?: [number, number][]; marks?: string[]; told?: string[]; owns?: [number, number, string][] }[]
     const bare: { id: string; version: number }[] = []
     let done = 0
     db.transaction(() => {
@@ -238,6 +238,9 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
         // What came from the copies put away goes, unless its owner has gone on since.
         for (const [user, at] of w.moved ?? []) db.prepare('delete from progress where user_id = ? and book_id = ? and updated_at = ?').run(user, w.id, at)
         for (const [user, at] of w.said ?? []) db.prepare('delete from reviews where user_id = ? and book_id = ? and updated_at = ?').run(user, w.id, at)
+        for (const id of w.marks ?? []) db.prepare('update bookmarks set book_id = ? where id = ?').run(w.id, id)
+        for (const id of w.told ?? []) db.prepare('update recommendations set book_id = ? where id = ?').run(w.id, id)
+        for (const [user, version, json] of w.owns ?? []) db.prepare('update own set json = ?, version = version + 1, updated_at = ? where user_id = ? and version = ?').run(json, Date.now(), user, version)
         if (w.coverV !== undefined && db.prepare('update books set cover_v = cover_v + 1, own_cover = 0 where id = ? and cover_v = ? and own_cover = 1').run(w.id, w.coverV).changes) {
           bare.push({ id: w.id, version: w.coverV + 1 })
           if (!keys.length) { done++; continue }

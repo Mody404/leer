@@ -4,7 +4,8 @@ import os, pathlib, subprocess, sys, concurrent.futures as cf
 here = pathlib.Path(__file__).resolve().parent; T = pathlib.Path(os.environ.get('LEER_PB', pathlib.Path.home() / '.leer-pb')); what = sys.argv[1]; arm = what == 'arm'
 out = T / 'build' / what; out.mkdir(parents=True, exist_ok=True); (T / 'tmp').mkdir(exist_ok=True)
 FONTS = ['Inter-Regular', 'Inter-Italic', 'Inter-Medium', 'Inter-SemiBold', 'Inter-Bold', 'Literata-Regular', 'Literata-Medium', 'Literata-Bold', 'Literata-Italic', 'Literata-BoldItalic', 'Atkinson-Regular', 'Atkinson-Bold', 'Atkinson-Italic', 'Nunito-Regular', 'Nunito-Bold']
-files = [(f + '.ttf', T / 'fonts' / (f + '.ttf')) for f in FONTS] + [(p.name, p) for p in sorted((T / 'icons').glob('*.svg'))] + [(p.name, p) for p in sorted((T / 'guiones').glob('*.pat'))] + [('cacert.pem', T / 'cacert.pem')]
+files = [(f + '.ttf', T / 'fonts' / (f + '.ttf')) for f in FONTS] + [(p.name, p) for p in sorted((T / 'icons').glob('*.svg'))] + [(p.name, p) for p in sorted((T / 'guiones').glob('*.pat'))] + [('cacert.pem', T / 'cacert.pem')] + [(p.name, p) for p in sorted((T / 'fonts/reserva').glob('*.[ot]tf'))]
+assert len(list((T / 'fonts/reserva').glob('*.[ot]tf'))) == 9, 'faltan letras de reserva (ver README)'
 import json
 for p in sorted((here.parent / 'ios/Leer/Idiomas').glob('*.json')):
     d = json.loads(p.read_text()); own = here / 'res' / p.name

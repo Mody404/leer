@@ -394,12 +394,57 @@ enum Sender {
     }
 }
 
+/// The books on their way to the server. They go on while other screens are looked at, and are still there on coming back.
+@MainActor final class Uploads: ObservableObject {
+    struct Item: Identifiable { let id = UUID(); let file: URL; var part = 0.0; var book: ManagedBook?; var similar: [ManagedBook] = []; var problem = "" }
+    static let shared = Uploads()
+    @Published private(set) var items: [Item] = []
+    @Published private(set) var working = false
+    var showing = false
+    private var task: Task<Void, Never>?
+
+    func add(_ files: [URL], _ model: AppModel) { items += files.map { Item(file: $0) }; run(model) }
+    func again(_ id: UUID, _ model: AppModel) { set(id) { $0.problem = ""; $0.part = 0 }; run(model) }
+    /// Someone else may sign in next.
+    func leave() { task?.cancel(); task = nil; items = []; working = false; UIApplication.shared.isIdleTimerDisabled = false }
+
+    private func set(_ id: UUID, _ f: (inout Item) -> Void) { if let n = items.firstIndex(where: { $0.id == id }) { f(&items[n]) } }
+    /// So that one can be looked over after another. Only from its own screen: the others have their own list.
+    private func share() { if showing { Desk.shared.set(Round(items.compactMap { $0.book?.id }, total: 0)) } }
+    private func run(_ model: AppModel) {
+        guard !working, let api = model.api else { return }
+        working = true
+        UIApplication.shared.isIdleTimerDisabled = true
+        task = Task {
+            while !Task.isCancelled, let i = items.first(where: { $0.book == nil && $0.problem.isEmpty }) {
+                do {
+                    let d = try await Sender.send(i.file, api.sendRequest(name: i.file.lastPathComponent)) { p in Task { @MainActor in Uploads.shared.set(i.id) { $0.part = p } } }
+                    let s = try JSONDecoder().decode(SentBook.self, from: d)
+                    if Task.isCancelled { return }
+                    set(i.id) { $0.book = s.book; $0.similar = s.similar }; share()
+                } catch {
+                    if Task.isCancelled { return }
+                    let m = model.message(error); set(i.id) { $0.problem = m }
+                }
+            }
+            if !Task.isCancelled { working = false; if model.reading == nil { UIApplication.shared.isIdleTimerDisabled = false } } // an open book decides that for itself
+        }
+    }
+    /// They may have been changed or deleted in their own page.
+    func refresh(_ model: AppModel) async {
+        for i in items { guard let b = i.book else { continue }
+            do { if let now = try await model.api?.managed(b.id) { set(i.id) { $0.book = now } } }
+            catch let e as APIError where e.status == 404 { items.removeAll { $0.id == i.id } } catch {}
+        }
+        share()
+    }
+}
+
 struct UploadView: View {
     @EnvironmentObject private var model: AppModel
-    private struct Item: Identifiable { let id = UUID(); let file: URL; var part = 0.0; var book: ManagedBook?; var similar: [ManagedBook] = []; var problem = "" }
-    @State private var items: [Item] = []
+    @ObservedObject private var uploads = Uploads.shared
     @State private var choosing = false
-    @State private var working = false
+    private var items: [Uploads.Item] { uploads.items }
     private var ready: [ManagedBook] { items.compactMap(\.book).filter { $0.state == .hidden } }
     var body: some View {
         PageList {
@@ -418,53 +463,27 @@ struct UploadView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(i.file.lastPathComponent).font(.callout).lineLimit(2)
                                 if i.problem.isEmpty { Meter(value: i.part); Text(i.part >= 1 ? tr("Revisándolo…") : i.part > 0 ? Format.percent(i.part) : tr("En espera")).font(.caption.monospacedDigit()).foregroundStyle(Color.quiet) }
-                                else { HStack { Text(i.problem).font(.footnote).foregroundStyle(Color.danger); Spacer(); Button(tr("Reintentar")) { again(i.id) }.font(.footnote.weight(.semibold)).buttonStyle(.borderless) } }
+                                else { HStack { Text(i.problem).font(.footnote).foregroundStyle(Color.danger); Spacer(); Button(tr("Reintentar")) { uploads.again(i.id, model) }.font(.footnote.weight(.semibold)).buttonStyle(.borderless) } }
                             }.padding(.vertical, 4)
                         }
                     }
                 }
-                if ready.count > 0, !working { Section { Button(ready.count == 1 ? tr("Publicar el libro") : tr("Publicar los \(ready.count)")) { publish() } } }
+                if ready.count > 0, !uploads.working { Section { Button(ready.count == 1 ? tr("Publicar el libro") : tr("Publicar los \(ready.count)")) { publish() } } }
             }
         }
         .navigationTitle(tr("Subir libros")).navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $choosing, allowedContentTypes: Sender.kinds, allowsMultipleSelection: true) { r in
-            if case .success(let files) = r { items += files.map { Item(file: $0) }; run() }
+            if case .success(let files) = r { uploads.add(files, model) }
         }
         .settles(on: items.map(\.part)).settles(on: ready.count)
-        .onAppear { Task { await refresh() } }
-    }
-    /// So that one can be looked over after another.
-    private func share() { Desk.shared.set(Round(items.compactMap { $0.book?.id }, total: 0)) }
-    private func again(_ id: UUID) { if let n = items.firstIndex(where: { $0.id == id }) { items[n].problem = ""; items[n].part = 0; run() } }
-    private func run() {
-        guard !working, let api = model.api else { return }
-        working = true
-        UIApplication.shared.isIdleTimerDisabled = true
-        Task {
-            defer { working = false; UIApplication.shared.isIdleTimerDisabled = false }
-            while let i = items.first(where: { $0.book == nil && $0.problem.isEmpty }) {
-                func set(_ f: (inout Item) -> Void) { if let n = items.firstIndex(where: { $0.id == i.id }) { f(&items[n]) } }
-                do {
-                    let d = try await Sender.send(i.file, api.sendRequest(name: i.file.lastPathComponent)) { p in Task { @MainActor in set { $0.part = p } } }
-                    let s = try JSONDecoder().decode(SentBook.self, from: d)
-                    set { $0.book = s.book; $0.similar = s.similar }; share()
-                } catch { let m = model.message(error); set { $0.problem = m } }
-            }
-        }
-    }
-    /// They may have been changed or deleted in their own page.
-    private func refresh() async {
-        for i in items { guard let b = i.book else { continue }
-            do { if let now = try await model.api?.managed(b.id), let n = items.firstIndex(where: { $0.id == i.id }) { items[n].book = now } }
-            catch let e as APIError where e.status == 404 { items.removeAll { $0.id == i.id } } catch {}
-        }
-        share()
+        .onAppear { uploads.showing = true; Task { await uploads.refresh(model) } }
+        .onDisappear { uploads.showing = false }
     }
     private func publish() {
         let all = ready
         Task {
             do { for b in all { _ = try await model.api?.edit(b.id, BookEdit(hidden: false)) }; Haptic.done(); model.say(all.count == 1 ? tr("Publicado") : tr("Publicados")) } catch { model.say(model.message(error)) }
-            await refresh(); model.reload()
+            await uploads.refresh(model); model.reload()
         }
     }
 }

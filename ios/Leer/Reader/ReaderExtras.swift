@@ -208,6 +208,7 @@ struct Ruler: View {
     }
 }
 
+/// On the narrowest phones its buttons come a little closer together, for all of them to fit.
 private struct ListenBar: View {
     @ObservedObject var voice: Voice
     @Binding var rate: Double
@@ -251,7 +252,7 @@ private struct ListenBar: View {
                 Image(systemName: voice.sleep == .off ? "moon" : "moon.fill").font(.system(size: voice.left == nil ? 16 : 13)).foregroundStyle(voice.sleep == .off ? Color.primary : Color.leafOnBar)
                 if let n = voice.left { Text(tr("\(n) min")).font(.system(size: 10, weight: .medium)).monospacedDigit().lineLimit(1).fixedSize().rolls(on: n) }
             }
-            .frame(width: 42, height: 50).contentShape(Rectangle()).animation(still ? nil : Motion.place, value: voice.left)
+            .frame(minWidth: 32, maxWidth: 42).frame(height: 50).contentShape(Rectangle()).animation(still ? nil : Motion.place, value: voice.left)
         }
         .accessibilityLabel(tr("Temporizador")).accessibilityValue(voice.left.map { $0 == 1 ? tr("Queda 1 minuto") : tr("Quedan \($0) minutos") } ?? (voice.sleep == .chapter ? tr("Al acabar el capítulo") : ""))
     }
@@ -268,13 +269,13 @@ private struct ListenBar: View {
                 } label: { Label(tr("Voz"), systemImage: "person.wave.2") }
             }
             Button { if voice.playing { voice.toggle() }; learning = true } label: { Label(voice.hasNatural ? tr("Conseguir más voces") : tr("Conseguir una voz mejor"), systemImage: "arrow.down.circle") }
-        } label: { Image(systemName: "ellipsis").frame(width: 42, height: 50).contentShape(Rectangle()) }
+        } label: { Image(systemName: "ellipsis").frame(minWidth: 32, maxWidth: 42).frame(height: 50).contentShape(Rectangle()) }
         .accessibilityLabel(tr("Voz y capítulos"))
         .sheet(isPresented: $learning) { VoicesSheet().tint(Color.primary) }
     }
     private func text(_ r: Double) -> String { r.formatted(.number.precision(.fractionLength(0...2)).locale(Language.locale)) + "×" }
     private func icon(_ name: String, _ label: String, size: CGFloat = 16, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: name).font(.system(size: size)).morphs().frame(width: 42, height: 50).contentShape(Rectangle()) }
+        Button(action: action) { Image(systemName: name).font(.system(size: size)).morphs().frame(minWidth: 32, maxWidth: 42).frame(height: 50).contentShape(Rectangle()) }
             .animation(still ? nil : Motion.touch, value: name).accessibilityLabel(label)
     }
 }

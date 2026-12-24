@@ -59,4 +59,15 @@ public func tr(_ p: Phrase) -> String {
     }
 }
 /// A text that comes from elsewhere, such as what the server answers. As it is when it is not known.
-public func tr(known s: String) -> String { Language.find(s) ?? s }
+public func tr(known s: String) -> String {
+    if let t = Language.find(s) { return t }
+    // Its numbers are not part of the text.
+    var p = Phrase.StringInterpolation(literalCapacity: s.count, interpolationCount: 1), rest = s[...]
+    while let i = rest.firstIndex(where: { $0.isASCII && $0.isNumber }) {
+        let n = rest[i...].prefix { $0.isASCII && $0.isNumber }
+        p.appendLiteral(String(rest[..<i])); p.appendInterpolation(n); rest = rest[n.endIndex...]
+    }
+    p.appendLiteral(String(rest))
+    let phrase = Phrase(stringInterpolation: p)
+    return !phrase.values.isEmpty && Language.find(phrase.key) != nil ? tr(phrase) : s
+}

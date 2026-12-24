@@ -9,7 +9,7 @@ k |= set(re.findall(r'\{\{?"([A-ZÉ][^"]+)", \{"', R('mine.cpp'))) | set(re.find
 for n in ('care.cpp', 'more.cpp', 'reader.cpp'): k |= set(re.findall(r'\{"[a-z-]+", "([A-ZÁÉÍÓÚ][^"]+)"\}', R(n)))
 # What the server answers and writes in its log is said through tr() too.
 for f in (h.parent / 'server/src').rglob('*.ts'):
-    t = f.read_text() if '.test.' not in f.name else ''; k |= set(re.findall(r"(?:HttpError\(\d+, |ValidationError\(|message: )'([^']+)'", t)); k |= {x for l in re.findall(r"\blog\(req, ([^,]+)", t) for x in re.findall(r"'([^']+)'", l)}
+    t = f.read_text() if '.test.' not in f.name else ''; k |= set(re.findall(r"(?:HttpError\(\d+, |ValidationError\(|message: )'([^']+)'", t)); k |= {re.sub(r'\$\{[^}]*\}', '{}', x) for x in re.findall(r'(?:HttpError\(\d+, |ValidationError\()`([^`]+)`', t)}; k |= {x for l in re.findall(r"\blog\(req, ([^,]+)", t) for x in re.findall(r"'([^']+)'", l)}
 k -= {'enero', 'Literata'}; bad = 0
 for l in ('en', 'de', 'fr', 'it', 'pt', 'ca'):
     d = json.loads((h.parent / f'ios/Leer/Idiomas/{l}.json').read_text()); p = h / f'res/{l}.json'; d.update(json.loads(p.read_text()) if p.exists() else {})

@@ -1,4 +1,5 @@
 #include "doc.h"
+#include <mupdf/ucdn.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -8,6 +9,14 @@ static fz_font* fontFor(fz_context* x, const char* name, int bold, int italic, i
     string f = base + "-" + (bold && italic && base == "Literata" ? "BoldItalic" : bold ? "Bold" : italic && base != "Nunito" ? "Italic" : "Regular") + ".ttf"; Asset a = asset(f); if (!a.size) return nullptr;
     fz_font* o = nullptr; fz_buffer* b = nullptr; fz_var(o); fz_var(b); fz_try(x) { b = fz_new_buffer_from_shared_data(x, a.data, a.size); o = fz_new_font_from_buffer(x, f.c_str(), b, 0, 0); fz_font_flags_t* fl = fz_font_flags(o); fl->is_bold = bold; fl->is_italic = italic; } fz_always(x) fz_drop_buffer(x, b); fz_catch(x) { o = nullptr; } return o;
 }
+// What the letters of the reader lack is taken from others: Greek with its marks, Hebrew, Arabic, Chinese, Japanese, Korean, signs and emoji.
+static fz_font* spareFor(fz_context* x, int script, int, int, int, int) {
+    const char* n = script == UCDN_SCRIPT_HEBREW ? "NotoSerifHebrew-Regular.otf" : script == UCDN_SCRIPT_ARABIC ? "NotoNaskhArabic-Regular.otf" : script == UCDN_SCRIPT_THAI ? "NotoSerifThai-Regular.otf" : script == UCDN_SCRIPT_DEVANAGARI ? "NotoSerifDevanagari-Regular.otf"
+        : script == UCDN_SCRIPT_HAN || script == UCDN_SCRIPT_HIRAGANA || script == UCDN_SCRIPT_KATAKANA || script == UCDN_SCRIPT_BOPOMOFO || script == UCDN_SCRIPT_HANGUL ? "DroidSansFallback.ttf" : script <= UCDN_SCRIPT_CYRILLIC ? "NotoSerif-Regular.otf" : nullptr;
+    Asset a = n ? asset(n) : Asset{nullptr, 0}; return a.size ? fz_new_font_from_memory(x, n, a.data, int(a.size), 0, 0) : nullptr;
+}
+// The engine asks for these when it finds a sign or an emoji (see mupdf.patch).
+extern "C" const unsigned char* leer_sign(int which, int* len) { static const char* n[] = {"NotoSansSymbols-Regular.otf", "NotoSansSymbols2-Regular.otf", "NotoEmoji-Regular.ttf"}; Asset a = asset(n[which]); *len = int(a.size); return a.data; }
 // ---- Breaking words at the end of the line, as Liang does it. The engine is told where each word may be broken (see mupdf.patch).
 static std::map<string, std::map<string, vector<uint8_t>>> books_; static const std::map<string, vector<uint8_t>>* parts = nullptr; static size_t longest = 0;
 static void hyphens(const string& lang) {
@@ -34,7 +43,7 @@ void Doc::readSpine(fz_context* x, fz_archive* z) {
     for (std::sregex_iterator i(t.begin(), t.end(), ref), e; i != e; ++i) { auto k = items.find(att(i->str(), "idref")); if (k == items.end()) continue; hrefs.push_back(k->second); weight.push_back(std::max(1.0, std::ceil(double(entry(k->second).size()) / 1024))); }
 }
 bool Doc::open(const string& p, bool isPdf, const string& key) {
-    if (doc) { fz_drop_document(fz(), doc); doc = nullptr; } locked = false; problem.clear(); pass = key; path = p; pdf = isPdf; fz_context* x = fz(); static bool once = (fz_install_load_system_font_funcs(x, fontFor, nullptr, nullptr), true); (void)once; fz_archive* z = nullptr; fz_var(z);
+    if (doc) { fz_drop_document(fz(), doc); doc = nullptr; } locked = false; problem.clear(); pass = key; path = p; pdf = isPdf; fz_context* x = fz(); static bool once = (fz_install_load_system_font_funcs(x, fontFor, nullptr, spareFor), true); (void)once; fz_archive* z = nullptr; fz_var(z);
     fz_try(x) { doc = fz_open_document(x, p.c_str()); if (fz_needs_password(x, doc) && !(pdf && !key.empty() && fz_authenticate_password(x, doc, key.c_str()))) { locked = pdf; fz_throw(x, FZ_ERROR_ARGUMENT, "protegido"); } if (!pdf) { z = fz_open_zip_archive(x, p.c_str()); readSpine(x, z); } }
     fz_always(x) fz_drop_archive(x, z); fz_catch(x) { problem = fz_caught_message(x); return false; } return true;
 }

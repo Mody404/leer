@@ -50,21 +50,33 @@ static FT_Face face(Face f) {
     int i = int(f); if (!faces[i]) { Asset a = asset(names[i]); if (FT_New_Memory_Face(ft, a.data, a.size, 0, &faces[i])) { fprintf(stderr, "letra %s\n", names[i]); abort(); } }
     return faces[i];
 }
+/// Those that have what the letters of the app lack, each opened when it is first needed.
+static FT_Face spare(uint32_t c) {
+    static const char* names[] = {"NotoSerif-Regular.otf", "NotoSansSymbols2-Regular.otf", "NotoEmoji-Regular.ttf", "NotoSansSymbols-Regular.otf", "NotoSerifHebrew-Regular.otf", "NotoNaskhArabic-Regular.otf", "DroidSansFallback.ttf", "NotoSerifThai-Regular.otf", "NotoSerifDevanagari-Regular.otf"};
+    static FT_Face open[sizeof names / sizeof *names]; static bool tried[sizeof names / sizeof *names];
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) { if (!tried[i]) { tried[i] = true; Asset a = asset(names[i]); if (!a.size || FT_New_Memory_Face(ft, a.data, a.size, 0, &open[i])) open[i] = nullptr; } if (open[i] && FT_Get_Char_Index(open[i], c)) return open[i]; } return nullptr;
+}
 struct Glyph { Pic p; int left, top, step; };
 static const Glyph& glyph(Face f, int size, uint32_t c) {
     static std::map<uint64_t, Glyph> all; uint64_t k = uint64_t(f) << 52 | uint64_t(size) << 32 | c; auto i = all.find(k); if (i != all.end()) return i->second;
     if (all.size() > 6000) all.clear();
-    FT_Face F = face(f); FT_Set_Pixel_Sizes(F, 0, size); Glyph g{{}, 0, 0, 0}; FT_UInt n = FT_Get_Char_Index(F, c);
-    if (!n && c > 0x20) n = FT_Get_Char_Index(F, 0xB7);
+    FT_Face F = face(f); Glyph g{{}, 0, 0, 0}; if ((c >= 0x200B && c <= 0x200F) || (c >= 0xFE00 && c <= 0xFE0F)) return all[k] = g; // they only say how to join the others
+    FT_UInt n = FT_Get_Char_Index(F, c); if (!n && c > 0x20) { if (FT_Face o = spare(c)) { F = o; n = FT_Get_Char_Index(F, c); } else n = FT_Get_Char_Index(F, 0xB7); } FT_Set_Pixel_Sizes(F, 0, size);
     if (!FT_Load_Glyph(F, n, FT_LOAD_RENDER | FT_LOAD_TARGET_LIGHT)) { auto& b = F->glyph->bitmap; g.p.w = b.width; g.p.h = b.rows; g.p.px.resize(b.width * b.rows); for (unsigned y = 0; y < b.rows; y++) memcpy(g.p.px.data() + y * b.width, b.buffer + y * b.pitch, b.width); g.left = F->glyph->bitmap_left; g.top = F->glyph->bitmap_top; g.step = int(F->glyph->advance.x >> 6); }
     return all[k] = g;
 }
 int textWidth(const string& s, Face f, int size) { int w = 0; for (auto r : runes(s)) w += glyph(f, size, r).step; return w; }
 int ascent(Face, int size) { return size * 104 / 100; }
 vector<std::pair<string, Rect>>& words();
+/// Hebrew and Arabic are read from right to left: each stretch of them is turned round, as it is seen.
+static vector<uint32_t> asSeen(const string& s) {
+    auto r = runes(s); auto back = [](uint32_t c) { return (c >= 0x590 && c <= 0x8FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFC); }; auto digit = [](uint32_t c) { return (c >= '0' && c <= '9') || (c >= 0x660 && c <= 0x669); };
+    for (size_t i = 0; i < r.size(); i++) if (back(r[i]) && !digit(r[i])) { size_t e = i; for (size_t k = i; k < r.size() && (back(r[k]) || r[k] <= 0x40 || r[k] == 0xA0); k++) if (back(r[k])) e = k; std::reverse(r.begin() + long(i), r.begin() + long(e) + 1); for (size_t k = i; k <= e; k++) if (digit(r[k])) { size_t z = k; while (z <= e && digit(r[z])) z++; std::reverse(r.begin() + long(k), r.begin() + long(z)); k = z; } i = e; }
+    return r;
+}
 void drawText(Canvas& c, int x, int y, const string& s, Face f, int size, uint8_t ink) {
     { int m = y + size * 2 / 3; if (m >= c.clip.y && m < c.clip.b() && x < c.clip.r() && x >= c.clip.x - size) words().push_back({s, {x, y, textWidth(s, f, size), size * 4 / 3}}); }
-    int b = y + ascent(f, size); for (auto r : runes(s)) { auto& g = glyph(f, size, r); if (x + g.step > c.clip.x - size && x < c.clip.r()) c.mask(x + g.left, b - g.top, g.p, ink); x += g.step; } }
+    int b = y + ascent(f, size); for (auto r : asSeen(s)) { auto& g = glyph(f, size, r); if (x + g.step > c.clip.x - size && x < c.clip.r()) c.mask(x + g.left, b - g.top, g.p, ink); x += g.step; } }
 vector<string> wrap(const string& s, Face f, int size, int width, int most) {
     vector<string> out; int space = glyph(f, size, ' ').step;
     for (auto& par : split(s, '\n')) {
