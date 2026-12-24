@@ -85,7 +85,7 @@ void onMain(function<void()> f);
 /// What has to live until the work it asked for is back: the page on screen.
 extern function<std::shared_ptr<void>()> keeper;
 #ifndef APP_VERSION
-#define APP_VERSION "1.4"
+#define APP_VERSION "1.5"
 #endif
 
 struct Asset { const unsigned char* data; size_t size; };

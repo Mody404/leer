@@ -6,7 +6,7 @@ final class ReadingTests: XCTestCase {
     private let app = XCUIApplication()
     /// The questions of the first time would be over everything else.
     private func launch(asking: Bool = false, pencil: Bool = false) {
-        app.launchArguments = ["-AppleLanguages", "(es)"] + (asking ? [] : ["-sin-preguntas", "YES"]) + (pencil ? ["-lapiz-dedo", "YES"] : []); app.launch()
+        app.launchArguments = ["-AppleLanguages", "(es)", "-sin-intro", "YES"] + (asking ? [] : ["-sin-preguntas", "YES"]) + (pencil ? ["-lapiz-dedo", "YES"] : []); app.launch()
     }
 
     override func setUp() { continueAfterFailure = false }
@@ -485,10 +485,23 @@ final class ReadingTests: XCTestCase {
         XCTAssertTrue(until { self.app.buttons["No"].isSelected })
     }
 
+    /// The logo comes out on opening, by itself gives way to the app, and a touch goes past it.
+    func testKIntro() {
+        let first = app.buttons["Biblioteca"].firstMatch, server = app.textFields["Servidor"]
+        app.launchArguments = ["-AppleLanguages", "(es)", "-sin-preguntas", "YES", "-intro-espera", "15"]; app.launch()
+        if !until(60, { first.exists || server.exists }) { fail("la app no arranca", line: #line) }
+        RunLoop.current.run(until: Date().addingTimeInterval(2)); photo("74-intro")
+        XCTAssertFalse(first.isHittable || server.isHittable, "la presentación no tapa la app")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(until(5) { first.isHittable || server.isHittable }, "un toque no pasa la presentación")
+        app.terminate(); app.launchArguments = ["-AppleLanguages", "(es)", "-sin-preguntas", "YES"]; app.launch()
+        XCTAssertTrue(until(30) { first.isHittable || server.isHittable }, "la presentación no se va sola")
+    }
+
     /// The whole app in another language, and the choice of one inside.
     func testKLanguages() {
         enter(); app.terminate()
-        app.launchArguments = ["-AppleLanguages", "(de)", "-sin-preguntas", "YES"]; app.launch()
+        app.launchArguments = ["-AppleLanguages", "(de)", "-sin-preguntas", "YES", "-sin-intro", "YES"]; app.launch()
         tab("Entdecken"); see(app.buttons["Interessiert mich"]); still(); photo("50-de-descubrir")
         tab("Bibliothek"); see(app.buttons["Genres"]); still(); photo("51-de-biblioteca")
         app.buttons["Genres"].tap(); still(); photo("52-de-generos"); back()
@@ -496,7 +509,7 @@ final class ReadingTests: XCTestCase {
         tab("Lesen"); see(app.buttons["Dein Konto"]).tap(); see(app.buttons["Sprache der App"]); still(); photo("54-de-cuenta")
         app.terminate()
         // Without a language in the arguments, which would win over the one chosen inside.
-        app.launchArguments = ["-sin-preguntas", "YES"]; app.launch()
+        app.launchArguments = ["-sin-preguntas", "YES", "-sin-intro", "YES"]; app.launch()
         see(app.buttons["Your account"]).tap(); see(app.buttons["Language of the app"]).tap()
         see(app.buttons["Français"]).tap(); see(app.navigationBars["Langue de l’app"]); still(); photo("55-idiomas")
         see(app.buttons["Celle de l’appareil"]).tap(); see(app.navigationBars["Language of the app"])

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Builds the app. `sim`: for this computer, driven by a script. `arm`: Leer.app, for the PocketBook. Needs the tools in LEER_PB (see README)."""
+"""Builds the app. `sim`: for this computer, driven by a script. `arm`: Solapa.app, for the PocketBook. Needs the tools in LEER_PB (see README)."""
 import os, pathlib, subprocess, sys, concurrent.futures as cf
 here = pathlib.Path(__file__).resolve().parent; T = pathlib.Path(os.environ.get('LEER_PB', pathlib.Path.home() / '.leer-pb')); what = sys.argv[1]; arm = what == 'arm'
 out = T / 'build' / what; out.mkdir(parents=True, exist_ok=True); (T / 'tmp').mkdir(exist_ok=True)
 FONTS = ['Inter-Regular', 'Inter-Italic', 'Inter-Medium', 'Inter-SemiBold', 'Inter-Bold', 'Literata-Regular', 'Literata-Medium', 'Literata-Bold', 'Literata-Italic', 'Literata-BoldItalic', 'Atkinson-Regular', 'Atkinson-Bold', 'Atkinson-Italic', 'Nunito-Regular', 'Nunito-Bold']
-files = [(f + '.ttf', T / 'fonts' / (f + '.ttf')) for f in FONTS] + [(p.name, p) for p in sorted((T / 'icons').glob('*.svg'))] + [(p.name, p) for p in sorted((T / 'guiones').glob('*.pat'))] + [('cacert.pem', T / 'cacert.pem')] + [(p.name, p) for p in sorted((T / 'fonts/reserva').glob('*.[ot]tf'))]
+files = [(f + '.ttf', T / 'fonts' / (f + '.ttf')) for f in FONTS] + [(p.name, p) for p in sorted((T / 'icons').glob('*.svg'))] + [(p.name, p) for p in sorted((T / 'guiones').glob('*.pat'))] + [('cacert.pem', T / 'cacert.pem'), ('nombre.svg', here.parent / 'ios/Leer/Assets.xcassets/Nombre.imageset/nombre.svg')] + [(p.name, p) for p in sorted((T / 'fonts/reserva').glob('*.[ot]tf'))]
 assert len(list((T / 'fonts/reserva').glob('*.[ot]tf'))) == 9, 'faltan letras de reserva (ver README)'
 import json
 for p in sorted((here.parent / 'ios/Leer/Idiomas').glob('*.json')):
@@ -36,6 +36,6 @@ with cf.ThreadPoolExecutor(10) as ex:
 if bad: sys.exit(1)
 subprocess.run(cc + ['-c', str(out / 'datos.S'), '-o', str(out / 'datos.S.o')], check=True)
 L = [f'{lib}/lib/lib{n}.a' for n in ('curl', 'mbedtls', 'mbedx509', 'mbedcrypto', 'everest', 'p256m')]
-to = out / ('Leer.app' if arm else 'leer-sim' + ('-vigila' if '--vigila' in sys.argv else ''))
+to = out / ('Solapa.app' if arm else 'leer-sim' + ('-vigila' if '--vigila' in sys.argv else ''))
 r = subprocess.run(cxx + flags + objs + [str(out / 'datos.S.o'), f'{mu}/build/release/libmupdf.a', f'{mu}/build/release/libmupdf-third.a'] + L + ['-Wl,--gc-sections', '-ldl', '-lpthread', '-lm', '-o', str(to)] + (['-s'] if arm else ['-lz']), capture_output=True, text=True)
 print((r.stdout + r.stderr)[:4000]); print(to, to.stat().st_size if r.returncode == 0 else 'no'); sys.exit(r.returncode)

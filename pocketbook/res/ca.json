@@ -11,7 +11,7 @@
  "A una lista": "A una llista",
  "Aceptar": "D'acord",
  "Actualizar": "Actualitza",
- "Ahí no contesta un servidor de Leer": "Aquí no respon cap servidor de Leer",
+ "Ahí no contesta un servidor de Solapa": "Aquí no respon cap servidor de Solapa",
  "Ajustes": "Configuració",
  "Ajustes demasiado grandes": "La configuració és massa gran",
  "Al día": "Al dia",
@@ -56,7 +56,7 @@
  "Con una o dos columnas, y los PDF a todo lo ancho.": "Amb una o dues columnes, i els PDF a tota l'amplada.",
  "Conseguido": "Aconseguit",
  "Contraseña de {}": "Contrasenya de {}",
- "Copia de Leer {}": "Còpia de Leer {}",
+ "Copia de Solapa {}": "Còpia de Solapa {}",
  "Copia recuperada": "Còpia recuperada",
  "Crear cuenta": "Crea el compte",
  "Crear un usuario": "Crea un usuari",
@@ -231,7 +231,6 @@
  "Salir de la app": "Surt de l'app",
  "Se borran también su progreso, sus subrayados y sus listas.": "També s'esborren el progrés, els subratllats i les llistes.",
  "Se está descargando": "S'està baixant",
- "Se guarda en la carpeta Leer del dispositivo, y se ve al conectarlo a un ordenador.": "Es desa a la carpeta Leer del dispositiu, i es veu en connectar-lo a un ordinador.",
  "Seguimos donde lo dejaste en otro dispositivo": "Seguim on ho vas deixar en un altre dispositiu",
  "Separados por punto y coma.": "Separats per punt i coma.",
  "Si quedan sombras en la pantalla, límpiala desde el menú del libro.": "Si queden ombres a la pantalla, neteja-la des del menú del llibre.",
@@ -295,5 +294,6 @@
  "¿Quitar {} libros del dispositivo?": "Vols treure {} llibres del dispositiu?",
  "¿Recuperar esta copia?": "Vols recuperar aquesta còpia?",
  "¿Subir este libro?": "Vols pujar aquest llibre?",
- "Última copia": "Última còpia"
+ "Última copia": "Última còpia",
+ "Se guarda en la carpeta {} del dispositivo, y se ve al conectarlo a un ordenador.": "Es desa a la carpeta {} del dispositiu, i es veu en connectar-lo a un ordinador."
 }

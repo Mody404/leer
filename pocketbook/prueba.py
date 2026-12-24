@@ -64,6 +64,8 @@ def written(a):
 pairs = ['ἀἐ', 'שב', 'عب', '漢字', 'あね', '한글', 'กข', 'कख', '★☎', '😀👍']
 with cf.ThreadPoolExecutor(5) as ex: seen = list(ex.map(written, [(f'{i}{j}', c) for i, two_ in enumerate(pairs) for j, c in enumerate(two_)]))
 for i, x in enumerate(pairs): check(f'se dibujan {x}', seen[2 * i] != seen[2 * i + 1])
+# The logo on opening: it covers the app, a touch goes past it and does nothing else, and it goes by itself.
+run('intro', 'm', 'nove Leyendo\nfoto intro.png\ntoca @500,440\nespera 200\nve Leyendo\nfoto tras.png\n', LEER_INTRO='1'); run('intro', 'm', 'nove Leyendo\nespera 2300\nve Leyendo\n', LEER_INTRO='1')
 # Several downloads at once, a day to finish by, two accounts on one device, a book sent from it, and what the reader knows of the book.
 for h in ('h', 'i', 'j', 'k', 'l', 'm'): shutil.rmtree(out / h, ignore_errors=True)
 sent = out / 'k/copias'; sent.mkdir(parents=True, exist_ok=True); req = urllib.request.Request(f"{url}/leer/api/books/{books['Marea baja']['id']}/file", headers={'authorization': 'Bearer ' + admin}); (sent / 'Prueba enviada.epub').write_bytes(urllib.request.urlopen(req).read())

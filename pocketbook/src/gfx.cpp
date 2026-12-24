@@ -99,18 +99,21 @@ vector<string> wrap(const string& s, Face f, int size, int width, int most) {
 
 // ---- Drawings
 static Pic grey(fz_context* x, fz_pixmap* p) { Pic o; o.w = fz_pixmap_width(x, p); o.h = fz_pixmap_height(x, p); o.px.resize(size_t(o.w) * o.h); int st = fz_pixmap_stride(x, p), n = fz_pixmap_components(x, p); auto s = fz_pixmap_samples(x, p); for (int j = 0; j < o.h; j++) for (int i = 0; i < o.w; i++) o.px[size_t(j) * o.w + i] = s[j * st + i * n]; return o; }
+Pic shape(const string& svg, int w, int h) {
+    Pic out{w, h, vector<uint8_t>(size_t(w) * h, 0)}; fz_context* x = fz(); fz_buffer* b = nullptr; fz_image* im = nullptr; fz_pixmap* p = nullptr; fz_device* d = nullptr; fz_var(b); fz_var(im); fz_var(p); fz_var(d);
+    fz_try(x) {
+        b = fz_new_buffer_from_copied_data(x, (const unsigned char*)svg.data(), svg.size()); im = fz_new_image_from_svg(x, b, "", nullptr);
+        p = fz_new_pixmap(x, fz_device_gray(x), w, h, nullptr, 0); fz_clear_pixmap_with_value(x, p, 255); d = fz_new_draw_device(x, fz_identity, p);
+        fz_fill_image(x, d, im, fz_scale(w, h), 1, fz_default_color_params); fz_close_device(x, d); out = grey(x, p); for (auto& v : out.px) v = 255 - v;
+    } fz_always(x) { fz_drop_device(x, d); fz_drop_pixmap(x, p); fz_drop_image(x, im); fz_drop_buffer(x, b); } fz_catch(x) { fprintf(stderr, "dibujo: %s\n", fz_caught_message(x)); }
+    return out;
+}
 const Pic& icon(const string& name, int size, double weight) {
     static std::map<string, Pic> all; string k = name + "/" + std::to_string(size) + "/" + std::to_string(int(weight * 10)); auto i = all.find(k); if (i != all.end()) return i->second;
     bool solid = name.size() > 5 && name.compare(name.size() - 5, 5, ".fill") == 0; Asset a = asset((solid ? name.substr(0, name.size() - 5) : name) + ".svg"); Pic out{size, size, vector<uint8_t>(size_t(size) * size, 0)};
     string svg((const char*)a.data, a.size); auto put = [&](const string& from, const string& to) { size_t p = 0; while ((p = svg.find(from, p)) != string::npos) { svg.replace(p, from.size(), to); p += to.size(); } };
     put("currentColor", "#000000"); char w[24]; snprintf(w, sizeof w, "stroke-width=\"%.1f\"", weight); put("stroke-width=\"2\"", w); if (solid) put("fill=\"none\"", "fill=\"#000000\"");
-    fz_context* x = fz(); fz_buffer* b = nullptr; fz_image* im = nullptr; fz_pixmap* p = nullptr; fz_device* d = nullptr; fz_var(b); fz_var(im); fz_var(p); fz_var(d);
-    if (!a.size) fprintf(stderr, "falta el icono %s\n", name.c_str());
-    else { fz_try(x) {
-        b = fz_new_buffer_from_copied_data(x, (const unsigned char*)svg.data(), svg.size()); im = fz_new_image_from_svg(x, b, "", nullptr);
-        p = fz_new_pixmap(x, fz_device_gray(x), size, size, nullptr, 0); fz_clear_pixmap_with_value(x, p, 255); d = fz_new_draw_device(x, fz_identity, p);
-        fz_fill_image(x, d, im, fz_scale(size, size), 1, fz_default_color_params); fz_close_device(x, d); out = grey(x, p); for (auto& v : out.px) v = 255 - v;
-    } fz_always(x) { fz_drop_device(x, d); fz_drop_pixmap(x, p); fz_drop_image(x, im); fz_drop_buffer(x, b); } fz_catch(x) { fprintf(stderr, "icono %s: %s\n", name.c_str(), fz_caught_message(x)); } }
+    if (!a.size) fprintf(stderr, "falta el icono %s\n", name.c_str()); else out = shape(svg, size, size);
     return all[k] = out;
 }
 std::optional<Pic> decode(const string& data, int w, int h, bool fill) {

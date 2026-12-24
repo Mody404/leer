@@ -75,7 +75,7 @@ void Model::signIn(const string& s, const string& name, const string& pass, cons
     if (!plat->connect(true)) { then(tr("No hay conexión a internet")); return; }
     conf["server"] = at; conf.erase("token"); tellWho(conf); json b; string p = "/auth/login"; if (!code.empty()) { p = "/auth/code"; b = {{"code", code}}; if (!name.empty()) { b["username"] = name; b["password"] = pass; } } else b = {{"username", name}, {"password", pass}};
     later<Reply>([=] { Reply h = call("GET", "/health"); if (!yes(h.j(), "ok")) { h.status = h.status ? 599 : 0; return h; } return call("POST", p, b); }, [=](Reply r) {
-        json j = r.j(); if (r.status == 599) { then(tr("Ahí no contesta un servidor de Leer")); return; } if (!r.ok()) { then(r.message()); return; } if (yes(j, "invited")) { then("invited"); return; }
+        json j = r.j(); if (r.status == 599) { then(tr("Ahí no contesta un servidor de Solapa")); return; } if (!r.ok()) { then(r.message()); return; } if (yes(j, "invited")) { then("invited"); return; }
         conf["token"] = str(j, "token"); conf["user"] = j["user"]; remember(); save("conf"); load(); then(""); });
 }
 void Model::signOut() { json& l = conf["personas"]; if (l.is_array()) for (auto& p : l) if (str(p, "server") == server() && num(of(p, "user", json::object()), "id") == num(user(), "id")) p.erase("token"); conf["cola"] = json::array(); conf.erase("token"); conf.erase("user"); save("conf"); load(); extern void showLogin(); showLogin(); }

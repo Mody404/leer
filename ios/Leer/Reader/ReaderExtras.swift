@@ -288,7 +288,7 @@ private struct VoicesSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text(tr("Tu dispositivo tiene voces mucho más naturales. Son gratis, pero hay que descargarlas una vez. Leer usará sola la mejor.")).foregroundStyle(.secondary)
+                    Text(tr("Tu dispositivo tiene voces mucho más naturales. Son gratis, pero hay que descargarlas una vez. Solapa usará sola la mejor.")).foregroundStyle(.secondary)
                     ForEach(Array(Self.steps.enumerated()), id: \.offset) { i, t in
                         HStack(alignment: .firstTextBaseline, spacing: 12) { Text("\(i + 1)").font(.headline).foregroundStyle(Color.leafOnBar).frame(width: 20); Text(t) }.accessibilityElement(children: .combine)
                     }

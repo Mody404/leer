@@ -176,18 +176,35 @@ void type(string* s, function<void()> e, function<void()> d, bool sec) { kb = {s
 bool typing(const string* s) { return kb.into == s; }
 void stopTyping() { if (kb.into) { kb.into = nullptr; redraw(); } }
 }
+// ---- What is seen on opening the app: the flap folds over the book of the logo, and its name appears. In few steps, for the ink. A touch goes past it.
+static int64_t introAt = 0; static int introStep = -1; static bool introDone = false;
+static void logo(Canvas& c, double f, bool named) {
+    int h = std::min(c.w, c.h) / 5, w = h * 200 / 280, nw = h * 176 / 92, nh = nw * 202 / 652, gap = h * 20 / 92, x = (c.w - (named ? w + gap + nw : w)) / 2, y = (c.h - h) / 2; double a = std::abs(f), g = std::max(0., f), e = 200 - 100 * f, t = 26 + 54 * a, b = 254 - 54 * a; char s[700];
+    c.fill({0, 0, c.w, c.h}, 255); string head = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 300 280\" width=\"300\" height=\"280\"><path fill=\"#000000\" d=\"";
+    snprintf(s, sizeof s, "M0 20Q0 0 20 0L180 0Q200 0 200 20L200 30L%.1f %.1fL%.1f %.1fL200 250L200 260Q200 280 180 280L20 280Q0 280 0 260Z\"/></svg>", 200 - 30 * g, 30 + 16 * g, 200 - 30 * g, 250 - 16 * g); c.mask(x, y, shape(head + s, w * 3 / 2, h), 0x11);
+    snprintf(s, sizeof s, "M200 26L200 254L%.1f %.1fQ%.1f %.1f %.1f %.1fL%.1f %.1fQ%.1f %.1f %.1f %.1fZ\"/></svg>", e + 14.1 * f, b + 7.6 * a, e, b, e, b - 16 * a, e, t + 16 * a, e, t, e + 14.1 * f, t - 7.6 * a); c.mask(x, y, shape(head + s, w * 3 / 2, h), 0x99);
+    if (named) { Asset n = asset("nombre.svg"); string v((const char*)n.data, n.size); size_t i = v.find("#1C1C1A"); if (i != string::npos) v.replace(i, 7, "#000000"); c.mask(x + w + gap, y + (h - nh) / 2 + nh / 12, shape(v, nw, nh), 0x11); }
+}
+/// Whether it still goes on.
+static bool intro() {
+    if (introDone) return false; if (!introAt) { if (getenv("LEER_SIN_INTRO")) { introDone = true; return false; } introAt = nowMs(); }
+    static const struct { int at; double fold; bool named; } steps[] = {{0, -1, false}, {400, -.4, false}, {600, .5, false}, {800, 1, false}, {1100, 1, true}}; int64_t t = nowMs() - introAt; if (t > 2000) { introDone = true; app::redraw(Ink::full); return false; }
+    int n = 0; for (int i = 0; i < 5; i++) if (t >= steps[i].at) n = i; if (n == introStep) return true; introStep = n;
+    Canvas c(plat->w, plat->h); logo(c, steps[n].fold, steps[n].named); plat->show(c.px.data(), 0, 0, c.w, c.h, n ? Ink::page : Ink::full); return true;
+}
+static bool skipIntro() { if (introDone || !introAt) return false; introDone = true; app::redraw(Ink::full); return true; }
 void appPaint() { if (!cv) cv = std::make_unique<Canvas>(plat->w, plat->h); how = Ink::full; dirty = true; appTick(); }
 static void appTick_() {
     // Those left behind go once nobody is in the middle of one of them.
     gone.clear(); if (!keeper) keeper = [] { return std::shared_ptr<void>(app::current()); };
     attend(); if (auto p = app::current()) p->tick(); if (!said.empty() && nowMs() - saidAt > 3500) { said.clear(); app::redraw(); }
-    if (!dirty || !cv) return; if (cv->w != plat->w || cv->h != plat->h) cv = std::make_unique<Canvas>(plat->w, plat->h); Ink h = how; dirty = false; how = Ink::quick; paint(); 
+    if (!cv || intro() || !dirty) return; if (cv->w != plat->w || cv->h != plat->h) cv = std::make_unique<Canvas>(plat->w, plat->h); Ink h = how; dirty = false; how = Ink::quick; paint(); 
     // The greys leave traces: now and then everything is put on anew.
     if (h != Ink::quick && ++sinceFull > 12) h = Ink::full; if (h == Ink::full) sinceFull = 0;
     plat->show(cv->px.data(), 0, 0, cv->w, cv->h, h);
 }
 int lastX, lastY;
-static void appDown_(int x, int y) { lastX = x; lastY = y; pressed = true; moved = held = false; dx = lx = x; dy = ly = y; }
+static void appDown_(int x, int y) { if (skipIntro()) return; lastX = x; lastY = y; pressed = true; moved = held = false; dx = lx = x; dy = ly = y; }
 static void appMove_(int x, int y) { if (!pressed) return; lx = x; ly = y; if (std::hypot(x - dx, y - dy) > pt(14)) moved = true; if (held && app::current()) app::current()->drag(dx, dy, x, y); }
 static void appHold_(int x, int y) { if (!pressed || moved || held) return; held = true; for (size_t i = zones.size(); i--;) if (zones[i].r.has(x, y)) { auto z = zones[i]; if (z.hold) { z.hold(); return; } auto p = app::current(); /* a slow finger still touches what only knows of touches */ if (z.tap && (mn.on || qu.on || (p && !p->whole()))) held = false; break; } }
 static void appUp_(int x, int y) {
@@ -198,6 +215,7 @@ static void appUp_(int x, int y) {
     if (std::abs(my) > std::abs(mx)) scrollBy(-my); else if (mx > pt(60) && dx < pt(60)) app::leave(); else p->swipe(mx, my);
 }
 static void appKey_(Key k, bool h) {
+    if (skipIntro()) return;
     if (mn.on || qu.on) { if (k == Key::back || k == Key::menu) { mn.on = qu.on = false; app::redraw(); } else if (mn.on && (k == Key::next || k == Key::prev)) turnMenu(k == Key::next ? 1 : -1); return; }
     // Back puts the keyboard away first: what has been written is still there.
     if (k == Key::back && kb.into) { app::stopTyping(); return; }

@@ -92,17 +92,19 @@ struct AppearanceView: View {
 
     // MARK: The icon
 
-    private struct IconLook { var file: String?; var name: String; var page: Int; var book: Int; var line: Int; var leaf: Int }
+    /// The same colours are in deploy/ios-art.mjs, which draws them.
+    private struct IconLook { var file: String?; var name: String; var page: Int; var book: Int; var flap: Int }
     private static var iconLooks: [IconLook] { [
-        IconLook(file: nil, name: tr("Piedra"), page: 0xF2F1EE, book: 0x1C1C1A, line: 0xFFFFFF, leaf: 0x9DAC93),
-        IconLook(file: "IconoNoche", name: tr("Noche"), page: 0x0F1626, book: 0xD9B26A, line: 0x0F1626, leaf: 0x7A5A1E),
-        IconLook(file: "IconoCartel", name: tr("Cartel"), page: 0xF5C83B, book: 0x141414, line: 0xF5C83B, leaf: 0xFF7A5C),
-        IconLook(file: "IconoPapel", name: tr("Papel"), page: 0xF5EEDF, book: 0x8A5A2B, line: 0xFFFBF2, leaf: 0xE9C48F),
+        IconLook(file: nil, name: tr("Piedra"), page: 0xF2F1EE, book: 0x1C1C1A, flap: 0x9DAC93),
+        IconLook(file: "IconoNoche", name: tr("Noche"), page: 0x161615, book: 0xECEAE4, flap: 0x5C6955),
+        IconLook(file: "IconoSalvia", name: tr("Salvia"), page: 0x5C6955, book: 0xF2F1EE, flap: 0x1C1C1A),
+        IconLook(file: "IconoCartel", name: tr("Cartel"), page: 0xF5C83B, book: 0x141414, flap: 0xFF7A5C),
+        IconLook(file: "IconoPapel", name: tr("Papel"), page: 0xF5EEDF, book: 0x8A5A2B, flap: 0xE9C48F),
     ] }
     private var icons: some View {
         VStack(alignment: .leading, spacing: 12) {
             Heading(title: tr("Icono"))
-            HStack(alignment: .top, spacing: 14) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 66), spacing: 8, alignment: .top)], spacing: 14) {
                 ForEach(Self.iconLooks, id: \.name) { i in
                     let chosen = icon == i.file
                     Button { change(to: i.file) } label: {
@@ -119,11 +121,7 @@ struct AppearanceView: View {
     }
     private func sketch(_ i: IconLook) -> some View {
         RoundedRectangle(cornerRadius: 14).fill(Color(rgb: i.page)).frame(width: 60, height: 60)
-            .overlay {
-                RoundedRectangle(cornerRadius: 3).fill(Color(rgb: i.book)).frame(width: 32, height: 41)
-                    .overlay(alignment: .top) { Capsule().fill(Color(rgb: i.line)).frame(width: 18, height: 2.5).padding(.top, 10) }
-                    .overlay(alignment: .bottom) { Capsule().fill(Color(rgb: i.leaf)).frame(width: 18, height: 2.5).padding(.bottom, 8) }
-            }
+            .overlay { BookMark(height: 43, book: Color(rgb: i.book), flap: Color(rgb: i.flap)) }
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.gray.opacity(0.3), lineWidth: 0.5))
     }
     private func change(to name: String?) {

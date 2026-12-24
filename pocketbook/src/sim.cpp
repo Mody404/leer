@@ -39,6 +39,7 @@ static void play(Sim* s, unsigned seed, int times) {
     settle(); monkey = false; printf("mono %u: acabado\n", seed);
 }
 int main() {
+    if (!getenv("LEER_INTRO")) setenv("LEER_SIN_INTRO", "1", 1);
     auto* s = new Sim; plat = s; appStart(); appPaint(); settle(); char b[4096]; int bad = 0;
     while (fgets(b, sizeof b, stdin)) {
         string l = trim(b); if (l.empty() || l[0] == '#') continue; size_t sp = l.find(' '); string c = l.substr(0, sp), a = sp == string::npos ? "" : l.substr(sp + 1); int x, y;

@@ -24,6 +24,8 @@ int ascent(Face f, int size);
 void drawText(Canvas& c, int x, int y, const string& s, Face f, int size, uint8_t ink);
 vector<string> wrap(const string& s, Face f, int size, int width, int most);
 const Pic& icon(const string& name, int size, double weight = 1.9);
+/// What an SVG in black draws, to be put in any ink with `mask`.
+Pic shape(const string& svg, int w, int h);
 /// Any picture the book engine understands, in greys and no larger than asked.
 std::optional<Pic> decode(const string& data, int w, int h, bool fill);
 struct fz_context;

@@ -11,7 +11,7 @@
  "A una lista": "To a list",
  "Aceptar": "OK",
  "Actualizar": "Refresh",
- "Ahí no contesta un servidor de Leer": "No Leer server answers there",
+ "Ahí no contesta un servidor de Solapa": "No Solapa server answers there",
  "Ajustes": "Settings",
  "Ajustes demasiado grandes": "The settings are too large",
  "Al día": "Up to date",
@@ -56,7 +56,7 @@
  "Con una o dos columnas, y los PDF a todo lo ancho.": "With one or two columns, and PDFs at full width.",
  "Conseguido": "Achieved",
  "Contraseña de {}": "Password for {}",
- "Copia de Leer {}": "Leer backup {}",
+ "Copia de Solapa {}": "Solapa backup {}",
  "Copia recuperada": "Backup restored",
  "Crear cuenta": "Create account",
  "Crear un usuario": "Create a user",
@@ -231,7 +231,6 @@
  "Salir de la app": "Quit the app",
  "Se borran también su progreso, sus subrayados y sus listas.": "Their progress, highlights and lists are deleted too.",
  "Se está descargando": "It’s downloading",
- "Se guarda en la carpeta Leer del dispositivo, y se ve al conectarlo a un ordenador.": "It is saved in the device's Leer folder, visible when you connect it to a computer.",
  "Seguimos donde lo dejaste en otro dispositivo": "Picking up where you left off on another device",
  "Separados por punto y coma.": "Separated by semicolons.",
  "Si quedan sombras en la pantalla, límpiala desde el menú del libro.": "If shadows remain on the screen, refresh it from the book’s menu.",
@@ -295,5 +294,6 @@
  "¿Quitar {} libros del dispositivo?": "Remove {} books from the device?",
  "¿Recuperar esta copia?": "Restore this backup?",
  "¿Subir este libro?": "Upload this book?",
- "Última copia": "Last backup"
+ "Última copia": "Last backup",
+ "Se guarda en la carpeta {} del dispositivo, y se ve al conectarlo a un ordenador.": "It is saved in the device's {} folder, visible when you connect it to a computer."
 }

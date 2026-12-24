@@ -55,7 +55,7 @@ struct LoginView: View {
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 8) {
             Fan().padding(.bottom, 16)
-            Text(before.isEmpty ? tr("Bienvenido a Leer") : tr("Hola de nuevo")).font(.title(.largeTitle)).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text(before.isEmpty ? tr("Bienvenido a Solapa") : tr("Hola de nuevo")).font(.title(.largeTitle)).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             Text(tr("Tu biblioteca, para seguir donde lo dejaste.")).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -97,7 +97,7 @@ struct LoginView: View {
                     light
                 }
             }
-            if there == false, let why { Text(why == .noServer ? tr("Aún no se encuentra un servidor de Leer ahí. Pide la dirección a quien te invitó.") : why.text).font(.footnote).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true).transition(.opacity) }
+            if there == false, let why { Text(why == .noServer ? tr("Aún no se encuentra un servidor de Solapa ahí. Pide la dirección a quien te invitó.") : why.text).font(.footnote).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true).transition(.opacity) }
         }
     }
     private var secret: some View {

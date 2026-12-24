@@ -35,7 +35,7 @@ extension ServerError {
         case .noServer: return tr("No se encuentra nada en esa dirección. Comprueba que esté bien escrita y que el servidor esté encendido.")
         case .offline: return tr("No hay conexión a internet. Compruébala e inténtalo de nuevo.")
         case .unsafe: return tr("La conexión con ese servidor no es segura, y no se ha enviado nada. Avisa a quien lo lleva: puede que su certificado haya caducado.")
-        case .notLeer: return tr("En esa dirección hay algo, pero no es un servidor de Leer. Pide la dirección exacta a quien te invitó.")
+        case .notLeer: return tr("En esa dirección hay algo, pero no es un servidor de Solapa. Pide la dirección exacta a quien te invitó.")
         }
     }
 }

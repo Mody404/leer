@@ -11,7 +11,7 @@
  "A una lista": "Para uma lista",
  "Aceptar": "OK",
  "Actualizar": "Atualizar",
- "Ahí no contesta un servidor de Leer": "Nenhum servidor Leer responde aí",
+ "Ahí no contesta un servidor de Solapa": "Nenhum servidor Solapa responde aí",
  "Ajustes": "Ajustes",
  "Ajustes demasiado grandes": "Os ajustes são grandes demais",
  "Al día": "Em dia",
@@ -56,7 +56,7 @@
  "Con una o dos columnas, y los PDF a todo lo ancho.": "Com uma ou duas colunas, e os PDF a toda a largura.",
  "Conseguido": "Conseguido",
  "Contraseña de {}": "Senha de {}",
- "Copia de Leer {}": "Cópia do Leer {}",
+ "Copia de Solapa {}": "Cópia do Solapa {}",
  "Copia recuperada": "Cópia recuperada",
  "Crear cuenta": "Criar conta",
  "Crear un usuario": "Criar um usuário",
@@ -231,7 +231,6 @@
  "Salir de la app": "Sair do app",
  "Se borran también su progreso, sus subrayados y sus listas.": "O progresso, os destaques e as listas também são apagados.",
  "Se está descargando": "Está sendo baixado",
- "Se guarda en la carpeta Leer del dispositivo, y se ve al conectarlo a un ordenador.": "Fica na pasta Leer do dispositivo, e aparece ao conectá-lo a um computador.",
  "Seguimos donde lo dejaste en otro dispositivo": "Continuamos de onde você parou em outro dispositivo",
  "Separados por punto y coma.": "Separados por ponto e vírgula.",
  "Si quedan sombras en la pantalla, límpiala desde el menú del libro.": "Se ficarem sombras na tela, limpe-a no menu do livro.",
@@ -295,5 +294,6 @@
  "¿Quitar {} libros del dispositivo?": "Remover {} livros do dispositivo?",
  "¿Recuperar esta copia?": "Recuperar esta cópia?",
  "¿Subir este libro?": "Enviar este livro?",
- "Última copia": "Última cópia"
+ "Última copia": "Última cópia",
+ "Se guarda en la carpeta {} del dispositivo, y se ve al conectarlo a un ordenador.": "Fica na pasta {} do dispositivo, e aparece ao conectá-lo a um computador."
 }

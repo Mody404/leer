@@ -11,6 +11,7 @@ struct LeerApp: App {
     @StateObject private var look = Appearance.shared
     @StateObject private var tongue = Tongue.shared
     @Environment(\.scenePhase) private var phase
+    @State private var opening = Intro.wanted
 
     // Before anything else is made: from then on every text asks for its language.
     init() { Tongue.shared.start() }
@@ -18,6 +19,7 @@ struct LeerApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .overlay { if opening { Intro(calm: look.stillness) { opening = false } } }
                 .toggleStyle(.soft)
                 .environmentObject(model)
                 .environmentObject(model.downloads)

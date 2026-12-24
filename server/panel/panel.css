@@ -101,6 +101,11 @@ dialog.drawer { margin: 0 0 0 auto; width: min(620px, 100vw); height: 100vh; hei
 .enter { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; } .enter form { width: min(360px, 100%); display: grid; gap: 16px; } .enter h1 { font-size: 40px; }
 .code { font: 600 34px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .04em; text-align: center; padding: 18px; background: var(--card); border-radius: 14px; user-select: all; }
 
+.brand, .logo { display: flex; align-items: center; gap: .42em; }
+.mark { flex: none; height: 1.25em; } .mark svg { height: 100%; display: block; overflow: visible; } .mark .book { fill: currentColor; } .mark .flap { fill: #9dac93; transform-origin: 200px 140px; }
+@media (prefers-color-scheme: dark) { .mark .flap { fill: #5c6955; } }
+@media (prefers-reduced-motion: no-preference) { .enter .mark .flap { animation: fold .6s .15s cubic-bezier(.3, 1.3, .5, 1) backwards; } @keyframes fold { from { transform: scaleX(-1); } } }
+
 @media (max-width: 860px) {
   .frame { display: block; } main { padding: 20px 14px 120px; }
   .side { position: sticky; z-index: 4; height: auto; flex-direction: row; padding: 8px 10px; gap: 4px; overflow-x: auto; background: var(--page); border: 0; border-bottom: 1px solid var(--line); scrollbar-width: none; }

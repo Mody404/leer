@@ -63,7 +63,7 @@ struct NoticesView: View {
             Section {
                 Toggle(tr("Avisarme con la app cerrada"), isOn: Binding<Bool>(get: { on }, set: { turn($0) })).toggleStyle(.soft)
             } footer: {
-                if refused { Button(tr("Leer no tiene permiso para avisar. Abrir los Ajustes")) { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.font(.footnote.weight(.semibold)) }
+                if refused { Button(tr("Solapa no tiene permiso para avisar. Abrir los Ajustes")) { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.font(.footnote.weight(.semibold)) }
                 else { Text(tr("Lo mira el propio dispositivo de vez en cuando, así que puede tardar unas horas.")) }
             }
             if notifier.box.list.isEmpty {
