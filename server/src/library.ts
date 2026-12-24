@@ -2,6 +2,7 @@ import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import type Database from 'better-sqlite3'
 import { cleanText, displayAuthor } from './describe'
+import { bare, insides, said, tags } from './tags'
 import { Zip } from './zip'
 
 /** What `books.missing` holds: 0 there, 1 gone from its folder, 2 put away by whoever runs the library. */
@@ -34,13 +35,13 @@ export function corrected(b: { title: string; search_title?: string }, f: Fields
 }
 
 const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
-const plain = (s: string) => cleanText(s.replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]+>/g, ' ')
+const plain = (s: string) => cleanText(bare(bare(s.replace(/<!\[CDATA\[|\]\]>/g, ''), ' ')
   .replace(/&(#x?[0-9a-f]+|\w+);/gi, (all, c: string) => {
     if (c[0] !== '#') return entities[c.toLowerCase()] ?? all
     const n = c[1].toLowerCase() === 'x' ? parseInt(c.slice(2), 16) : parseInt(c.slice(1), 10)
     return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ' '
-  }).replace(/<[^>]+>/g, ' '))
-const attr = (tag: string, name: string) => plain(new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`, 'i').exec(tag)?.[1] ?? '')
+  }), ' '))
+const attr = (tag: string, name: string) => plain(said(tag, name))
 
 /** The index of a book is text: one of more than this is not one. */
 const INDEX_MOST = 8 * 1_048_576
@@ -53,15 +54,15 @@ export function lookInside(file: string): Inside {
   try {
     let opf: string, base: string
     try {
-      const path = attr(/<rootfile\s[^>]*>/i.exec(zip.read('META-INF/container.xml', INDEX_MOST).toString('utf8'))?.[0] ?? '', 'full-path')
+      const path = attr(tags(zip.read('META-INF/container.xml', INDEX_MOST).toString('utf8'), 'rootfile')[0] ?? '', 'full-path')
       opf = zip.read(path, INDEX_MOST).toString('utf8'); base = posix.dirname(path)
     } catch { throw new Error('No es un epub válido: le falta el índice') }
-    const all = (tag: string) => [...opf.matchAll(new RegExp(`<(?:dc:)?${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:dc:)?${tag}>`, 'gi'))].map(m => plain(m[1])).filter(Boolean)
-    const metas = [...opf.matchAll(/<meta\s[^>]*>/gi)].map(m => m[0]), items = [...opf.matchAll(/<(?:opf:)?item\s[^>]*>/gi)].map(m => m[0])
+    const all = (tag: string) => insides(opf, `(?:dc:)?${tag}`).map(plain).filter(Boolean)
+    const metas = tags(opf, 'meta'), items = tags(opf, 'item')
     const at = (href: string) => { try { return posix.normalize(posix.join(base, decodeURIComponent(href.split('#')[0]))) } catch { return href } }
     // Every chapter it announces has to be there.
     const byId = new Map(items.map(i => [attr(i, 'id'), at(attr(i, 'href'))]))
-    const spine = [...opf.matchAll(/<(?:opf:)?itemref\s[^>]*>/gi)].map(m => byId.get(attr(m[0], 'idref'))).filter((p): p is string => !!p)
+    const spine = tags(opf, 'itemref').map(t => byId.get(attr(t, 'idref'))).filter((p): p is string => !!p)
     if (!spine.length) throw new Error('No tiene capítulos')
     if (spine.every(p => !zip.entries.has(p))) throw new Error('Le faltan los capítulos')
     if (zip.entries.has('META-INF/encryption.xml') && zip.entries.has('META-INF/rights.xml')) throw new Error('Está protegido y no se puede abrir')
@@ -72,10 +73,10 @@ export function lookInside(file: string): Inside {
     const saga = named('calibre:series'), n = named('calibre:series_index')
     const language = all('language')[0]
     return {
-      title: all('title')[0], authors: all('creator').map(displayAuthor), description: all('description')[0],
-      language: language && /^[a-z]{2,3}(-|_|$)/i.test(language) ? language.slice(0, 2).toLowerCase() : language,
+      title: all('title')[0], authors: all('creator').map(a => displayAuthor(a).slice(0, 200)).filter(Boolean).slice(0, 20), description: all('description')[0]?.slice(0, 20_000),
+      language: language && /^[a-z]{2,3}(-|_|$)/i.test(language) ? language.slice(0, 2).toLowerCase() : language?.slice(0, 20),
       year: /\b(1[4-9]|20)\d\d\b/.exec(all('date').join(' '))?.[0],
-      series: saga ? attr(saga, 'content') + (n && Number(attr(n, 'content')) ? ` ${Number(attr(n, 'content'))}` : '') : undefined, cover,
+      series: saga ? attr(saga, 'content').slice(0, 190) + (n && Number(attr(n, 'content')) ? ` ${Number(attr(n, 'content'))}` : '') : undefined, cover,
     }
   } finally { zip.close() }
 }

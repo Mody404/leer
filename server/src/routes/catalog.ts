@@ -77,7 +77,7 @@ export default function catalogRoutes(app: FastifyInstance, { db, auth, booksDir
     // They are kept as JSON: with its quotes, a name is found whole or not at all.
     if (q.author) { where.push('instr(b.authors, ?) > 0'); args.push(JSON.stringify(q.author)) }
     const match = q.q ? ftsQuery(q.q) : null
-    if (match) { where.push('b.rowid in (select rowid from books_fts where books_fts match ?)'); args.push(match) }
+    if (match) { where.push('b.rowid in (select rowid from books_fts where books_fts match ?)'); args.push(match) } else if (q.q?.trim()) where.push('0') // only signs: no book is called that, instead of all of them
     const order = q.sort === 'author' ? 'b.sort_author, b.sort_title'
       : q.sort === 'added' ? 'b.added_at desc, b.sort_title'
       : 'b.sort_title, b.title'

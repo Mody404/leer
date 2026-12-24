@@ -9,11 +9,11 @@ Model me;
 static bool reading() { auto p = app::current(); return p && p->whole(); }
 static const json* byId(const json& l, const string& id);
 static const char* AGENT = "Leer/1 (PocketBook)";
-static json at(const string& p, json def) { json j = parse(readFile(p)); return j.is_discarded() || j.type() != def.type() ? def : j; }
+static json at(const string& p, json def) { json j = parse(readFile(p)); return j.is_discarded() || (!def.is_null() && j.type() != def.type()) ? def : j; }
 static json noOwn() { return {{"app", "leer-copia"}, {"version", 1}, {"lists", json::array()}, {"opinions", json::object()}, {"words", json::array()}, {"wished", json::array()}, {"hidden", json::array()}, {"days", json::object()}, {"finished", json::array()}}; }
 string Reply::message() const { if (!status) return tr("Sin conexión con el servidor"); string m = str(j(), "message"); return m.empty() ? tr("No se ha podido completar") : tr(m); }
 
-static void tellWho(const json& conf);
+static void tellWho(const json& conf); static bool whole(json& own);
 void Model::load() {
     dir = plat->home(); makeDirs(dir); conf = at(dir + "/ajustes.json", json::object()); if (!conf.contains("device")) { conf["device"] = uuid(); } tellWho(conf);
     userDir = dir + "/usuario-" + std::to_string(int(num(user(), "id")));
@@ -21,7 +21,7 @@ void Model::load() {
     if (signedIn()) { string of = userDir + "/servidor.txt", s = trim(readFile(of)); if (!s.empty() && s != server()) { userDir += "-" + std::to_string(std::hash<string>()(server()) % 100000); makeDirs(userDir); } else if (s.empty()) { makeDirs(userDir); writeFile(of, server()); } }
      makeDirs(userDir); makeDirs(dir + "/portadas"); makeDirs(dir + "/libros");
     auto f = [&](const char* n, json d) { return at(userDir + "/" + n + ".json", d); };
-    own = f("suyo", noOwn()); base = f("suyo-visto", json::object()); places = f("sitios", json::object()); marks = f("marcas", json::object()); up = f("por-enviar", {{"marks", json::object()}, {"gone", json::array()}}); sessions = f("sesiones", json::array()); days = f("dias", json::object()); notices = f("avisos", {{"list", json::array()}, {"seen", json::object()}});
+    own = f("suyo", json()); base = f("suyo-visto", json::object()); /* Lost or broken here is not taken away: without what was agreed on, everything comes back from the server. */ if (!own.is_object()) { own = noOwn(); base = json::object(); } shift = int64_t(num(conf, "reloj")); places = f("sitios", json::object()); marks = f("marcas", json::object()); up = f("por-enviar", {{"marks", json::object()}, {"gone", json::array()}}); sessions = f("sesiones", json::array()); days = f("dias", json::object()); notices = f("avisos", {{"list", json::array()}, {"seen", json::object()}});
     kept = at(dir + "/descargas.json", json::object());
 }
 void Model::save(const char* w) {
@@ -52,18 +52,22 @@ static Reply http(const string& method, const string& url, const vector<string>&
     return r;
 }
 // What the other threads need to ask, apart: the rest of the settings change while they work.
-static std::mutex whoMx; static string whoServer, whoToken;
-static void tellWho(const json& conf) { std::lock_guard<std::mutex> l(whoMx); whoServer = str(conf, "server"); whoToken = str(conf, "token"); }
+struct Asker { string server, token; }; static std::mutex whoMx; static Asker who;
+static void tellWho(const json& conf) { std::lock_guard<std::mutex> l(whoMx); who = {str(conf, "server"), str(conf, "token")}; }
+static Asker whoNow() { std::lock_guard<std::mutex> l(whoMx); return who; }
+static bool still(const Asker& w) { Asker n = whoNow(); return n.token == w.token && n.server == w.server; }
+/// While it lasts, this thread asks for whoever began: another person may take the device halfway, and what is of one must not reach the other.
+static thread_local const Asker* speaking = nullptr; struct AsOne { const Asker* was = speaking; AsOne(const Asker& w) { speaking = &w; } ~AsOne() { speaking = was; } };
 Reply Model::call(const string& m, const string& p, const json& b, const string& f, function<bool(double)> step, const string& from) {
-    vector<string> h = {"X-Leer-Device: " + urlEncode("PocketBook")}; string t, at; { std::lock_guard<std::mutex> l(whoMx); t = whoToken; at = whoServer; } if (!t.empty()) h.push_back("Authorization: Bearer " + t); string d; if (!b.is_null()) { d = b.dump(-1, ' ', false, json::error_handler_t::replace); h.push_back("Content-Type: application/json"); }
-    if (!from.empty()) h.push_back("Content-Type: application/octet-stream"); Reply r = http(m, at + "/leer/api" + p, h, d, f, step, from);
+    vector<string> h = {"X-Leer-Device: " + urlEncode("PocketBook")}; Asker w = speaking ? *speaking : whoNow(); if (!w.token.empty()) h.push_back("Authorization: Bearer " + w.token); string d; if (!b.is_null()) { d = b.dump(-1, ' ', false, json::error_handler_t::replace); h.push_back("Content-Type: application/json"); }
+    if (!from.empty()) h.push_back("Content-Type: application/octet-stream"); Reply r = http(m, w.server + "/leer/api" + p, h, d, f, step, from);
     // Something else may answer "all good" with a page of its own.
     if (r.ok() && f.empty() && p.find("/cover") == string::npos && r.status != 204 && parse(r.body).is_discarded()) r.status = 0;
     return r;
 }
 void Model::ask(const string& m, const string& p, const json& b, function<void(Reply)> then) {
     if (!plat->connect(false)) { onMain([=] { then(Reply{}); }); return; }
-    later<Reply>([=] { return call(m, p, b); }, [=](Reply r) { if (r.date && m != "GET") shift = r.date - nowMs(); if (r.status == 401 && signedIn() && p.rfind("/auth", 0) != 0 && p != "/me/password") { signOut(); app::say(tr("La sesión ha caducado. Entra otra vez.")); return; } then(r); });
+    Asker w = whoNow(); later<Reply>([=] { AsOne one(w); return call(m, p, b); }, [=](Reply r) { if (!still(w)) return; if (m != "GET" || p.rfind("/progress/", 0) == 0) learnClock(r.date); if (r.status == 401 && signedIn() && p.rfind("/auth", 0) != 0 && p != "/me/password") { signOut(); app::say(tr("La sesión ha caducado. Entra otra vez.")); return; } then(r); });
 }
 Reply Model::plainGet(const string& u) { return http("GET", u, {}, "", "", nullptr); }
 void Model::signIn(const string& s, const string& name, const string& pass, const string& code, function<void(string)> then) {
@@ -84,15 +88,33 @@ void Model::forget(int i) { json& l = conf["personas"]; if (l.is_array() && i >=
 // ---- Reading
 double Model::progress(const json& b) { string id = str(b, "id"); return places.contains(id) ? num(places[id], "progress") : num(b, "progress"); }
 bool Model::finished(const json& b) { string id = str(b, "id"); return places.contains(id) ? yes(places[id], "finished") : yes(b, "finished"); }
-void Model::setPlace(const string& id, const string& l, double p, bool done) { int64_t t = std::max(nowMs() + shift, int64_t(num(place(id), "updatedAt")) + 1); places[id] = {{"location", l}, {"progress", std::min(1.0, std::max(0.0, p))}, {"updatedAt", t}, {"finished", done}, {"dirty", true}}; save("places"); changes++; }
+static const int64_t SLACK = 600000;
+void Model::setPlace(const string& id, const string& l, double p, bool done) { json had = place(id); int64_t t = nowMs() + shift, last = int64_t(num(had, "updatedAt"));
+    // One written with the clock ahead would beat every other device until its day comes.
+    if (!conf.contains("reloj") || last <= t + SLACK) t = std::max(t, last + 1);
+    json n = {{"location", l}, {"progress", std::min(1.0, std::max(0.0, p))}, {"updatedAt", t}, {"finished", done}, {"dirty", true}}; if (had.contains("antes")) n["antes"] = had["antes"]; if (had.contains("base")) n["base"] = had["base"]; else if (had.empty()) n["base"] = 0; else if (!yes(had, "dirty")) n["base"] = last;
+    places[id] = n; save("places"); changes++; }
+/// The server's clock is the good one: that of a device that has been without battery may say any year. As in the iPhone app.
+void Model::learnClock(int64_t date) {
+    if (!date) return; int64_t o = date - nowMs(); if (o > -120000 && o < 120000) o = 0; bool first = !conf.contains("reloj"); clockSure = true; if (!first && std::abs(shift - o) < 60000) return;
+    shift = o; conf["reloj"] = o; save("conf"); if (!first || !o) return; bool some = false;
+    for (auto& e : places) if (yes(e, "dirty")) { int64_t at = int64_t(num(e, "updatedAt")); e["updatedAt"] = std::max(int64_t(num(e, "base")) + 1, std::min(at + o, nowMs() + o)); some = true; } if (some) save("places");
+}
+/// What the server says, as it is kept here.
+static json adopted(const json& t) { return {{"location", str(t, "location")}, {"progress", num(t, "progress")}, {"updatedAt", int64_t(num(t, "updatedAt"))}, {"finished", yes(t, "finished")}, {"base", int64_t(num(t, "updatedAt"))}}; }
 void Model::openPlace(const string& id, function<void(json, json)> then) {
     json mine = place(id); auto answered = std::make_shared<bool>(false);
     get("/progress/" + urlEncode(id), [=](Reply r) {
         if (*answered) return; *answered = true; json t = r.j();
-        if (r.ok() && num(t, "updatedAt") > num(mine, "updatedAt")) { places[id] = t; places[id].erase("bookId"); save("places"); then(t, str(mine, "location") == str(t, "location") ? json::object() : mine); } else then(mine, json::object()); });
+        json lost = of(mine, "antes", json::object()); if (places.contains(id) && places[id].erase("antes")) save("places");
+        bool ahead = !yes(mine, "dirty") && num(mine, "updatedAt") > double(nowMs() + shift + SLACK);
+        if (r.ok() && t.is_object() && t.contains("location") && (num(t, "updatedAt") > num(mine, "updatedAt") || ahead)) { places[id] = adopted(t); save("places"); json from = lost.empty() ? mine : lost; then(t, str(from, "location") == str(t, "location") ? json::object() : from); return; }
+        // Already sent, and yet it is not there: the server was put back from a copy.
+        if (!mine.empty() && !yes(mine, "dirty") && (r.status == 404 || (r.ok() && num(t, "updatedAt") < num(mine, "updatedAt") && str(t, "location") != str(mine, "location"))) && places.contains(id)) { places[id]["dirty"] = true; save("places"); }
+        then(mine, str(lost, "location") == str(mine, "location") ? json::object() : lost); });
 }
 static json* findMark(json& l, const string& id) { for (auto& m : l) if (str(m, "id") == id) return &m; return nullptr; }
-void Model::mark(const json& m) { string b = str(m, "bookId"), id = str(m, "id"); json& l = marks[b]; if (!l.is_array()) l = json::array(); if (auto* o = findMark(l, id)) *o = m; else l.push_back(m); up["marks"][id] = m; save("marks"); sync(); }
+void Model::mark(const json& m) { string b = str(m, "bookId"), id = str(m, "id"); json& l = marks[b]; if (!l.is_array()) l = json::array(); if (auto* o = findMark(l, id)) *o = m; else l.push_back(m); up["marks"][id] = m; { json w = json::array(); for (auto& x : up["gone"]) if (x != id) w.push_back(x); up["gone"] = w; } /* put back after taking it away */ save("marks"); sync(); }
 void Model::unmark(const string& b, const string& id) { json& l = marks[b]; if (l.is_array()) for (size_t i = 0; i < l.size(); i++) if (str(l[i], "id") == id) { l.erase(i); break; } up["marks"].erase(id); up["gone"].push_back(id); save("marks"); sync(); }
 void Model::fetchMarks(const string& b, function<void()> then) {
     get("/books/" + urlEncode(b) + "/bookmarks", [=](Reply r) { json t = r.j(); if (r.ok() && t.is_array()) {
@@ -102,16 +124,24 @@ void Model::read(const json& b, int64_t f, int64_t t, double p0, double p1) { in
 int Model::streak() { int goal = int(num(conf, "goal", 20)) * 60, n = 0; string d = today(); if (secondsOn(d) < goal) d = addDays(d, -1); while (secondsOn(d) >= goal && n < 3000) { n++; d = addDays(d, -1); } return n; }
 
 void Model::sync() {
-    static bool going = false, again = false; if (!signedIn()) return; if (going) { again = true; return; } if (!plat->connect(false)) return;
-    json p = json::object(), s = json::array(); for (auto& e : places.items()) if (yes(e.value(), "dirty")) p[e.key()] = e.value(); for (size_t i = 0; i < std::min<size_t>(200, sessions.size()); i++) s.push_back(sessions[i]); json m = up["marks"], g = up["gone"]; if (p.empty() && s.empty() && m.empty() && g.empty()) return;
-    struct Done { std::map<string, json> theirs; std::map<string, int64_t> sent; std::set<string> sess, marks, gone; }; going = true;
-    later<Done>([=] { Done d; auto final = [](int st) { return st >= 400 && st < 500 && st != 401 && st != 408 && st != 429; };
-        for (auto& e : p.items()) { json b = e.value(); b.erase("dirty"); Reply r = call("PUT", "/progress/" + urlEncode(e.key()), b); if (r.status == 409) d.theirs[e.key()] = r.j(); else if (r.ok() || final(r.status)) d.sent[e.key()] = int64_t(num(b, "updatedAt")); else return d; }
+    static bool going = false, again = false; static std::map<string, int64_t> seen; if (!signedIn()) return; if (going) { again = true; return; } if (!plat->connect(false)) return; Asker w = whoNow();
+    json p = json::object(), s = json::array(); std::set<string> look; for (auto& e : places.items()) if (yes(e.value(), "dirty")) { p[e.key()] = e.value(); int64_t ago = nowMs() - seen[w.token + e.key()]; if (ago < 0 || ago > 600000) look.insert(e.key()); } for (size_t i = 0; i < std::min<size_t>(200, sessions.size()); i++) s.push_back(sessions[i]); json m = up["marks"], g = up["gone"]; if (p.empty() && s.empty() && m.empty() && g.empty()) return;
+    // The first time, what o'clock it is: with the clock behind, what has just been read would lose to what is old.
+    if (!clockSure) { going = true; later<Reply>([=] { AsOne one(w); return call("GET", "/health"); }, [=](Reply r) { going = again = false; if (!r.ok()) { if (!still(w)) sync(); return; } learnClock(r.date); clockSure = true; sync(); }); return; }
+    struct Done { std::map<string, json> theirs, passed; std::map<string, int64_t> sent; std::set<string> sess, marks, gone, looked; }; going = true;
+    later<Done>([=] { AsOne one(w); Done d; auto final = [](int st) { return st >= 400 && st < 500 && st != 401 && st != 408 && st != 429; };
+        for (auto& e : p.items()) { json b = e.value();
+            // Another device may have read on since: it is written over, but not forgotten, nor that the book was finished.
+            if (look.count(e.key())) { Reply r = call("GET", "/progress/" + urlEncode(e.key())); if (!r.ok() && r.status != 404) { if (final(r.status)) continue; return d; } d.looked.insert(e.key()); json t = r.j(); if (r.ok() && b.contains("base") && num(t, "updatedAt") > num(b, "base") && num(t, "updatedAt") < num(b, "updatedAt")) { d.passed[e.key()] = t; if (yes(t, "finished") && num(b, "progress") > 0) b["finished"] = true; } }
+            for (auto k : {"dirty", "base", "antes"}) b.erase(k); Reply r = call("PUT", "/progress/" + urlEncode(e.key()), b); if (r.status == 409) d.theirs[e.key()] = r.j(); else if (r.ok() || final(r.status)) d.sent[e.key()] = int64_t(num(b, "updatedAt")); else return d; }
         if (!s.empty()) { Reply r = call("POST", "/sessions", s); if (r.ok() || final(r.status)) for (auto& x : s) d.sess.insert(str(x, "id")); else return d; }
         for (auto& e : m.items()) { Reply r = call("PUT", "/bookmarks/" + urlEncode(e.key()), e.value()); if (r.ok() || final(r.status)) d.marks.insert(e.key()); else return d; }
         for (auto& x : g) { string id = x.get<string>(); Reply r = call("DELETE", "/bookmarks/" + urlEncode(id)); if (r.ok() || final(r.status)) d.gone.insert(id); else return d; } return d; },
-    [=](Done d) { going = false;
-        for (auto& e : d.sent) if (places.contains(e.first) && int64_t(num(places[e.first], "updatedAt")) == e.second) places[e.first].erase("dirty"); for (auto& e : d.theirs) if (e.second.is_object() && places.contains(e.first) && num(places[e.first], "updatedAt") <= num(e.second, "updatedAt")) places[e.first] = e.second; save("places");
+    [=](Done d) { going = false; if (!still(w)) { again = false; sync(); return; } for (auto& id : d.looked) seen[w.token + id] = nowMs();
+        for (auto& e : d.passed) if (places.contains(e.first)) { json& o = places[e.first]; if (yes(e.second, "finished") && num(o, "progress") > 0) o["finished"] = true; if (num(e.second, "progress") > num(o, "progress") && str(e.second, "location") != str(o, "location")) o["antes"] = adopted(e.second); o["base"] = int64_t(num(e.second, "updatedAt")); }
+        for (auto& e : d.sent) if (places.contains(e.first)) { json& o = places[e.first]; o["base"] = e.second; if (int64_t(num(o, "updatedAt")) == e.second) o.erase("dirty"); }
+        // The one that loses is kept too: whoever opens the book is offered to go back to it.
+        for (auto& e : d.theirs) if (e.second.is_object() && e.second.contains("location") && places.contains(e.first) && num(places[e.first], "updatedAt") <= num(e.second, "updatedAt")) { json o = places[e.first], n = adopted(e.second); if (str(o, "location") != str(n, "location") && !str(o, "location").empty()) { for (auto k : {"dirty", "base", "antes"}) o.erase(k); n["antes"] = o; } places[e.first] = n; } save("places");
         json l = json::array(); for (auto& x : sessions) if (!d.sess.count(str(x, "id"))) l.push_back(x); if (l.size() != sessions.size()) { sessions = l; save("days"); }
         for (auto& id : d.marks) if (up["marks"].contains(id) && up["marks"][id] == m[id]) up["marks"].erase(id); json w = json::array(); for (auto& x : up["gone"]) if (!d.gone.count(x.get<string>())) w.push_back(x); up["gone"] = w; save("marks"); if (again) { again = false; sync(); } });
 }
@@ -125,40 +155,78 @@ template <class F> static json both(const json& mine, const json& theirs, const 
 static json arr(const json& j, const char* k) { return j.is_object() && j.contains(k) && j[k].is_array() ? j[k] : json::array(); }
 static json obj(const json& j, const char* k) { return j.is_object() && j.contains(k) && j[k].is_object() ? j[k] : json::object(); }
 static const json* byId(const json& l, const string& id) { for (auto& x : l) if (str(x, "id") == id) return &x; return nullptr; }
+static vector<string> idsOf(const json& l) { vector<string> o; for (auto& x : l) o.push_back(str(x, "id")); return o; }
+/// The letters and numbers of a name, to tell when two are the same.
+static string nameKey(const string& s) { string o; bool gap = false; for (auto r : runes(fold(s))) { if (r < 128 ? !isalnum(int(r)) : r == 0xA0 || r == 0xA1 || r == 0xBF || r == 0xAB || r == 0xBB || (r >= 0x2010 && r <= 0x203F)) { gap = !o.empty(); continue; } if (gap) o += ' '; gap = false; o += utf8(r); } return o; }
+/// Accents tell words apart; capitals do not.
+static string wordKey(const json& w) { string o = str(w, "bookId") + '\n'; for (auto r : runes(str(w, "text"))) o += utf8((r >= 'A' && r <= 'Z') || (r >= 0xC0 && r <= 0xDE && r != 0xD7) || (r >= 0x391 && r <= 0x3A9) || (r >= 0x410 && r <= 0x42F) ? r + 32 : r); return o; }
+/// yes, no, or nothing said.
+static int tri(const json& o, const char* k) { return !o.is_object() || !o.contains(k) || !o[k].is_boolean() ? -1 : o[k].get<bool>() ? 1 : 0; }
+static bool sameSaid(const json& a, const json& b) { return num(a, "stars") == num(b, "stars") && str(a, "text") == str(b, "text") && tri(a, "liked") == tri(b, "liked") && tri(a, "shared") == tri(b, "shared"); }
+/// The thumb may come from one device and the stars from the other.
+static json bothSaid(const json& m, const json& t, const json& w) {
+    json o = m; if (num(m, "stars") == num(w, "stars")) o["stars"] = num(t, "stars"); if (str(m, "text") == str(w, "text")) o["text"] = str(t, "text");
+    for (auto k : {"liked", "shared"}) if (tri(m, k) == tri(w, k)) { if (tri(t, k) < 0) o.erase(k); else o[k] = tri(t, k) == 1; }
+    o["stars"] = int(std::min(5.0, std::max(0.0, num(o, "stars")))); o["text"] = trim(str(o, "text")); bool any = num(o, "stars") > 0 || !str(o, "text").empty(); if (!any || tri(o, "shared") != 1) o.erase("shared");
+    if (tri(o, "liked") < 0) { o.erase("book"); if (!any) return m; } else if (!o.contains("book") && t.contains("book")) o["book"] = t["book"]; return o;
+}
 /// What only one side changed stays as that side left it. Where both did, what is here counts, and a change wins over something taken away.
+/// The same as `Backup.merged` in ios/Core, step by step: two that did not agree would be correcting each other for ever (see prueba-mezcla.py).
 json merge(const json& mine, const json& theirs, const json& was) {
     // Whatever else, plans are never lost: an app from before them sends everything back without any.
     json plans = obj(theirs, "plans"), pm = obj(mine, "plans"); for (auto& e : pm.items()) if (!plans.contains(e.key()) || num(e.value(), "set") > num(plans[e.key()], "set")) plans[e.key()] = e.value();
-    if (!was.empty() && mine == was) { json o = theirs; if (!plans.empty()) o["plans"] = plans; return o; } auto id = [](const json& b) { return str(b, "id"); }; auto self = [](const json& s) { return s.is_string() ? s.get<string>() : string(); };
+    bool known = was.is_object() && !was.empty(); auto has = [](const json& j, const char* k) { return j.contains(k) && !j[k].is_null(); };
+    if (known && mine == was) { json o = theirs; if (!plans.empty()) o["plans"] = plans; if (!has(o, "likings") && has(mine, "likings")) o["likings"] = mine["likings"]; return o; }
+    auto id = [](const json& b) { return str(b, "id"); }; auto self = [](const json& s) { return s.is_string() ? s.get<string>() : string(); };
     // What is not known here is kept as they have it.
     json out = theirs; out["wished"] = both(arr(mine, "wished"), arr(theirs, "wished"), arr(was, "wished"), id); out["hidden"] = both(arr(mine, "hidden"), arr(theirs, "hidden"), arr(was, "hidden"), self);
-    json ml = arr(mine, "lists"), tl = arr(theirs, "lists"), wl = arr(was, "lists"), lists = json::array();
-    for (auto& l : ml) { auto *b = byId(wl, str(l, "id")), *t = byId(tl, str(l, "id")); json o = l; if (t) { if (b && str(l, "name") == str(*b, "name")) o["name"] = str(*t, "name"); o["books"] = both(arr(l, "books"), arr(*t, "books"), b ? arr(*b, "books") : json::array(), id); } else if (b && l == *b) continue; lists.push_back(o); }
-    for (auto& t : tl) if (!byId(ml, str(t, "id"))) { auto* b = byId(wl, str(t, "id")); if (!b || t != *b) lists.push_back(t); } out["lists"] = lists;
+    json ml = arr(mine, "lists"), tl = arr(theirs, "lists"), wl = arr(was, "lists"), lists = json::array(); auto same = [](const json& a, const json& b) { return str(a, "name") == str(b, "name") && idsOf(arr(a, "books")) == idsOf(arr(b, "books")); };
+    for (auto& l : ml) { auto *b = byId(wl, str(l, "id")), *t = byId(tl, str(l, "id")); json o = l; if (t) { if (b && str(l, "name") == str(*b, "name")) o["name"] = str(*t, "name"); o["books"] = both(arr(l, "books"), arr(*t, "books"), b ? arr(*b, "books") : json::array(), id); } else if (b && same(l, *b)) continue; lists.push_back(o); }
+    for (auto& t : tl) if (!byId(ml, str(t, "id"))) {
+        if (auto* b = byId(wl, str(t, "id"))) { if (!same(t, *b)) lists.push_back(t); continue; }
+        // Made by hand on both, with the same name.
+        string n = nameKey(str(t, "name")); size_t len = runes(str(t, "name")).size(); json* twin = nullptr; for (auto& l : lists) if (!twin && !byId(tl, str(l, "id")) && nameKey(str(l, "name")) == n && runes(str(l, "name")).size() == len) twin = &l;
+        if (twin) (*twin)["books"] = both(arr(*twin, "books"), arr(t, "books"), json::array(), id); else lists.push_back(t);
+    } out["lists"] = lists;
     json mo = obj(mine, "opinions"), to = obj(theirs, "opinions"), wo = obj(was, "opinions"), ops = json::object(); std::set<string> all; for (auto& e : mo.items()) all.insert(e.key()); for (auto& e : to.items()) all.insert(e.key());
-    for (auto& k : all) { json w = of(wo, k, json::object()); bool m = mo.contains(k), t = to.contains(k); if (m && t) { json o = mo[k]; for (auto f : {"stars", "text", "liked", "shared", "book"}) { bool same = (o.contains(f) ? o[f] : json()) == (w.contains(f) ? w[f] : json()); if (same) { if (to[k].contains(f)) o[f] = to[k][f]; else o.erase(f); } } ops[k] = o; } else { json o = m ? mo[k] : to[k]; if (o != w) ops[k] = o; } } out["opinions"] = ops;
-    json mw = arr(mine, "words"), tw = arr(theirs, "words"), ww = arr(was, "words"), words = json::array(); for (auto& w : mw) { auto *t = byId(tw, str(w, "id")), *b = byId(ww, str(w, "id")); json o = w; if (t) { if (b && yes(*b, "known") == yes(w, "known")) o["known"] = yes(*t, "known"); } else if (b && *b == w) continue; words.push_back(o); } for (auto& t : tw) if (!byId(mw, str(t, "id"))) { auto* b = byId(ww, str(t, "id")); if (!b || *b != t) words.push_back(t); } out["words"] = words;
-    std::set<string> ended; json fin = arr(theirs, "finished"); for (auto& f : fin) ended.insert(str(f, "day") + str(of(f, "book", json()), "id")); for (auto& f : arr(mine, "finished")) if (ended.insert(str(f, "day") + str(of(f, "book", json()), "id")).second) fin.push_back(f); out["finished"] = fin;
+    for (auto& k : all) { bool m = mo.contains(k), t = to.contains(k), w = wo.contains(k); if (m && t) ops[k] = bothSaid(mo[k], to[k], w ? wo[k] : json::object()); else { const json& o = m ? mo[k] : to[k]; if (!w || !sameSaid(o, wo[k])) ops[k] = o; } } out["opinions"] = ops;
+    json mw = arr(mine, "words"), tw = arr(theirs, "words"), ww = arr(was, "words"), words = json::array(); std::map<string, const json*> there, before; for (auto& w : tw) there.emplace(str(w, "id"), &w); for (auto& w : ww) before[str(w, "id")] = &w; std::set<string> here, keys; auto find = [](const std::map<string, const json*>& l, const string& id) { auto i = l.find(id); return i == l.end() ? nullptr : i->second; };
+    for (auto& w : mw) { string i = str(w, "id"); here.insert(i); auto *t = find(there, i), *b = find(before, i); json o = w; if (t) { if (b && yes(*b, "known") == yes(w, "known")) o["known"] = yes(*t, "known"); } else if (b && yes(*b, "known") == yes(w, "known")) continue; words.push_back(o); keys.insert(wordKey(w)); }
+    for (auto& t : tw) { string i = str(t, "id"); if (here.count(i)) continue; auto* b = find(before, i); if (b && yes(*b, "known") == yes(t, "known")) continue; if (keys.insert(wordKey(t)).second) words.push_back(t); }
+    std::stable_sort(words.begin(), words.end(), [](const json& a, const json& b) { return num(a, "savedAt") > num(b, "savedAt"); }); out["words"] = words;
+    std::set<string> ended; auto when = [](const json& f) { return str(f, "day") + str(of(f, "book", json()), "id"); }; json fin = arr(mine, "finished"); for (auto& f : fin) ended.insert(when(f)); for (auto& f : arr(theirs, "finished")) if (ended.insert(when(f)).second) fin.push_back(f); out["finished"] = fin;
     if (!plans.empty()) out["plans"] = plans;
-    if (mine.contains("likings") && (!was.contains("likings") || mine["likings"] != was["likings"])) out["likings"] = mine["likings"]; return out;
+    if (has(mine, "likings") && (!has(theirs, "likings") || !known || !has(was, "likings") || mine["likings"] != was["likings"])) out["likings"] = mine["likings"]; return out;
 }
 void Model::syncOwn(function<void()> then) {
-    static bool going = false; if (!signedIn() || going || !plat->connect(false)) return; going = true; json mine = own, was = of(base, "data", json::object()); int have = int(num(base, "version", 0));
-    struct R { bool ok = false; int version; json all; }; later<R>([=]() mutable { R o; for (int i = 0; i < 4; i++) { Reply r = call("GET", "/own?have=" + std::to_string(have)); if (!r.ok()) return o; json a = r.j(); int v = int(num(a, "version")); json theirs = a.contains("data") && a["data"].is_object() ? a["data"] : v == have ? was : json::object();
-            json all = theirs.empty() ? mine : merge(mine, theirs, was); if (all == theirs || (theirs.empty() && all == noOwn())) { o = {true, v, all}; return o; } Reply p = call("PUT", "/own", {{"base", v}, {"data", all}}); if (p.ok()) { o = {true, int(num(p.j(), "version")), all}; return o; } if (p.status != 409) return o; } return o; },
-    [=](R o) { going = false; if (o.ok) { if (own == mine) own = o.all; else { json now = merge(own, o.all, mine); own = now; } for (auto k : {"lists", "words", "wished", "hidden", "finished"}) if (!own.contains(k)) own[k] = json::array(); if (!own.contains("opinions")) own["opinions"] = json::object(); base = {{"version", o.version}, {"data", o.all}}; save("own"); changes++; app::redraw(); if (own != o.all) onMain([=] { syncOwn(); }); } if (then) then(); });
+    static bool going = false; if (!signedIn() || going || !plat->connect(false)) return; going = true; Asker w = whoNow(); json mine = own, was = of(base, "data", json::object()); int have = int(num(base, "version", 0));
+    struct R { bool ok = false; int version; json all; }; later<R>([=]() mutable { AsOne one(w); R o; for (int i = 0; i < 4; i++) { Reply r = call("GET", "/own?have=" + std::to_string(have)); if (!r.ok()) return o; json a = r.j(); int v = int(num(a, "version")); json theirs = a.contains("data") && a["data"].is_object() ? a["data"] : v == have ? was : json::object();
+            // Put back from a copy: what it lacks is not there because of that, not because someone took it away.
+            json all = theirs.empty() ? mine : merge(mine, theirs, v < have ? json::object() : was); whole(all); if (all == theirs || (theirs.empty() && all == noOwn())) { o = {true, v, all}; return o; } Reply p = call("PUT", "/own", {{"base", v}, {"data", all}}); if (p.ok()) { o = {true, int(num(p.j(), "version")), all}; return o; } if (p.status != 409) return o; } return o; },
+    [=](R o) { going = false; if (!still(w)) { syncOwn(then); return; } if (o.ok) { if (own == mine) own = o.all; else { json now = merge(own, o.all, mine); own = now; } for (auto k : {"lists", "words", "wished", "hidden", "finished"}) if (!own.contains(k)) own[k] = json::array(); if (!own.contains("opinions")) own["opinions"] = json::object(); base = {{"version", o.version}, {"data", o.all}}; save("own"); changes++; app::redraw(); if (own != o.all) onMain([=] { syncOwn(); }); } if (then) then(); });
 }
-// Nothing with another shape may go to the other devices: they would not understand the rest either.
-static void onlyGood(json& own) { auto keep = [&](const char* k, function<bool(const json&)> ok) { json& l = own[k]; if (!l.is_array()) l = json::array(); json o = json::array(); for (auto& x : l) if (ok(x)) o.push_back(x); if (o.size() != l.size()) { fprintf(stderr, "%s: quitado lo que no se entiende\n", k); l = o; } }; auto id = [](const json& x) { return x.is_object() && !str(x, "id").empty(); };
-    keep("words", [=](const json& x) { return id(x) && x.contains("text") && x.contains("sentence"); }); keep("wished", id); keep("lists", [=](const json& x) { return id(x) && x.contains("name") && x.contains("books") && x["books"].is_array(); }); keep("hidden", [](const json& x) { return x.is_string(); }); keep("finished", [=](const json& x) { return x.is_object() && x.contains("book") && id(x["book"]) && x.contains("day"); }); }
-void Model::changedOwn() { onlyGood(own); save("own"); changes++; app::redraw(); syncOwn(); }
+// Nothing with another shape may go to the other devices: they would not understand the rest either. The iPhone app needs every one of these.
+static bool whole(json& own) {
+    if (!own.is_object()) own = noOwn(); json was = own; auto text = [](json& j, const char* k) { if (!j.contains(k) || !j[k].is_string()) j[k] = ""; }; auto number = [](json& j, const char* k) { if (!j.contains(k) || !j[k].is_number()) j[k] = 0; };
+    auto id = [](const json& x) { return x.is_object() && !str(x, "id").empty(); };
+    auto book = [=](json& b) { if (!id(b)) return false; text(b, "title"); text(b, "category"); number(b, "addedAt"); if (str(b, "format") != "pdf") b["format"] = "epub"; json a = json::array(); if (b.contains("authors") && b["authors"].is_array()) for (auto& x : b["authors"]) if (x.is_string()) a.push_back(x); b["authors"] = a; return true; };
+    auto keep = [&](json& l, function<bool(json&)> ok) { if (!l.is_array()) l = json::array(); json o = json::array(); for (auto& x : l) if (ok(x)) o.push_back(x); l = o; };
+    json none = noOwn(); for (auto& e : none.items()) if (!own.contains(e.key()) || own[e.key()].type_name() != string(e.value().type_name())) own[e.key()] = e.value();
+    keep(own["words"], [=](json& x) { if (!id(x) || str(x, "text").empty()) return false; for (auto k : {"sentence", "bookId", "bookTitle"}) text(x, k); number(x, "savedAt"); if (!x.contains("known") || !x["known"].is_boolean()) x["known"] = false; return true; });
+    keep(own["wished"], book); keep(own["hidden"], [](json& x) { return x.is_string(); }); keep(own["finished"], [=](json& x) { return x.is_object() && x.contains("book") && book(x["book"]) && !str(x, "day").empty(); });
+    keep(own["lists"], [=](json& x) { if (!id(x)) return false; text(x, "name"); keep(x["books"], book); return true; });
+    json ops = json::object(); for (auto& e : own["opinions"].items()) { json o = e.value(); if (!o.is_object()) continue; number(o, "stars"); text(o, "text"); if (o.contains("book") && !book(o["book"])) o.erase("book"); ops[e.key()] = o; } own["opinions"] = ops;
+    if (own.contains("plans")) { json p = json::object(); if (own["plans"].is_object()) for (auto& e : own["plans"].items()) { json o = e.value(); if (!o.is_object()) continue; text(o, "until"); text(o, "since"); number(o, "from"); number(o, "set"); p[e.key()] = o; } own["plans"] = p; }
+    if (own == was) return false; fprintf(stderr, "lo suyo: arreglado lo que no se entendía\n"); return true;
+}
+void Model::changedOwn() { whole(own); save("own"); changes++; app::redraw(); syncOwn(); }
 json slim(const json& b) { json o; for (auto k : {"id", "title", "authors", "category", "series", "format", "addedAt", "year", "language", "coverV"}) if (b.contains(k)) o[k] = b[k]; return o; }
 bool Model::wished(const string& id) { return byId(own["wished"], id); }
 void Model::wish(const json& b, bool on) { json l = json::array(); if (on) l.push_back(slim(b)); for (auto& x : own["wished"]) if (str(x, "id") != str(b, "id")) l.push_back(x); own["wished"] = l; changedOwn(); }
 void Model::say(const json& b, json o) { string id = str(b, "id"); if (o.contains("liked") && o["liked"].is_null()) o.erase("liked"); if (o.contains("liked")) o["book"] = slim(b); else o.erase("book"); if (!num(o, "stars") && str(o, "text").empty() && !o.contains("liked")) own["opinions"].erase(id); else { if (!o.contains("stars")) o["stars"] = 0; if (!o.contains("text")) o["text"] = ""; own["opinions"][id] = o; } changedOwn(); }
 // ---- To finish by a day
 json Model::plan(const string& id) { json p = own.is_object() ? of(of(own, "plans", json::object()), id, json::object()) : json::object(); return str(p, "until").empty() ? json::object() : p; }
-void Model::setPlan(const string& id, const string& until) { own["plans"][id] = {{"until", until}, {"since", today()}, {"from", num(place(id), "progress")}, {"set", nowMs() + shift}}; changedOwn(); }
+void Model::setPlan(const string& id, const string& until) { /* later than the one there was, whatever the clocks say */ double had = num(of(of(own, "plans", json::object()), id, json::object()), "set"); own["plans"][id] = {{"until", until}, {"since", today()}, {"from", num(place(id), "progress")}, {"set", std::max(nowMs() + shift, int64_t(had) + 1)}}; changedOwn(); }
 bool Model::hidden(const string& id) { for (auto& h : own["hidden"]) if (h == id) return true; return false; }
 void Model::hide(const string& id) { if (!hidden(id)) { own["hidden"].push_back(id); changedOwn(); } }
 
@@ -214,8 +282,8 @@ Series::Series(const string& s) : name(trim(s)) {
 }
 bool sameBook(const string& t, const vector<string>& a, const json& b) { auto k = [](string s) { string o; for (char c : fold(s)) if (isalnum((unsigned char)c) || (c & 0x80)) o += c; return o; }; string x = k(t), y = k(str(b, "title")); if (x != y && !(x.size() > 6 && y.rfind(x, 0) == 0) && !(y.size() > 6 && x.rfind(y, 0) == 0)) return false; string mine = fold(authorsOf(b)); for (auto& n : a) for (auto& w : split(fold(n), ' ')) if (w.size() > 3 && mine.find(w) != string::npos) return true; return a.empty(); }
 void Model::news() {
-    struct R { json req, rep, rec; bool ok = false; }; if (!signedIn() || !plat->connect(false)) return;
-    later<R>([=] { R r; Reply a = call("GET", "/requests"), b = call("GET", "/reports"), c = call("GET", "/recommendations"); r.ok = a.ok() && b.ok() && c.ok(); r.req = a.j(); r.rep = b.j(); r.rec = c.j(); return r; }, [=](R r) { if (!r.ok) return; bool first = !yes(notices, "started"); json& seen = notices["seen"]; int fresh = 0;
+    struct R { json req, rep, rec; bool ok = false; }; if (!signedIn() || !plat->connect(false)) return; Asker w = whoNow();
+    later<R>([=] { AsOne one(w); R r; Reply a = call("GET", "/requests"), b = call("GET", "/reports"), c = call("GET", "/recommendations"); r.ok = a.ok() && b.ok() && c.ok(); r.req = a.j(); r.rep = b.j(); r.rec = c.j(); return r; }, [=](R r) { if (!r.ok || !still(w)) return; bool first = !yes(notices, "started"); json& seen = notices["seen"]; int fresh = 0;
         auto tell = [&](const string& id, const string& kind, const string& t, const string& x, const string& book, double when) { if (seen.contains(id)) return; seen[id] = true; if (first && kind != "recommendation") return; notices["list"].insert(notices["list"].begin(), json{{"id", id}, {"kind", kind}, {"title", t}, {"text", x}, {"bookId", book}, {"at", when}, {"read", false}}); fresh++; };
         for (auto& q : r.req) if (str(q, "status") != "pending") tell("p-" + str(q, "id") + str(q, "status"), "request", str(q, "status") == "done" ? tr("Ya está «{}»", {str(q, "title")}) : tr("No se pudo conseguir «{}»", {str(q, "title")}), str(q, "reply"), str(q, "bookId"), double(nowMs()));
         for (auto& q : r.rep) if (str(q, "status") != "pending") { json b = of(q, "book", json::object()); tell("a-" + str(q, "id") + str(q, "status"), "report", str(q, "status") == "done" ? tr("Resuelto: {}", {str(b, "title")}) : tr("Descartado: {}", {str(b, "title")}), str(q, "reply"), str(b, "id"), double(nowMs())); }

@@ -3,7 +3,7 @@
 struct Reply { int status = 0; string body; int64_t date = 0; bool ok() const { return status >= 200 && status < 300; } /* something empty when it is not what it should be */ json j() const { json v = parse(body); return v.is_discarded() || v.is_null() ? json::object() : v; } string message() const; };
 /// What this device knows and keeps, and how it gets in step with the server.
 struct Model {
-    json conf, own, base, places, marks, up, sessions, days, kept, notices; int64_t shift = 0; int changes = 0;
+    json conf, own, base, places, marks, up, sessions, days, kept, notices; int64_t shift = 0; /* what has to be added to this clock to get the server's */ int changes = 0;
     void load(); void save(const char* what);
     // The server
     bool signedIn() { return !str(conf, "token").empty(); }
@@ -21,6 +21,7 @@ struct Model {
     void setPlace(const string& id, const string& location, double p, bool done);
     void openPlace(const string& id, function<void(json now, json before)> then);
     void mark(const json& m); void unmark(const string& book, const string& id); void fetchMarks(const string& book, function<void()> then);
+    void learnClock(int64_t date); bool clockSure = false;
     void read(const json& book, int64_t from, int64_t to, double p0, double p1);
     int secondsOn(const string& day) { return int(num(days, day.c_str())); }
     int streak();

@@ -2,6 +2,7 @@ import { posix } from 'node:path'
 import type Database from 'better-sqlite3'
 import { bookFile } from './library'
 import { fold } from './titles'
+import { bare, insides, said, tags, without } from './tags'
 import { Zip } from './zip'
 
 // Most epubs carry their own summary: in their index, or on a page called "Sinopsis". Nobody has to be asked for those.
@@ -16,31 +17,31 @@ const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (all, c: s
   return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : ' '
 })
 /** The text of a bit of a page, a line for each paragraph. */
-const lines = (html: string) => decode(html.replace(/\s+/g, ' ').replace(/<br\s*\/?>|<\/(p|div|li|h\d|tr|blockquote)>/gi, '\n').replace(/<[^>]+>/g, '')).split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean)
+const lines = (html: string) => decode(bare(html.replace(/\s+/g, ' ').replace(/<br\s*\/?>|<\/(p|div|li|h\d|tr|blockquote)>/gi, '\n'))).split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean)
 const TITLE = /^(sinopsis|synopsis|argumento|contraportada|contracubierta|resumen|descripcion)$/
 const NAMED = /sinopsis|synopsis|argumento|contraportada|contracubierta/i
-const attr = (tag: string, name: string) => decode(new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)["']`, 'i').exec(tag)?.[1] ?? '')
+const attr = (tag: string, name: string) => decode(said(tag, name))
 const good = (l: string[]) => { const t = l.filter(x => !TITLE.test(fold(x))).join('\n'); return t.length >= LEAST && t.length <= MOST ? t : null }
 
 export function aboutIn(file: string): string | null {
   let zip: Zip
   try { zip = new Zip(file) } catch { return null }
   try {
-    const path = attr(/<rootfile\s[^>]*>/i.exec(zip.read('META-INF/container.xml', INDEX_MOST).toString('utf8'))?.[0] ?? '', 'full-path')
+    const path = attr(tags(zip.read('META-INF/container.xml', INDEX_MOST).toString('utf8'), 'rootfile')[0] ?? '', 'full-path')
     const opf = zip.read(path, INDEX_MOST).toString('utf8'), base = posix.dirname(path)
-    for (const m of opf.matchAll(/<(?:dc:)?description(?:\s[^>]*)?>([\s\S]*?)<\/(?:dc:)?description>/gi)) {
-      const raw = m[1].replace(/<!\[CDATA\[|\]\]>/g, ''), t = good(lines(/&lt;\/?[a-z]/i.test(raw) ? decode(raw) : raw))
+    for (const d of insides(opf, '(?:dc:)?description')) {
+      const raw = d.replace(/<!\[CDATA\[|\]\]>/g, ''), t = good(lines(/&lt;\/?[a-z]/i.test(raw) ? decode(raw) : raw))
       if (t) return t
     }
     const at = (href: string) => { try { return posix.normalize(posix.join(base, decodeURIComponent(href.split('#')[0]))) } catch { return href } }
-    const items = [...opf.matchAll(/<(?:opf:)?item\s[^>]*>/gi)].map(m => m[0]).filter(i => /html/i.test(attr(i, 'media-type'))), byId = new Map(items.map(i => [attr(i, 'id'), at(attr(i, 'href'))]))
-    const spine = [...opf.matchAll(/<(?:opf:)?itemref\s[^>]*>/gi)].map(m => byId.get(attr(m[0], 'idref'))).filter((p): p is string => !!p)
+    const items = tags(opf, 'item').filter(i => /html/i.test(attr(i, 'media-type'))), byId = new Map(items.map(i => [attr(i, 'id'), at(attr(i, 'href'))]))
+    const spine = tags(opf, 'itemref').map(t => byId.get(attr(t, 'idref'))).filter((p): p is string => !!p)
     const named = items.filter(i => NAMED.test(posix.basename(attr(i, 'href')))).map(i => at(attr(i, 'href')))
     // It comes before the first chapter, or closes the book.
     for (const p of new Set([...named, ...spine.slice(0, 6), ...spine.slice(-2)])) {
       let body: string
       try { body = zip.read(p, PAGE_MOST).toString('utf8') } catch { continue }
-      const l = lines(body.replace(/^[\s\S]*?<body[^>]*>/i, '').replace(/<(style|script)[\s\S]*?<\/\1>/gi, ''))
+      const l = lines(without(without(body.replace(/^[\s\S]*?<body[^<>]*>/i, ''), 'style'), 'script'))
       if (!named.includes(p) && !l.slice(0, 3).some(x => TITLE.test(fold(x)))) continue
       const t = good(l)
       // A page of short lines is the list of chapters, with this among them.

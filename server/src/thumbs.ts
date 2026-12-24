@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
@@ -19,6 +19,11 @@ const thumbFile = (dataDir: string, id: string, version: number, width: number) 
 /** Those of the cover there was before this one. Without a version they are also those of earlier servers. */
 export function forgetThumbs(dataDir: string, id: string, version: number) {
   for (const v of new Set([0, Math.max(0, version - 1), version])) for (const w of [240, 480]) rmSync(thumbFile(dataDir, id, v, w), { force: true })
+}
+/** When the first of them was made; 0 when there is none. */
+export function thumbMade(dataDir: string, id: string, version: number): number {
+  const at = [240, 480].flatMap(w => { const s = statSync(thumbFile(dataDir, id, version, w), { throwIfNoEntry: false }); return s ? [s.mtimeMs] : [] })
+  return at.length ? Math.min(...at) : 0
 }
 
 /** Returns the JPEG thumbnail, creating and caching it on first use. Null when the source is not a usable image. */

@@ -159,6 +159,8 @@ async function go() {
   if (!me) return
   const { page, q } = where()
   if (page === now && page === 'libros') { shelf?.follow(q); return }
+  // Going back leaves behind what was open over the page, which asks if there is something to lose.
+  if (now) $('dialog.drawer')?.dispatchEvent(new Event('cancel', { cancelable: true }))
   const mine = ++turn
   now = page
   for (const a of document.querySelectorAll('.side a')) if (a.dataset.page === page) { a.setAttribute('aria-current', 'page'); a.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } else a.removeAttribute('aria-current')
@@ -223,11 +225,12 @@ async function complete({ body, still, again }) {
   }
   function proposals() {
     const seen = items.filter(i => i.parts.size)
-    fill(all, items.length ? [h('h2.grow', some(s.waiting, 'libro con propuestas', 'libros con propuestas')), button(seen.length === 1 ? 'Aprobar este' : `Aprobar los ${n(seen.length)} que se ven`, () => approve(seen), { kind: 'main', icon: 'check' })] : null)
+    fill(all, items.length ? [h('h2.grow', some(s.waiting, 'libro con propuestas', 'libros con propuestas')), button(seen.length === 1 ? 'Aprobar este' : `Aprobar los ${n(Math.min(200, seen.length))}${seen.length > 200 ? ' primeros' : ' que se ven'}`, () => approve(seen), { kind: 'main', icon: 'check' })] : null)
     fill(end, s.waiting > items.length && items.length ? button('Ver más', more) : !items.length && !s.running && !s.waiting ? blank('No hay propuestas', s.toAsk ? 'Pulsa «Buscar lo que falta» y aparecerán aquí.' : 'Lo que se encuentre aparecerá aquí.') : null)
   }
   async function approve(which) {
-    const r = await post('/admin/finds/apply', { books: which.slice(0, 200).map(i => ({ id: i.book.id, parts: [...i.parts] })) }); drop(which)
+    which = which.slice(0, 200)
+    const r = await post('/admin/finds/apply', { books: which.map(i => ({ id: i.book.id, parts: [...i.parts] })) }); drop(which)
     toast(r.done === 1 ? '1 libro completado' : `${n(r.done)} libros completados`, r.undo && undoing(r.undo, again)); if (!items.length && s.waiting > 0) await again()
   }
   function drop(which) { for (const i of which) { i.row.remove(); items.splice(items.indexOf(i), 1); s.waiting = Math.max(0, s.waiting - 1) } proposals() }
@@ -235,7 +238,7 @@ async function complete({ body, still, again }) {
     i.parts = new Set(Object.keys(PARTS).filter(k => i[k]))
     const check = k => h('label.row.pick', h('input', { type: 'checkbox', checked: true, 'aria-label': `${PARTS[k]} de ${i.book.title}`, onchange: e => { if (e.target.checked) i.parts.add(k); else i.parts.delete(k); proposals() } }), h('span', k === 'year' ? `Año: ${i.year}` : PARTS[k]))
     const pic = i.cover ? h('div.cover.big.found', h('img', { src: `../api/admin/finds/${enc(i.book.id)}/cover`, alt: `Portada propuesta para ${i.book.title}`, loading: 'lazy' })) : cover(i.book, true), text = i.description && h('p.small.clamp', i.description)
-    i.row = h('article.card.find', pic, h('div.stack.grow', h('div', h('h3', i.book.title), h('p.small.quiet', `${i.book.authors.join(', ')}. De ${i.source}.`)), h('div.row.wrap', Object.keys(PARTS).filter(k => i[k]).map(check)),
+    i.row = h('article.card.find', pic, h('div.stack.grow', h('div', h('h3', i.book.title), h('p.small.quiet', `${i.book.authors.join(', ') || 'Sin autor'}. De ${i.source}.`)), h('div.row.wrap', Object.keys(PARTS).filter(k => i[k]).map(check)),
       text && h('div', text, i.description.length > 260 && button('Leer entero', e => { text.classList.toggle('clamp'); $('span', e.currentTarget).textContent = text.classList.contains('clamp') ? 'Leer entero' : 'Leer menos' }, { kind: 'plain small' })),
       h('div.row.wrap', button('Aprobar', () => { if (!i.parts.size) return toast('Marca algo para poner'); return approve([i]) }), button('No es este', async () => { await post('/admin/finds/dismiss', { ids: [i.book.id] }); drop([i]) }, { kind: 'plain' }))))
     list.append(i.row)
@@ -257,11 +260,12 @@ async function repeated({ body, still, again }) {
   const groups = [], list = h('div.stack'), all = h('div.row.wrap'), end = h('div.empty')
   let total = r.total
   fill(body, h('p.quiet', 'Elige la copia que se queda. Las demás se retiran, sin borrar ningún archivo, y a quien las leía se le guarda por dónde iba. Los subrayados de una copia retirada se quedan en ella.'), all, list, end)
-  const tell = () => { fill(all, h('h2.grow', some(total, 'libro repetido', 'libros repetidos')), groups.length > 1 && button(`Juntar los ${n(groups.length)} que se ven`, async () => {
-    const m = await ask({ title: `¿Juntar ${n(groups.length)} libros?`, text: 'De cada uno se queda la copia marcada. Después podrás deshacerlo.', action: 'Juntar', act: () => merge([...groups]) }); return m
+  const tell = () => { fill(all, h('h2.grow', some(total, 'libro repetido', 'libros repetidos')), groups.length > 1 && button(`Juntar los ${n(Math.min(200, groups.length))} que se ven`, async () => {
+    const m = await ask({ title: `¿Juntar ${n(Math.min(200, groups.length))} libros?`, text: 'De cada uno se queda la copia marcada. Después podrás deshacerlo.', action: 'Juntar', act: () => merge([...groups]) }); return m
   }, { kind: 'main', icon: 'check' })); fill(end, total > groups.length ? button('Ver más', async () => { const have = new Set(groups.map(g => g.best)), at = Math.floor(groups.length / 20), next = await Promise.all([at, at + 1].map(p => get(`/admin/repeated?page=${p}`))), fresh = next.flatMap(r => r.groups).filter(g => !have.has(g.best) && have.add(g.best)); if (!fresh.length) return again(); fresh.forEach(draw); tell() }) : null) }
   const drop = which => { for (const g of which) { g.row.remove(); groups.splice(groups.indexOf(g), 1); total-- } if (!total) return again(); if (!groups.length) return again(); tell() }
   async function merge(which) {
+    which = which.slice(0, 200)
     const m = await post('/admin/repeated/merge', { groups: which.map(g => ({ keep: g.keep, drop: g.books.map(b => b.id).filter(id => id !== g.keep) })) })
     drop(which); toast(m.done === 1 ? 'Copias juntadas' : `${n(m.done)} libros juntados`, undoing(m.undo, again)); return true
   }
@@ -393,7 +397,8 @@ async function library({ head, body, q, still }) {
 }
 
 const people = t => t.split('\n').map(x => x.trim()).filter(Boolean)
-async function edit(id) {
+/** `gone` is told when a book is deleted for good. */
+async function edit(id, gone) {
   if ($('dialog.drawer')) return
   let b, sure = false, form = {}, changed = false
   const box = h('dialog.drawer', { 'aria-label': 'Editar el libro' }), bar = h('div.bar'), inside = h('div.in', waiting()), foot = h('div.foot')
@@ -438,7 +443,7 @@ async function edit(id) {
       h('div.group', h('label.switch', h('span', b.state === 'missing' ? 'Su archivo ya no está en la carpeta' : 'Se ve en la biblioteca'), shown)),
       h('div.group', h('h3', 'Archivo'), h('p.quiet.small.cut', { title: b.path }, b.path), h('div.row.wrap', h('a.button', { href: `../api/books/${enc(b.id)}/file`, download: `${b.title}.${b.format}` }, icon('down'), 'Descargar'), button('Cambiar el archivo', () => file.click()), file, fileStep)),
       h('div.row.wrap', b.edited || b.newFile ? button('Dejar como estaba', async () => { if (await ask({ title: '¿Dejar el libro como estaba?', text: 'Se pierden todos los cambios hechos en sus datos, su portada y su archivo.', action: 'Dejar como estaba', danger: true })) took(await post(`/admin/books/${enc(b.id)}/restore`), 'Como estaba') }) : null,
-        b.sent ? button('Borrar del todo', async () => { if (await ask({ title: `¿Borrar «${b.title}»?`, text: 'Se borra también su archivo, y no se puede deshacer.', action: 'Borrar', danger: true, act: () => erase(`/admin/books/${enc(b.id)}`) })) { sure = true; changed = true; toast('Borrado'); box.close() } }, { kind: 'danger' }) : null))
+        b.sent ? button('Borrar del todo', async () => { if (await ask({ title: `¿Borrar «${b.title}»?`, text: 'Se borra también su archivo, y no se puede deshacer.', action: 'Borrar', danger: true, act: () => erase(`/admin/books/${enc(b.id)}`) })) { sure = true; changed = true; toast('Borrado'); gone?.(b.id); box.close() } }, { kind: 'danger' }) : null))
     datalist('cats').then(d => { if (!$('datalist', inside)) { inside.append(d); form.category?.setAttribute('list', 'cats') } })
     ends()
   }
@@ -483,7 +488,7 @@ for (const t of ['dragover', 'drop']) addEventListener(t, e => { if ([...e.dataT
 let sending = 0
 addEventListener('beforeunload', e => { if (sending) e.preventDefault() })
 function upload(first = []) {
-  const queue = [], ready = []
+  const queue = [], ready = [], lines = new Map()
   let working = false, left = false
   const list = h('div.list', { hidden: true }), pick = h('input', { type: 'file', multiple: true, accept: '.epub,.pdf', hidden: true, onchange: () => { add([...pick.files]); pick.value = '' } })
   const zone = h('div.drop', icon('up'), h('p', 'Arrastra aquí libros en EPUB o PDF'), button('Elegir archivos', () => pick.click()), pick)
@@ -497,7 +502,7 @@ function upload(first = []) {
       const step = h('i'), told = h('div.small.quiet', 'En espera'), more = h('div'), line = h('div', h('div.grow', h('div.cut', f.name), told, h('div.meter', step)), more); step.style.transform = 'scaleX(0)'
       list.append(line); list.hidden = false
       if (!/\.(epub|pdf)$/i.test(f.name)) { told.textContent = 'Solo se admiten libros en EPUB o PDF'; told.className = 'small bad'; step.parentElement.remove(); continue }
-      queue.push({ f, step, told, more })
+      queue.push({ f, line, step, told, more })
     }
     work()
   }
@@ -505,13 +510,13 @@ function upload(first = []) {
     if (working) return
     working = true; sending++
     while (queue.length && !left) {
-      const { f, step, told, more } = queue.shift()
+      const { f, line, step, told, more } = queue.shift()
       try {
         const { book, similar } = await send('POST', `/admin/books?name=${enc(f.name)}`, f, s => { step.style.transform = `scaleX(${s})`; told.textContent = s < 1 ? `Enviando, ${Math.round(s * 100)} %` : 'Comprobando' })
-        ready.push(book); step.parentElement.remove(); publish.disabled = false
+        ready.push(book); lines.set(book.id, line); step.parentElement.remove(); publish.disabled = false
         told.textContent = [book.title, book.authors.join(', ')].filter(Boolean).join(', de ') + (similar.length ? `. Se parece a «${similar[0].title}», que ya está.` : '')
         if (similar.length) told.className = 'small bad'
-        more.append(button('Revisar', () => { edit(book.id) }, { kind: 'plain' }))
+        more.append(button('Revisar', () => { edit(book.id, id => { lines.get(id)?.remove(); lines.delete(id); const at = ready.findIndex(b => b.id === id); if (at >= 0) ready.splice(at, 1); publish.disabled = !ready.length; list.hidden = !list.children.length }) }, { kind: 'plain' }))
       } catch (e) { told.textContent = e.message; told.className = 'small bad'; step.parentElement.remove(); if (e.status === 401) break }
     }
     working = false; sending--

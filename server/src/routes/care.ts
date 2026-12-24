@@ -96,7 +96,9 @@ export default function careRoutes(app: FastifyInstance, { db, auth, dataDir, as
     return reply.header('content-type', 'image/jpeg').header('cache-control', 'private, no-cache').send(createReadStream(picture(id)))
   })
   app.post('/admin/finds/look', admin, async req => {
-    if (!work.running) { log(req, 'Buscar datos que faltan', ''); lookAll().catch(e => { work.problem = 'La búsqueda se ha parado.'; console.error('leer: buscar datos', e) }) }
+    // Asked for again before the last one had time to stop.
+    if (work.running) stopped = false
+    else { log(req, 'Buscar datos que faltan', ''); lookAll().catch(e => { work.problem = 'La búsqueda se ha parado.'; console.error('leer: buscar datos', e) }) }
     return state()
   })
   app.post('/admin/finds/stop', admin, async () => { stopped = true; return state() })

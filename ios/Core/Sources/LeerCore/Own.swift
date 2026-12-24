@@ -47,6 +47,8 @@ public struct Word: Codable, Identifiable, Equatable, Sendable {
     public var bookTitle: String
     public var savedAt: Int64
     public var known: Bool
+    /// Where it was, written by the PocketBook app: it goes with the word, so as not to lose it on the way.
+    public var location: String?
     public init(id: String = UUID().uuidString.lowercased(), text: String, sentence: String, bookId: String, bookTitle: String, savedAt: Int64 = nowMs(), known: Bool = false) {
         self.id = id; self.text = text; self.sentence = sentence; self.bookId = bookId; self.bookTitle = bookTitle; self.savedAt = savedAt; self.known = known
         self = fitted
@@ -164,9 +166,10 @@ extension Backup {
         let was = since ?? OwnTrace()
         // Nothing has changed here: it is as they say, down to the order. Were it put in another one, it would be sent back for ever.
         if since != nil, OwnTrace(self) == was {
-            // An app from before the plans sends everything back without them.
+            // An app from before the plans, or the tastes, sends everything back without them.
             var out = theirs
             out.plans = Plan.both(plans, theirs.plans)
+            out.likings = theirs.likings ?? likings
             return out
         }
         var out = self

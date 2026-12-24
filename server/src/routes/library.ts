@@ -145,7 +145,7 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
     const where = [FILTERS[filter]], args: unknown[] = []
     if (q.category) { where.push('b.category = ?'); args.push(q.category) }
     const match = q.q ? ftsQuery(q.q) : null
-    if (match) { where.push('b.rowid in (select rowid from books_fts where books_fts match ?)'); args.push(match) }
+    if (match) { where.push('b.rowid in (select rowid from books_fts where books_fts match ?)'); args.push(match) } else if (q.q?.trim()) where.push('0') // only signs: no book is called that, instead of all of them
     const cond = where.join(' and '), order = filter === 'repeated' ? TITLE : Object.hasOwn(ORDERS, q.sort ?? '') ? ORDERS[q.sort!] : filter === 'sent' ? ORDERS.added : TITLE
     // Which filter it was: an app may ask for one that this server does not know yet.
     const from = `books b left join edits e on e.book_id = b.id left join faults f on f.book_id = b.id`
@@ -270,19 +270,21 @@ export default function libraryRoutes(app: FastifyInstance, { db, auth, booksDir
     if (!e && !newCover(r)) return one(r.id)
     const sent = r.path.startsWith(SENT), before = e ? JSON.parse(e.original) : r
     // The file it was sent with is gone once there is another: it keeps the one it has.
-    if (sent) for (const k of ['path', 'format', 'size_bytes']) delete before[k]
+    // So does one that is no longer in the library's folder: the new file is the only one left.
+    const only = !!e?.file && !existsSync(bookFile(booksDir, dataDir, before.path))
+    if (sent || only) for (const k of ['path', 'format', 'size_bytes']) delete before[k]
     db.transaction(() => {
       if (e) {
         put(r.id, before)
         index(r.id, before.search_title ?? before.title)
         if (e.hidden && r.missing === HIDDEN) db.prepare('update books set missing = 0 where id = ?').run(r.id)
-        db.prepare('delete from edits where book_id = ?').run(r.id)
-        db.prepare('delete from faults where book_id = ?').run(r.id)
+        if (only) db.prepare("update edits set fields = '{}', hidden = 0 where book_id = ?").run(r.id)
+        else { db.prepare('delete from edits where book_id = ?').run(r.id); db.prepare('delete from faults where book_id = ?').run(r.id) }
       }
       if (newCover(r)) db.prepare('update books set cover_v = cover_v + 1, own_cover = 0 where id = ?').run(r.id)
       log(req, 'Dejar como estaba', before.title)
     })()
-    if (e?.file) rmSync(bookFile(booksDir, dataDir, e.file), { force: true })
+    if (e?.file && !only) rmSync(bookFile(booksDir, dataDir, e.file), { force: true })
     // One that was sent has no other cover to go back to.
     if (newCover(r)) { rmSync(join(dataDir, 'portadas', `${r.id}.jpg`), { force: true }); forgetThumbs(dataDir, r.id, r.cover_v + 1) }
     return one(r.id)

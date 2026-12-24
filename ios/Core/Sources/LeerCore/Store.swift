@@ -483,7 +483,7 @@ public actor Store {
     public func plan(_ bookId: String) -> Plan? { c.plans?[bookId].flatMap { $0.until.isEmpty ? nil : $0 } }
     public func setPlan(_ bookId: String, until day: String?, progress: Double) {
         guard day != nil || plan(bookId) != nil else { return }
-        commit(Step(plans: [bookId: Plan(until: day ?? "", since: Day.today(), from: min(1, max(0, progress)))]))
+        commit(Step(plans: [bookId: Plan(until: day ?? "", since: Day.today(), from: min(1, max(0, progress)), set: max(Double(nowMs()), (c.plans?[bookId]?.set ?? 0) + 1))])) // later than the one there was, whatever another device's clock said
     }
     /// What not to suggest: the hidden ones, those not liked, and those already put by for later.
     public func hiddenSuggestions() -> Set<String> { Set(c.hidden ?? []).union(wished().map(\.id)).union((c.opinions ?? [:]).filter { $0.value.liked == false }.keys) }

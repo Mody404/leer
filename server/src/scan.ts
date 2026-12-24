@@ -6,6 +6,7 @@ import type { ScanResult } from '../../shared/api'
 import { bookFile, corrected, HIDDEN, SENT } from './library'
 import { sortKeys } from './order'
 import { cleanText, describeBook, displayAuthor } from './describe'
+import { forgetThumbs, thumbMade } from './thumbs'
 
 export { displayAuthor }
 
@@ -16,6 +17,7 @@ interface Found {
   series: string | null; description: string | null; language: string | null; year: string | null
   format: 'epub' | 'pdf'; size_bytes: number; has_cover: number; added_at: number
   search_title: string // not a column: only for the search index
+  cover_at: number // nor this: when its cover was put there
 }
 const FIELDS = ['path', 'category', 'title', 'authors', 'author_sort', 'series', 'description', 'language', 'year', 'format', 'size_bytes', 'has_cover', 'added_at'] as const
 const WRITTEN = [...FIELDS, 'sort_title', 'sort_author'] as const
@@ -48,6 +50,9 @@ function readMeta(folder: string): Record<string, unknown> {
   }
 }
 
+/** Also when it was put there with an old date. */
+const changedAt = (file: string) => { try { const s = statSync(file); return Math.max(s.mtimeMs, s.ctimeMs) } catch { return 0 } }
+
 function dirs(path: string): string[] {
   try {
     return readdirSync(path, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name)
@@ -75,7 +80,7 @@ function readBook(booksDir: string, category: string, folderName: string): Found
   const meta = readMeta(folder)
   const rawAuthors = Array.isArray(meta.authors) ? meta.authors.map(str).filter((a): a is string => !!a) : []
   const named = describeBook(folderName, meta)
-  const rel = `${category}/${folderName}`
+  const rel = `${category}/${folderName}`, cover = names.find(n => COVER.test(n))
   return {
     id: createHash('sha1').update(rel).digest('hex').slice(0, 16),
     path: join(category, folderName, best.name),
@@ -90,7 +95,8 @@ function readBook(booksDir: string, category: string, folderName: string): Found
     year: str(meta.publishedYear) ?? (typeof meta.publishedYear === 'number' ? String(meta.publishedYear) : null),
     format: best.format,
     size_bytes: best.size,
-    has_cover: names.some(n => COVER.test(n)) ? 1 : 0,
+    has_cover: cover ? 1 : 0,
+    cover_at: cover ? changedAt(join(folder, cover)) : 0,
     added_at: best.mtime,
   }
 }
@@ -170,7 +176,7 @@ function settle(db: Database.Database, booksDir: string, dataDir: string | undef
     }
   }
 
-  const row = ({ search_title: _s, ...columns }: Found) => ({ ...columns, ...sortKeys(columns) })
+  const row = ({ search_title: _s, cover_at: _c, ...columns }: Found) => ({ ...columns, ...sortKeys(columns) })
   const insert = db.prepare(`insert into books(id, ${WRITTEN.join(', ')}, missing) values (@id, ${WRITTEN.map(f => '@' + f).join(', ')}, 0)`)
   const update = db.prepare(`update books set ${WRITTEN.map(f => `${f} = @${f}`).join(', ')}, missing = 0 where id = @id`)
   const rowidOf = db.prepare('select rowid from books where id = ?').pluck()
@@ -185,13 +191,15 @@ function settle(db: Database.Database, booksDir: string, dataDir: string | undef
   db.transaction(() => {
     for (const o of originals) keepOriginal.run(...o)
     const existing = new Map((db.prepare('select * from books').all() as any[]).map(r => [r.id, r]))
-    const seen = new Set<string>()
+    const seen = new Set<string>(), sound = db.prepare('delete from faults where book_id = ?')
     const hide = db.prepare(`update books set missing = ${HIDDEN} where id = ?`)
     const reindexAll = db.prepare("select value from meta where key = 'index_version'").pluck().get() !== INDEX_VERSION
     for (const b of found) {
       if (seen.has(b.id)) continue
       seen.add(b.id)
       const old = existing.get(b.id)
+      // What was said of the file there was does not go for another.
+      if (old && (old.missing === 1 || old.path !== b.path || old.size_bytes !== b.size_bytes || old.added_at !== b.added_at)) sound.run(b.id)
       if (!old) {
         insert.run(row(b))
         index(b)
@@ -217,5 +225,14 @@ function settle(db: Database.Database, booksDir: string, dataDir: string | undef
       }
     }
   })()
+  if (dataDir) freshCovers(db, dataDir, found)
   return result
+}
+/** A cover changed in its folder is seen, here and in the apps, instead of the small one made from the one before. */
+function freshCovers(db: Database.Database, dataDir: string, found: Found[]) {
+  const kept = new Map(found.map(b => [b.id, b.cover_at])), again = db.prepare('update books set cover_v = cover_v + 1 where id = ? and cover_v = ?')
+  for (const b of db.prepare('select id, cover_v from books where own_cover = 0').all() as { id: string; cover_v: number }[]) {
+    const at = kept.get(b.id), made = at === undefined ? 0 : thumbMade(dataDir, b.id, b.cover_v)
+    if (made && (!at || at > made) && again.run(b.id, b.cover_v).changes) forgetThumbs(dataDir, b.id, b.cover_v + 1)
+  }
 }

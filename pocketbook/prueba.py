@@ -39,6 +39,11 @@ n = q('GET', '/own', t=tok['pb-dos'])['data']; check('las dos cosas se juntan', 
 run('otro', 'b', enter('pb-uno') + 'espera 500\nfoto inicio.png\ntoca Continuar\nespera 1800\nfoto sigue.png\nve 44 %\ntoca @500,500\ntoca Índice\ntoca Subrayados\nve Una nota\nfoto notas.png\n')
 run('sinred', 'a', 'toca Continuar\nespera 600\n' + 'tecla sig\n' * 5 + 'foto sinred.png\ntoca @500,500\ntoca @75,40\n', LEER_SIN_RED='1'); check('sin red no llega', q('GET', f'/progress/{f}', t=tok['pb-uno'])['updatedAt'] == p['updatedAt'])
 run('vuelve', 'a', 'espera 1500\n'); n = q('GET', f'/progress/{f}', t=tok['pb-uno']); check('al volver la red se envía', n['progress'] > p['progress'])
+# The place does not move for trying sizes, a word broken at the end of a line is whole, and what was finished goes on finished.
+def here(h): return json.loads(json.load(open(next((out / h).rglob('sitios.json'))))[w0]['location'])['locations']['totalProgression']
+w0 = books['El largo invierno']['id']; shutil.rmtree(out / 'm', ignore_errors=True); size = lambda n, up: 'tecla menu\ntoca Ajustes\n' + f'toca @{897 if up else 692},455\n' * n + 'tecla atras\n'
+run('sitio', 'm', enter('pb-dos') + 'toca Biblioteca\nespera 700\ntoca El largo invierno\nespera 700\ntoca Leer\nespera 1500\n' + 'tecla sig\n' * 9 + 'foto antes.png\ntecla atras\nespera 600\n'); a0 = here('m')
+run('sitio', 'm', 'toca Continuar\nespera 1200\n' + size(4, True) + 'foto grande.png\n' + size(6, False) + size(2, True) + 'foto igual.png\ntecla sig\ntecla ant\ntecla menu\ntoca @770,45\nescribe nevaba. bartolome, desacostumbrado a las conversaciones, respondia con monosilabos\nintro\nespera 1500\nnove Nada con\nfoto frase.png\ntecla atras\ntecla atras\nespera 600\n'); check('probar tamaños no mueve el sitio', abs(here('m') - a0) < 1e-6)
 # Several downloads at once, a day to finish by, two accounts on one device, a book sent from it, and what the reader knows of the book.
 for h in ('h', 'i', 'j', 'k', 'l', 'm'): shutil.rmtree(out / h, ignore_errors=True)
 sent = out / 'k/copias'; sent.mkdir(parents=True, exist_ok=True); req = urllib.request.Request(f"{url}/leer/api/books/{books['Marea baja']['id']}/file", headers={'authorization': 'Bearer ' + admin}); (sent / 'Prueba enviada.epub').write_bytes(urllib.request.urlopen(req).read())

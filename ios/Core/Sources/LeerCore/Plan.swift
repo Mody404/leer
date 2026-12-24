@@ -13,7 +13,8 @@ public struct Plan: Codable, Equatable, Sendable {
 
     static func both(_ mine: [String: Plan]?, _ theirs: [String: Plan]?) -> [String: Plan]? {
         guard let mine, !mine.isEmpty else { return theirs }
-        return mine.merging(theirs ?? [:]) { $1.set > $0.set ? $1 : $0 }
+        // With the same moment, theirs: were each to keep its own, they would be correcting each other for ever.
+        return mine.merging(theirs ?? [:]) { $1.set >= $0.set ? $1 : $0 }
     }
 }
 
