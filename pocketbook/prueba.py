@@ -50,6 +50,11 @@ look = 'toca Continuar\nespera 1200\nfoto {}.png\ntecla atras\nespera 300\n'; ru
 with zipfile.ZipFile(e, 'w') as z:
     for i, b in inside: z.writestr(i, b.replace(b'</head>', b'<style>@page{margin:9pt}body.suyo{margin:3px 5pt;padding:4px}.suyo p{font-family:serif;line-height:3;text-align:center;margin-bottom:4em}</style></head>').replace(b'<body', b'<body class="suyo"') if i.filename.endswith('html') else b)
 run('margen', 'm', look.format('margen-dos')); one, two = (next(out.rglob(f'margen-{n}.png')).read_bytes() for n in ('uno', 'dos')); check('manda lo que elige quien lee', one == two)
+# One word marked is marked where it is, and not on every page that has it.
+place = json.loads(json.load(open(next((out / 'm').rglob('sitios.json'))))[w0]['location']); pic = lambda n: next(out.rglob(f'{n}.png')).read_bytes()
+def marked(name, p, before):
+    r = q('PUT', '/bookmarks/prueba-una-palabra', {'id': 'prueba-una-palabra', 'bookId': w0, 'text': 'la', 'color': 'amarillo', 'note': '', 'label': '', 'createdAt': 1, 'location': json.dumps({**place, 'locations': {'progression': p}, 'text': {'before': before, 'highlight': 'la', 'after': ''}})}, tok['pb-dos']); run('margen', 'm', look.format(name)); q('DELETE', '/bookmarks/prueba-una-palabra', t=tok['pb-dos']); return pic(name) != two
+at0 = place['locations']['progression']; check('una palabra de otra página no se subraya aquí', not marked('lejos', 1 - round(at0), 'esto no sale en ninguna parte: ')); check('la de esta página sí', marked('cerca', at0, ''))
 # Several downloads at once, a day to finish by, two accounts on one device, a book sent from it, and what the reader knows of the book.
 for h in ('h', 'i', 'j', 'k', 'l', 'm'): shutil.rmtree(out / h, ignore_errors=True)
 sent = out / 'k/copias'; sent.mkdir(parents=True, exist_ok=True); req = urllib.request.Request(f"{url}/leer/api/books/{books['Marea baja']['id']}/file", headers={'authorization': 'Bearer ' + admin}); (sent / 'Prueba enviada.epub').write_bytes(urllib.request.urlopen(req).read())
