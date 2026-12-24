@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Drives the app for this computer against a server with the made-up library: prueba.py http://127.0.0.1:8199 [folder for the pictures]"""
-import concurrent.futures as cf, json, os, pathlib, shutil, subprocess, sys, tempfile, urllib.request, zipfile
+import re, concurrent.futures as cf, json, os, pathlib, shutil, subprocess, sys, tempfile, urllib.request, zipfile
 url = sys.argv[1]; out = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else tempfile.mkdtemp()).resolve(); out.mkdir(parents=True, exist_ok=True)
 T = pathlib.Path(os.environ.get('LEER_PB', pathlib.Path.home() / '.leer-pb')) / 'build/sim'; sim = T / 'leer-sim-vigila' if (T / 'leer-sim-vigila').exists() else T / 'leer-sim'; bad = []
 def q(m, p, b=None, t=None):
@@ -55,6 +55,15 @@ place = json.loads(json.load(open(next((out / 'm').rglob('sitios.json'))))[w0]['
 def marked(name, p, before):
     r = q('PUT', '/bookmarks/prueba-una-palabra', {'id': 'prueba-una-palabra', 'bookId': w0, 'text': 'la', 'color': 'amarillo', 'note': '', 'label': '', 'createdAt': 1, 'location': json.dumps({**place, 'locations': {'progression': p}, 'text': {'before': before, 'highlight': 'la', 'after': ''}})}, tok['pb-dos']); run('margen', 'm', look.format(name)); q('DELETE', '/bookmarks/prueba-una-palabra', t=tok['pb-dos']); return pic(name) != two
 at0 = place['locations']['progression']; check('una palabra de otra página no se subraya aquí', not marked('lejos', 1 - round(at0), 'esto no sale en ninguna parte: ')); check('la de esta página sí', marked('cerca', at0, ''))
+# The letters that ours lack are taken from others: two of them that were missing would look the same.
+def written(a):
+    n, x = a; h = f'letras-{n}'; shutil.rmtree(out / h, ignore_errors=True); shutil.copytree(out / 'm', out / h)
+    with zipfile.ZipFile(next((out / h).rglob(f'{w0}.epub')), 'w') as z:
+        for i, b in inside: z.writestr(i, re.sub(rb'(?s)(<body[^>]*>).*</body>', lambda m: m[1] + f'<p>{x * 9}</p></body>'.encode(), b) if i.filename.endswith('html') else b)
+    run(h, h, look.format(h), LEER_SIN_RED='1'); r = next((out / h).rglob(f'{h}.png')).read_bytes(); shutil.rmtree(out / h); return r
+pairs = ['ἀἐ', 'שב', 'عب', '漢字', 'あね', '한글', 'กข', 'कख', '★☎', '😀👍']
+with cf.ThreadPoolExecutor(5) as ex: seen = list(ex.map(written, [(f'{i}{j}', c) for i, two_ in enumerate(pairs) for j, c in enumerate(two_)]))
+for i, x in enumerate(pairs): check(f'se dibujan {x}', seen[2 * i] != seen[2 * i + 1])
 # Several downloads at once, a day to finish by, two accounts on one device, a book sent from it, and what the reader knows of the book.
 for h in ('h', 'i', 'j', 'k', 'l', 'm'): shutil.rmtree(out / h, ignore_errors=True)
 sent = out / 'k/copias'; sent.mkdir(parents=True, exist_ok=True); req = urllib.request.Request(f"{url}/leer/api/books/{books['Marea baja']['id']}/file", headers={'authorization': 'Bearer ' + admin}); (sent / 'Prueba enviada.epub').write_bytes(urllib.request.urlopen(req).read())
