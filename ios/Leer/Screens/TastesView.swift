@@ -148,7 +148,7 @@ struct TastesView: View {
                 if on, icon != "checkmark" { Image(systemName: "checkmark").font(.footnote.weight(.bold)).accessibilityHidden(true) }
             }
             .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 56, maxHeight: .infinity)
-            .foregroundStyle(on ? Color.onInk : Color.ink).background(on ? Color.ink : Color.surface, in: shape).contentShape(shape)
+            .foregroundStyle(on ? Color.onMain : Color.ink).background(on ? Color.main : Color.surface, in: shape).contentShape(shape)
         }
         .buttonStyle(Pressed()).springs(on: on, Motion.touch).accessibilityAddTraits(on ? .isSelected : [])
     }

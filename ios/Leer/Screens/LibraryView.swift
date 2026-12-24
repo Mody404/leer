@@ -319,8 +319,8 @@ struct LibraryView: View {
         BookCell(book: b, copies: copies, stars: stars[b.id] ?? 0, width: listed ? nil : across.width, author: look.shelf == .big || query.sort == .author).equatable()
     }
     private func mark(_ on: Bool) -> some View {
-        Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(on ? Color.onInk : Color.ink).morphs()
-            .background(on ? Color.ink : Color.page.opacity(0.7), in: Circle()).springs(on: on, Motion.touch).padding(6)
+        Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(on ? Color.onMain : Color.ink).morphs()
+            .background(on ? Color.main : Color.page.opacity(0.7), in: Circle()).springs(on: on, Motion.touch).padding(6)
     }
 
     // MARK: Several at once
@@ -614,8 +614,8 @@ private struct LetterSheet: View {
                         let on = l == chosen
                         Button { choose(l) } label: {
                             Text(l == Alphabet.others ? "Á ¿" : l).font(.title3.weight(.medium)).frame(maxWidth: .infinity, minHeight: 50)
-                                .background(on ? Color.ink : Color.surface, in: RoundedRectangle(cornerRadius: min(12, Appearance.shared.corners.block)))
-                                .foregroundStyle(on ? Color.onInk : Color.ink)
+                                .background(on ? Color.main : Color.surface, in: RoundedRectangle(cornerRadius: min(12, Appearance.shared.corners.block)))
+                                .foregroundStyle(on ? Color.onMain : Color.ink)
                         }
                         .buttonStyle(Pressed()).accessibilityAddTraits(on ? .isSelected : []).accessibilityLabel(l == Alphabet.others ? tr("Títulos que empiezan por acento o signo") : l)
                     }

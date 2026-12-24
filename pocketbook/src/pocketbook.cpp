@@ -44,7 +44,7 @@ struct Device : Plat {
     // While something comes, or the pages turn by themselves, the device must not go to sleep.
     void awake(bool on) override { CALL(iv_sleepmode, void(int), on ? 0 : 1); }
     void turnScreen(int n) override { static auto q = fn<int()>("GetOrientation"); static int first = q ? q() : 0; bool up = first == 0 || first == 3; CALL(SetOrientation, void(int), n && up ? n : first); static auto sw = fn<int()>("ScreenWidth"), sh = fn<int()>("ScreenHeight"); w = sw ? sw() : w; h = sh ? sh() : h; }
-    string shared() override { if (!exists("/mnt/ext1")) return place() + "/copias"; bool old = exists("/mnt/ext1/Leer") && !exists("/mnt/ext1/Solapa"); return old ? "/mnt/ext1/Leer" : "/mnt/ext1/Solapa"; /* what the app was called before: the copies are there */ }
+    string shared() override { if (!exists("/mnt/ext1")) return place() + "/copias"; for (auto n : {"/mnt/ext1/Ratona", "/mnt/ext1/Solapa", "/mnt/ext1/Leer"}) if (exists(n)) return n; return "/mnt/ext1/Ratona"; /* what the app was called before: the copies are there */ }
 };
 void key(int k, bool held) { switch (k) { case 0x17: appKey(Key::menu, held); break; case 0x18: case 0x1c: appKey(Key::prev, held); break; case 0x19: case 0x1d: appKey(Key::next, held); break; case 0x1a: plat->quit(); break; case 0x1b: appKey(Key::back, held); break; } }
 int handle(int t, int a, int b) {

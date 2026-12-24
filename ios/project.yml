@@ -20,7 +20,7 @@ targets:
     info:
       path: Leer/Info.plist
       properties:
-        CFBundleDisplayName: Solapa
+        CFBundleDisplayName: Ratona
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleLocalizations: [es, en, de, fr, it, pt, ca]
@@ -32,7 +32,7 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: [io.github.mody404.leer.avisos]
         # People may run their server at home, without a certificate.
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
-        NSLocalNetworkUsageDescription: Para conectar con tu servidor de Solapa si está en tu casa.
+        NSLocalNetworkUsageDescription: Para conectar con tu servidor de Ratona si está en tu casa.
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -45,7 +45,7 @@ targets:
         MARKETING_VERSION: "3.0"
         CURRENT_PROJECT_VERSION: "12"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: IconoNoche IconoSalvia IconoCartel IconoPapel
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: IconoNoche IconoCartel IconoPapel
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: Acento
   # Drives the app in a simulator, against a server with the two books of ci/ios/library.mjs.
   Pruebas:

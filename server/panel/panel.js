@@ -120,10 +120,10 @@ function cover(b, big) {
 
 // ---- Coming in
 
-/** The logo: a book, and the flap that folds over it when it appears. */
+/** The logo: a book with ears, and a tail that marks the page. */
 function logo() {
   const s = document.createElement('span'); s.className = 'mark'; s.setAttribute('aria-hidden', 'true')
-  s.innerHTML = '<svg viewBox="0 0 200 280"><path class="book" d="M0 20Q0 0 20 0H180Q200 0 200 20V30L170 46V234L200 250V260Q200 280 180 280H20Q0 280 0 260Z"/><path class="flap" d="M200 26V254L114.1 207.6Q100 200 100 184V96Q100 80 114.1 72.4Z"/></svg>'
+  s.innerHTML = '<svg viewBox="0 0 232 364"><circle class="ear" cx="46" cy="42" r="42"/><circle class="ear" cx="144" cy="42" r="42"/><path class="book" d="M22 54H172Q190 54 190 72V282Q190 300 172 300H22Q0 300 0 278V76Q0 54 22 54Z"/><path class="pages" d="M190 252H28Q16 252 16 264T28 276H190Z"/><path class="tail" d="M112 262V318C112 356 160 352 172 326S212 314 226 336"/><circle class="eye" cx="66" cy="142" r="10"/><circle class="eye" cx="124" cy="142" r="10"/></svg>'
   return s
 }
 
@@ -137,7 +137,7 @@ function enter(why) {
     e.preventDefault(); if (go.classList.contains('busy')) return
     go.classList.add('busy'); wrong.textContent = ''
     try { me = (await call('POST', '/session', { username: user.value.trim(), password: pass.value }, '.')).user; frame() } catch (x) { wrong.textContent = x.message; pass.select() } finally { go.classList.remove('busy') }
-  } }, h('div', h('h1.logo', logo(), 'Solapa'), h('p.quiet', 'Administración de la biblioteca')), field('Usuario', user), field('Contraseña', pass), wrong, go)))
+  } }, h('div', h('h1.logo', logo(), 'Ratona'), h('p.quiet', 'Administración de la biblioteca')), field('Usuario', user), field('Contraseña', pass), wrong, go)))
   user.focus()
 }
 const leave = async () => { await call('DELETE', '/session', undefined, '.'); enter() }
@@ -151,7 +151,7 @@ const PAGES = {
 let main, now = '', beat = 0, turn = 0
 const counts = {}
 function frame() {
-  const side = h('nav.side', { 'aria-label': 'Secciones' }, h('div.brand', logo(), 'Solapa'), Object.entries(PAGES).map(([k, [name, i]]) => { counts[k] = h('span.count', { hidden: true }); return h('a', { href: `#/${k}`, 'data-page': k }, icon(i), name, counts[k]) }),
+  const side = h('nav.side', { 'aria-label': 'Secciones' }, h('div.brand', logo(), 'Ratona'), Object.entries(PAGES).map(([k, [name, i]]) => { counts[k] = h('span.count', { hidden: true }); return h('a', { href: `#/${k}`, 'data-page': k }, icon(i), name, counts[k]) }),
     h('div.me.stack', h('span.small.quiet.cut', me.username), button('Salir', leave, { icon: 'out' })))
   main = h('main', { tabIndex: -1 })
   fill(document.body, h('div.frame', side, main))
@@ -171,7 +171,7 @@ async function go() {
   const mine = ++turn
   now = page
   for (const a of document.querySelectorAll('.side a')) if (a.dataset.page === page) { a.setAttribute('aria-current', 'page'); a.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } else a.removeAttribute('aria-current')
-  document.title = `${PAGES[page][0]}, Solapa`
+  document.title = `${PAGES[page][0]}, Ratona`
   $('.floor')?.remove(); shelf = null
   const head = h('div.top', h('h1', PAGES[page][0])), body = h('div.stack', waiting())
   main.replaceChildren(head, body); scrollTo(0, 0)

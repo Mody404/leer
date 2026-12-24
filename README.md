@@ -1,4 +1,4 @@
-# Solapa
+# Ratona
 
 Antes se llamaba Leer; las carpetas y el repositorio conservan ese nombre.
 
@@ -47,7 +47,7 @@ docker compose exec leer node dist/cli.js scan
 ```
 
 Pon delante un proxy con https (`deploy/Caddyfile.leer` es un ejemplo). Los demás usuarios se crean desde *Tu cuenta → Administración*.
-La carpeta de libros se monta en solo lectura: Solapa nunca la modifica.
+La carpeta de libros se monta en solo lectura: Ratona nunca la modifica.
 
 ### El panel web
 

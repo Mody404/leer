@@ -284,7 +284,7 @@ final class ReadingTests: XCTestCase {
         app.buttons["Aspecto de la app"].tap()
         see(app.buttons["Plantilla Rosa"]).tap()
         XCTAssertTrue(until { self.app.buttons["Plantilla Rosa"].isSelected }, "la plantilla no cambia")
-        XCTAssertFalse(app.buttons["Plantilla Piedra"].isSelected)
+        XCTAssertFalse(app.buttons["Plantilla Ratona"].isSelected)
         still(); photo("20c-plantillas")
         back(); see(app.buttons["Listo"]).tap(); see(text("Recién llegados")); still(); photo("20d-inicio-rosa")
         tab("Biblioteca"); see(button("El faro")); still(); photo("20e-biblioteca-rosa")
@@ -292,8 +292,8 @@ final class ReadingTests: XCTestCase {
         app.terminate(); enter()
         see(app.buttons["Tu cuenta"]).tap(); see(app.buttons["Aspecto de la app"]).tap()
         XCTAssertTrue(see(app.buttons["Plantilla Rosa"]).isSelected, "la plantilla se olvida")
-        app.buttons["Plantilla Piedra"].tap()
-        XCTAssertTrue(until { self.app.buttons["Plantilla Piedra"].isSelected })
+        app.buttons["Plantilla Ratona"].tap()
+        XCTAssertTrue(until { self.app.buttons["Plantilla Ratona"].isSelected })
     }
 
     /// With a book by Ana Ruiz begun, the app offers the first of her series, and says why.

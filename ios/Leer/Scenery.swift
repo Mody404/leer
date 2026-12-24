@@ -118,7 +118,7 @@ struct Painted<Content: View>: View {
 struct Fan: View {
     @State private var open = false
     @Environment(\.accessibilityReduceMotion) private var still
-    private static let books: [(Int, Landscape, Double)] = [(0x4B5F73, .waves, -13), (0x3F5C50, .hills, 13), (0x7E4A42, .windows, 0)]
+    private static let books: [(Int, Landscape, Double)] = [(0x1FB58A, .waves, -13), (0xFF6647, .hills, 13), (0x2446D8, .windows, 0)]
     var body: some View {
         ZStack {
             ForEach(0..<3, id: \.self) { i in

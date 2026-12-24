@@ -78,9 +78,9 @@ public enum BackupError: LocalizedError, Equatable, Sendable {
     case foreign, damaged, newer, notReady
     public var errorDescription: String? {
         switch self {
-        case .foreign: return tr("Ese archivo no es una copia de seguridad de Solapa.")
+        case .foreign: return tr("Ese archivo no es una copia de seguridad de Ratona.")
         case .damaged: return tr("La copia está dañada o incompleta. No se ha cambiado nada.")
-        case .newer: return tr("Esta copia se hizo con una versión más nueva de Solapa. Actualiza la app para recuperarla.")
+        case .newer: return tr("Esta copia se hizo con una versión más nueva de Ratona. Actualiza la app para recuperarla.")
         case .notReady: return tr("Ahora mismo no se pueden leer tus datos. Desbloquea el dispositivo e inténtalo de nuevo.")
         }
     }

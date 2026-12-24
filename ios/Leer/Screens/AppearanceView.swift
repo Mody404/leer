@@ -93,13 +93,12 @@ struct AppearanceView: View {
     // MARK: The icon
 
     /// The same colours are in deploy/ios-art.mjs, which draws them.
-    private struct IconLook { var file: String?; var name: String; var page: Int; var book: Int; var flap: Int }
+    private struct IconLook { var file: String?; var name: String; var page: Int; var book: Int; var ears: Int; var pages: Int }
     private static var iconLooks: [IconLook] { [
-        IconLook(file: nil, name: tr("Piedra"), page: 0xF2F1EE, book: 0x1C1C1A, flap: 0x9DAC93),
-        IconLook(file: "IconoNoche", name: tr("Noche"), page: 0x161615, book: 0xECEAE4, flap: 0x5C6955),
-        IconLook(file: "IconoSalvia", name: tr("Salvia"), page: 0x5C6955, book: 0xF2F1EE, flap: 0x1C1C1A),
-        IconLook(file: "IconoCartel", name: tr("Cartel"), page: 0xF5C83B, book: 0x141414, flap: 0xFF7A5C),
-        IconLook(file: "IconoPapel", name: tr("Papel"), page: 0xF5EEDF, book: 0x8A5A2B, flap: 0xE9C48F),
+        IconLook(file: nil, name: tr("Sol"), page: 0xFFC933, book: 0x2446D8, ears: 0xFF8FB8, pages: 0xFFFFFF),
+        IconLook(file: "IconoNoche", name: tr("Noche"), page: 0x14133A, book: 0x6F8AFF, ears: 0xFF8FB8, pages: 0xFFFFFF),
+        IconLook(file: "IconoCartel", name: tr("Coral"), page: 0xFF6647, book: 0xFFFFFF, ears: 0x1B1A4B, pages: 0xFFC933),
+        IconLook(file: "IconoPapel", name: tr("Papel"), page: 0xFFFFFF, book: 0x111111, ears: 0x9A9A9A, pages: 0xFFFFFF),
     ] }
     private var icons: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -121,7 +120,7 @@ struct AppearanceView: View {
     }
     private func sketch(_ i: IconLook) -> some View {
         RoundedRectangle(cornerRadius: 14).fill(Color(rgb: i.page)).frame(width: 60, height: 60)
-            .overlay { BookMark(height: 43, book: Color(rgb: i.book), flap: Color(rgb: i.flap)) }
+            .overlay { Logo(height: 43, book: Color(rgb: i.book), ears: Color(rgb: i.ears), pages: Color(rgb: i.pages)) }
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.gray.opacity(0.3), lineWidth: 0.5))
     }
     private func change(to name: String?) {

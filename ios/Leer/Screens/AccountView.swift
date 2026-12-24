@@ -53,7 +53,7 @@ struct AccountView: View {
                 } footer: {
                     if refused {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(tr("Solapa no tiene permiso para enviar avisos."))
+                            Text(tr("Ratona no tiene permiso para enviar avisos."))
                             Button(tr("Abrir los Ajustes del dispositivo")) { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.font(.footnote.weight(.semibold))
                         }
                     } else { Text(tr("Un aviso al día para leer un rato. Lo pone el propio dispositivo.")) }

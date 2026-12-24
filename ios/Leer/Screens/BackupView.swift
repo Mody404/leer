@@ -42,7 +42,7 @@ struct BackupView: View {
         problem = ""
         do {
             guard let data = try await model.backup() else { return }
-            let to = FileManager.default.temporaryDirectory.appendingPathComponent(tr("Copia de Solapa \(Day.today()).json"))
+            let to = FileManager.default.temporaryDirectory.appendingPathComponent(tr("Copia de Ratona \(Day.today()).json"))
             try data.write(to: to, options: .atomic)
             file = to
         } catch { file = nil; problem = (error as? BackupError)?.localizedDescription ?? tr("No se ha podido preparar la copia.") }
@@ -54,7 +54,7 @@ struct BackupView: View {
         defer { if allowed { url.stopAccessingSecurityScopedResource() } }
         do {
             let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            guard size < 50_000_000 else { failed = true; answer = tr("Ese archivo no es una copia de Solapa."); return }
+            guard size < 50_000_000 else { failed = true; answer = tr("Ese archivo no es una copia de Ratona."); return }
             let n = try await model.restore(try Data(contentsOf: url))
             answer = n == 0 ? tr("Ya tenías todo lo que hay en esa copia.") : n == 1 ? tr("Recuperado: 1 cosa nueva.") : tr("Recuperado: \(n) cosas nuevas.")
             Haptic.done()

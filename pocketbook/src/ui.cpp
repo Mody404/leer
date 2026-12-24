@@ -176,21 +176,23 @@ void type(string* s, function<void()> e, function<void()> d, bool sec) { kb = {s
 bool typing(const string* s) { return kb.into == s; }
 void stopTyping() { if (kb.into) { kb.into = nullptr; redraw(); } }
 }
-// ---- What is seen on opening the app: the flap folds over the book of the logo, and its name appears. In few steps, for the ink. A touch goes past it.
+// ---- What is seen on opening the app: the ears come out from behind the book, the eyes open, the tail marks the page and the name appears. In few steps, for the ink. A touch goes past it.
 static int64_t introAt = 0; static int introStep = -1; static bool introDone = false;
-static void logo(Canvas& c, double f, bool named) {
-    int h = std::min(c.w, c.h) / 5, w = h * 200 / 280, nw = h * 176 / 92, nh = nw * 202 / 652, gap = h * 20 / 92, x = (c.w - (named ? w + gap + nw : w)) / 2, y = (c.h - h) / 2; double a = std::abs(f), g = std::max(0., f), e = 200 - 100 * f, t = 26 + 54 * a, b = 254 - 54 * a; char s[700];
-    c.fill({0, 0, c.w, c.h}, 255); string head = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 300 280\" width=\"300\" height=\"280\"><path fill=\"#000000\" d=\"";
-    snprintf(s, sizeof s, "M0 20Q0 0 20 0L180 0Q200 0 200 20L200 30L%.1f %.1fL%.1f %.1fL200 250L200 260Q200 280 180 280L20 280Q0 280 0 260Z\"/></svg>", 200 - 30 * g, 30 + 16 * g, 200 - 30 * g, 250 - 16 * g); c.mask(x, y, shape(head + s, w * 3 / 2, h), 0x11);
-    snprintf(s, sizeof s, "M200 26L200 254L%.1f %.1fQ%.1f %.1f %.1f %.1fL%.1f %.1fQ%.1f %.1f %.1f %.1fZ\"/></svg>", e + 14.1 * f, b + 7.6 * a, e, b, e, b - 16 * a, e, t + 16 * a, e, t, e + 14.1 * f, t - 7.6 * a); c.mask(x, y, shape(head + s, w * 3 / 2, h), 0x99);
-    if (named) { Asset n = asset("nombre.svg"); string v((const char*)n.data, n.size); size_t i = v.find("#1C1C1A"); if (i != string::npos) v.replace(i, 7, "#000000"); c.mask(x + w + gap, y + (h - nh) / 2 + nh / 12, shape(v, nw, nh), 0x11); }
+static void logo(Canvas& c, int step) {
+    int h = std::min(c.w, c.h) / 4, w = h * 968 / 364, x = (c.w - w) / 2 + (step > 3 ? 0 : w * 389 / 968), y = (c.h - h) / 2; c.fill({0, 0, c.w, c.h}, 255);
+    auto put = [&](const string& d, uint8_t ink) { c.mask(x, y, shape("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 968 364\" width=\"968\" height=\"364\">" + d + "</svg>", w, h), ink); };
+    if (step > 0) put("<circle cx=\"46\" cy=\"42\" r=\"42\"/><circle cx=\"144\" cy=\"42\" r=\"42\"/>", 0x99);
+    put("<path d=\"M22 54H172Q190 54 190 72V282Q190 300 172 300H22Q0 300 0 278V76Q0 54 22 54Z\"/>", 0x11); put("<path d=\"M190 252H28Q16 252 16 264T28 276H190Z\"/>", 255);
+    if (step > 1) put("<circle cx=\"66\" cy=\"142\" r=\"10\"/><circle cx=\"124\" cy=\"142\" r=\"10\"/>", 0x99);
+    if (step > 2) put("<path d=\"M112 262V318C112 356 160 352 172 326S212 314 226 336\" fill=\"none\" stroke=\"#000000\" stroke-width=\"16\"/>", 0x99);
+    if (step > 3) { Asset n = asset("nombre.svg"); string v((const char*)n.data, n.size); size_t i = v.find("#1B1A4B"); if (i != string::npos) v.replace(i, 7, "#000000"); c.mask(x + w * 279 / 968, y + h * 100 / 364, shape(v, w * 683 / 968, h * 153 / 364), 0x11); }
 }
 /// Whether it still goes on.
 static bool intro() {
     if (introDone) return false; if (!introAt) { if (getenv("LEER_SIN_INTRO")) { introDone = true; return false; } introAt = nowMs(); }
-    static const struct { int at; double fold; bool named; } steps[] = {{0, -1, false}, {400, -.4, false}, {600, .5, false}, {800, 1, false}, {1100, 1, true}}; int64_t t = nowMs() - introAt; if (t > 2000) { introDone = true; app::redraw(Ink::full); return false; }
-    int n = 0; for (int i = 0; i < 5; i++) if (t >= steps[i].at) n = i; if (n == introStep) return true; introStep = n;
-    Canvas c(plat->w, plat->h); logo(c, steps[n].fold, steps[n].named); plat->show(c.px.data(), 0, 0, c.w, c.h, n ? Ink::page : Ink::full); return true;
+    static const int steps[] = {0, 400, 650, 900, 1200}; int64_t t = nowMs() - introAt; if (t > 2200) { introDone = true; app::redraw(Ink::full); return false; }
+    int n = 0; for (int i = 0; i < 5; i++) if (t >= steps[i]) n = i; if (n == introStep) return true; introStep = n;
+    Canvas c(plat->w, plat->h); logo(c, n); plat->show(c.px.data(), 0, 0, c.w, c.h, n ? Ink::page : Ink::full); return true;
 }
 static bool skipIntro() { if (introDone || !introAt) return false; introDone = true; app::redraw(Ink::full); return true; }
 void appPaint() { if (!cv) cv = std::make_unique<Canvas>(plat->w, plat->h); how = Ink::full; dirty = true; appTick(); }

@@ -69,7 +69,7 @@ struct LinkDeviceView: View {
     @State private var others = 0
     @State private var closing = false
     var body: some View {
-        CodeCard(make: { try await $0.myCode() }, steps: [tr("Abre Solapa en el otro dispositivo."), tr("Toca «Entrar con un código»."), tr("Escanea este código, o escríbelo. Entrarás con tu cuenta.")])
+        CodeCard(make: { try await $0.myCode() }, steps: [tr("Abre Ratona en el otro dispositivo."), tr("Toca «Entrar con un código»."), tr("Escanea este código, o escríbelo. Entrarás con tu cuenta.")])
             .safeAreaInset(edge: .bottom) {
                 if others > 0 { Button(others == 1 ? tr("Cerrar la sesión en el otro dispositivo") : tr("Cerrar la sesión en los otros \(others) dispositivos")) { closing = true }.buttonStyle(.quiet).padding(.vertical, 6).padding(.horizontal, 20).frame(maxWidth: .infinity).background(Color.page) }
             }
@@ -93,7 +93,7 @@ struct LinkDeviceView: View {
 }
 struct InviteView: View {
     var body: some View {
-        CodeCard(make: { try await $0.invite() }, steps: [tr("La persona invitada instala Solapa."), tr("Escanea el código o abre el enlace que le envíes."), tr("Elige su nombre y su contraseña, y ya está dentro.")], share: tr("Te invito a mi biblioteca en Solapa. Abre este enlace en tu iPhone o iPad con la app instalada:"))
+        CodeCard(make: { try await $0.invite() }, steps: [tr("La persona invitada instala Ratona."), tr("Escanea el código o abre el enlace que le envíes."), tr("Elige su nombre y su contraseña, y ya está dentro.")], share: tr("Te invito a mi biblioteca en Ratona. Abre este enlace en tu iPhone o iPad con la app instalada:"))
             .navigationTitle(tr("Invitar")).navigationBarTitleDisplayMode(.inline)
     }
 }

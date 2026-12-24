@@ -219,8 +219,8 @@ private struct ProfileRow: View {
         return Button { settings = p.applied(to: settings) } label: {
             Text(p.name).font(.subheadline.weight(.medium)).lineLimit(1)
                 .padding(.horizontal, 16).frame(minHeight: 36)
-                .foregroundStyle(worn ? Color.onInk : Color.ink)
-                .background(worn ? Color.ink : Color.soft, in: Capsule())
+                .foregroundStyle(worn ? Color.onMain : Color.ink)
+                .background(worn ? Color.main : Color.soft, in: Capsule())
                 .frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(Springy()).animation(still ? nil : Motion.touch, value: worn)

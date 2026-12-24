@@ -111,8 +111,8 @@ struct DiscoverView: View {
                 Text(mood?.name ?? tr("¿Qué te apetece?")).font(.subheadline.weight(.semibold))
                 Image(systemName: "chevron.down").font(.caption.weight(.semibold)).accessibilityHidden(true)
             }
-            .foregroundStyle(mood == nil ? Color.ink : Color.onInk).padding(.horizontal, 18).frame(minHeight: 44)
-            .background(mood == nil ? Color.surface : Color.ink, in: Corners.pill).contentShape(Rectangle())
+            .foregroundStyle(mood == nil ? Color.ink : Color.onMain).padding(.horizontal, 18).frame(minHeight: 44)
+            .background(mood == nil ? Color.surface : Color.main, in: Corners.pill).contentShape(Rectangle())
         }
         .accessibilityLabel(tr("¿Qué te apetece?")).accessibilityValue(mood?.name ?? tr("Todo"))
         .onChange(of: mood) { _ in Haptic.tap(); Task { await start() } }

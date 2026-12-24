@@ -391,7 +391,7 @@ struct ReportSheet: View {
             .settles(on: kind).settles(on: problem)
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 8) {
-                    Button { send() } label: { DoingLabel(text: tr("Enviar el aviso"), state: sending ? .going : .nothing, tint: .onInk).frame(maxWidth: .infinity) }.buttonStyle(Filled()).disabled(!ready)
+                    Button { send() } label: { DoingLabel(text: tr("Enviar el aviso"), state: sending ? .going : .nothing, tint: .onMain).frame(maxWidth: .infinity) }.buttonStyle(Filled()).disabled(!ready)
                     Text(tr("Lo verá quien lleva la biblioteca, con tu nombre. Te avisaremos cuando lo resuelva.")).font(.caption).foregroundStyle(Color.quiet).multilineTextAlignment(.center)
                 }.frame(maxWidth: 620).padding(.horizontal, 20).padding(.vertical, 12).frame(maxWidth: .infinity).background(Color.page)
             }
@@ -411,13 +411,13 @@ struct ReportSheet: View {
         let on = kind == k, shape = RoundedRectangle(cornerRadius: Appearance.shared.corners.block, style: .continuous)
         return Button { if !on { kind = k; causes = [] }; Haptic.tap() } label: {
             VStack(alignment: .leading, spacing: 6) {
-                HStack { Image(systemName: k.icon).font(.title3).foregroundStyle(on ? Color.onInk : Color.leaf); Spacer(); if on { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Color.onInk) } }.frame(minHeight: 26).accessibilityHidden(true)
-                Text(k.name).font(.callout.weight(.semibold)).foregroundStyle(on ? Color.onInk : Color.ink)
-                Text(k.about).font(.caption).foregroundStyle(on ? Color.onInk.opacity(0.8) : Color.quiet)
+                HStack { Image(systemName: k.icon).font(.title3).foregroundStyle(on ? Color.onMain : Color.leaf); Spacer(); if on { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Color.onMain) } }.frame(minHeight: 26).accessibilityHidden(true)
+                Text(k.name).font(.callout.weight(.semibold)).foregroundStyle(on ? Color.onMain : Color.ink)
+                Text(k.about).font(.caption).foregroundStyle(on ? Color.onMain.opacity(0.8) : Color.quiet)
                 Spacer(minLength: 0)
             }
             .multilineTextAlignment(.leading).padding(14).frame(maxWidth: .infinity, minHeight: 116, alignment: .topLeading)
-            .background(on ? Color.ink : Color.surface, in: shape).contentShape(shape)
+            .background(on ? Color.main : Color.surface, in: shape).contentShape(shape)
         }
         .buttonStyle(Pressed()).accessibilityLabel(k.name).accessibilityHint(k.about).accessibilityAddTraits(on ? .isSelected : [])
     }

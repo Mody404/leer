@@ -1,11 +1,11 @@
-# Solapa para PocketBook
+# Ratona para PocketBook
 
 La misma app que la del iPhone, hecha para la tinta electrónica: mismo diseño, mismos textos y mismos idiomas. Está pensada para el PocketBook Era (1264 × 1680) y se adapta a otros tamaños.
 
 ## Instalar
 
 1. Conecta el PocketBook al ordenador por USB.
-2. Copia `Solapa.app` en la carpeta `applications`. Si tenías `Leer.app`, bórrala: es la misma app con su nombre de antes, y lo tuyo se conserva.
+2. Copia `Ratona.app` en la carpeta `applications`. Si tenías `Leer.app` o `Solapa.app`, bórralas: es la misma app con sus nombres de antes, y lo tuyo se conserva.
 3. Desconéctalo. La app sale en el menú de aplicaciones.
 4. Escribe la dirección de tu servidor y entra con tu usuario o con un código.
 
@@ -20,7 +20,7 @@ Leer en voz alta, Apple Pencil, animaciones (salvo la de entrada), colores y tem
 `LEER_PB` (por defecto `~/.leer-pb`) guarda las herramientas: zig 0.14.1 en `zig/` con sus envoltorios en `bin/`, MuPDF 1.26.10 con `mupdf.patch` aplicado, curl con mbedTLS en `out-arm/` y `out-host/`, las letras en `fonts/` (las de `fonts/reserva/`, Noto y Droid, libres y sacadas de MuPDF, ponen lo que no tienen las demás: griego antiguo, hebreo, árabe, chino, japonés, coreano, signos y emojis), los iconos en `icons/` y los patrones de guiones en `guiones/`.
 
     ./motor.sh                    # MuPDF, después de aplicar o cambiar mupdf.patch
-    ./construye.py arm            # Solapa.app
+    ./construye.py arm            # Ratona.app
     ./construye.py sim --vigila   # la app para este ordenador, vigilando la memoria
     ./textos.py                   # que no falte ningún texto en ningún idioma
     ./prueba.py http://127.0.0.1:8199 fotos   # todo el recorrido contra un servidor de prueba

@@ -17,6 +17,8 @@ struct Skin: Identifiable {
     var blocks = Blocks.filled
     /// Made for the dark: it stays so by day too.
     var alwaysDark = false
+    /// What is pressed takes the accent, and not the colour of the letters.
+    var lively = false
 
     func color(_ p: Part) -> UIColor {
         let l = UIColor(rgb: light[p.rawValue]), d = UIColor(rgb: dark[p.rawValue])
@@ -24,6 +26,8 @@ struct Skin: Identifiable {
     }
     private static let midnight = [0x0F1626, 0x1A2338, 0xF1EAD9, 0xA3ABBD, 0x2A3550, 0xD9B26A]
     static let all: [Skin] = [
+        // The one of the brand, and the first one there is.
+        Skin(id: "ratona", title: Phrase("Ratona"), light: [0xFFF1F4, 0xFFFFFF, 0x1B1A4B, 0x5C5A80, 0xFFDBE5, 0x2446D8], dark: [0x14133A, 0x201F52, 0xFFF1F4, 0xB3B0D9, 0x302E6B, 0x9DB1FF], lively: true),
         Skin(id: "piedra", title: Phrase("Piedra"), light: [0xF2F1EE, 0xFFFFFF, 0x1C1C1A, 0x676661, 0xE8E6E1, 0x5C6955], dark: [0x161615, 0x222220, 0xECEAE4, 0xA3A19A, 0x2C2B28, 0x9DAC93]),
         Skin(id: "papel", title: Phrase("Papel"), light: [0xF5EEDF, 0xFFFBF2, 0x2E2519, 0x6F614A, 0xE9DFCB, 0x8A5A2B], dark: [0x1D1812, 0x2A241C, 0xEFE5D3, 0xAD9F88, 0x362E24, 0xD3A26B], shelf: .big),
         Skin(id: "bosque", title: Phrase("Bosque"), light: [0xE9EFE8, 0xFFFFFF, 0x16241B, 0x57685C, 0xDAE4DA, 0x2F6B47], dark: [0x0F1712, 0x1A241D, 0xE3ECE4, 0x93A598, 0x25322A, 0x7FBF97]),
@@ -86,7 +90,10 @@ final class Appearance: ObservableObject {
     private(set) var leaf: (light: Int, dark: Int) = (0, 0)
 
     private init() {
-        let d = UserDefaults.standard, s = Skin.all.first { $0.id == d.string(forKey: "aspecto") } ?? Skin.all[0]
+        let d = UserDefaults.standard
+        // Piedra was the first one until the app had a name of its own: whoever had not left it goes on to the new one, once.
+        if !d.bool(forKey: "marca-ratona") { d.set(true, forKey: "marca-ratona"); if d.string(forKey: "aspecto") == "piedra" { d.removeObject(forKey: "aspecto") } }
+        let s = Skin.all.first { $0.id == d.string(forKey: "aspecto") } ?? Skin.all[0]
         skin = s
         face = d.string(forKey: "letra").flatMap(Face.init) ?? s.face
         shelf = d.string(forKey: "vista").flatMap(ShelfLayout.init) ?? s.shelf
@@ -148,6 +155,9 @@ extension Color {
         let s = Appearance.shared.worn, ink = Skin.Part.ink.rawValue
         return pair(Tone.over(s.light[ink]), s.dark[0])
     }
+    /// The ground of what is pressed or chosen, and what is written on it.
+    static var main: Color { Appearance.shared.worn.lively ? leaf : ink }
+    static var onMain: Color { Appearance.shared.worn.lively ? onLeaf : onInk }
     /// For what is erased and what went wrong. The red of the system cannot be read as words on a light page, least of all on a yellow one.
     static var danger: Color {
         let s = Appearance.shared.worn

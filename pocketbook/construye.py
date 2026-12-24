@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the app. `sim`: for this computer, driven by a script. `arm`: Solapa.app, for the PocketBook. Needs the tools in LEER_PB (see README)."""
+"""Builds the app. `sim`: for this computer, driven by a script. `arm`: Ratona.app, for the PocketBook. Needs the tools in LEER_PB (see README)."""
 import os, pathlib, subprocess, sys, concurrent.futures as cf
 here = pathlib.Path(__file__).resolve().parent; T = pathlib.Path(os.environ.get('LEER_PB', pathlib.Path.home() / '.leer-pb')); what = sys.argv[1]; arm = what == 'arm'
 out = T / 'build' / what; out.mkdir(parents=True, exist_ok=True); (T / 'tmp').mkdir(exist_ok=True)
@@ -36,6 +36,6 @@ with cf.ThreadPoolExecutor(10) as ex:
 if bad: sys.exit(1)
 subprocess.run(cc + ['-c', str(out / 'datos.S'), '-o', str(out / 'datos.S.o')], check=True)
 L = [f'{lib}/lib/lib{n}.a' for n in ('curl', 'mbedtls', 'mbedx509', 'mbedcrypto', 'everest', 'p256m')]
-to = out / ('Solapa.app' if arm else 'leer-sim' + ('-vigila' if '--vigila' in sys.argv else ''))
+to = out / ('Ratona.app' if arm else 'leer-sim' + ('-vigila' if '--vigila' in sys.argv else ''))
 r = subprocess.run(cxx + flags + objs + [str(out / 'datos.S.o'), f'{mu}/build/release/libmupdf.a', f'{mu}/build/release/libmupdf-third.a'] + L + ['-Wl,--gc-sections', '-ldl', '-lpthread', '-lm', '-o', str(to)] + (['-s'] if arm else ['-lz']), capture_output=True, text=True)
 print((r.stdout + r.stderr)[:4000]); print(to, to.stat().st_size if r.returncode == 0 else 'no'); sys.exit(r.returncode)

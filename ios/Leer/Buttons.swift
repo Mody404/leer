@@ -44,11 +44,11 @@ struct Filled: ButtonStyle {
     private var asleep: Bool { !enabled && kind == .main }
     private func words(_ erases: Bool) -> Color {
         if asleep { return .quiet }
-        return erases ? .danger : kind == .main ? .onInk : .ink
+        return erases ? .danger : kind == .main ? .onMain : .ink
     }
     private func ground(_ erases: Bool) -> Color {
         if asleep { return .soft }
-        if kind == .main, !erases { return .ink }
+        if kind == .main, !erases { return .main }
         return onSurface ? .soft : .surface
     }
 }
@@ -158,7 +158,7 @@ struct Act: View {
     var wide = false
     let state: Doing
     let action: () -> Void
-    private var tint: Color { kind == .main ? .onInk : kind == .erase ? .danger : .ink }
+    private var tint: Color { kind == .main ? .onMain : kind == .erase ? .danger : .ink }
     var body: some View {
         Button { if state == .nothing { action() } } label: {
             DoingLabel(text: text, state: state, tint: tint, icon: icon).frame(maxWidth: wide ? .infinity : nil)
@@ -198,9 +198,9 @@ struct ChipLabel: View {
             if removes { Image(systemName: "xmark").imageScale(.small) }
         }
         .font(.subheadline.weight(.medium))
-        .foregroundStyle(full ? Color.onInk : Color.ink)
+        .foregroundStyle(full ? Color.onMain : Color.ink)
         .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 38)
-        .background(full ? Color.ink : onSurface ? Color.soft : Color.surface, in: Corners.pill)
+        .background(full ? Color.main : onSurface ? Color.soft : Color.surface, in: Corners.pill)
         // It looks 38 high and answers to 44.
         .contentShape(Rectangle().inset(by: -3))
         .springs(on: full, Motion.touch)
