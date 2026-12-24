@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The book of the logo, 200 wide and 280 tall. `fold` is how far its flap has come: outside the cover (-1), on edge (0) and folded over it (1).
-private struct Cover: Shape {
+private struct LogoCover: Shape {
     var fold: CGFloat
     var animatableData: CGFloat { get { fold } set { fold = newValue } }
     func path(in r: CGRect) -> Path {
@@ -13,7 +13,7 @@ private struct Cover: Shape {
         return s
     }
 }
-private struct Flap: Shape {
+private struct LogoFlap: Shape {
     var fold: CGFloat
     var animatableData: CGFloat { get { fold } set { fold = newValue } }
     func path(in r: CGRect) -> Path {
@@ -29,7 +29,7 @@ struct BookMark: View {
     var height: CGFloat = 105, fold: CGFloat = 1
     var book: Color, flap: Color
     var body: some View {
-        ZStack { Cover(fold: fold).fill(book); Flap(fold: fold).fill(flap) }.frame(width: height * 200 / 280, height: height).accessibilityHidden(true)
+        ZStack { LogoCover(fold: fold).fill(book); LogoFlap(fold: fold).fill(flap) }.frame(width: height * 200 / 280, height: height).accessibilityHidden(true)
     }
 }
 
