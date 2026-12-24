@@ -13,6 +13,7 @@ import SwiftUI
         set {
             if let c = newValue { UserDefaults.standard.set([c], forKey: Self.key) } else { UserDefaults.standard.removeObject(forKey: Self.key) }
             start()
+            Reminder.reword()
         }
     }
     func start() {
@@ -38,6 +39,6 @@ struct TongueView: View {
         .navigationTitle(tr("Idioma de la app"))
     }
     private func row(_ name: String, _ code: String?) -> some View {
-        PickLine(title: name, on: tongue.chosen == code) { tongue.chosen = code }
+        PickLine(title: name, on: tongue.chosen == code) { tongue.chosen = code }.listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) // each is already as tall as a finger needs
     }
 }

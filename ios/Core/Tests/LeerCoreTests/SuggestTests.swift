@@ -17,6 +17,19 @@ final class SuggestTests: XCTestCase {
         }
     }
 
+    func testTheReasonSaysTheGenreInTheLanguageOfTheApp() async {
+        defer { Language.set("es", words: [:]) }
+        let read = book("1", "Uno", "Ana", category: "Fantasía"), other = book("2", "Dos", "Eva", category: "Fantasía")
+        let ask = shelf([read, other], started: ["1"])
+        let here = await Suggestions.make(finished: [read], reading: [], day: "2026-07-10", books: ask)
+        XCTAssertEqual(here.first?.reason, "Porque lees Fantasía")
+        Language.set("en", words: ["Porque lees {}": "Because you read {}", "Fantasía": "Fantasy"])
+        let there = await Suggestions.make(finished: [read], reading: [], day: "2026-07-10", books: ask)
+        XCTAssertEqual(there.first?.reason, "Because you read Fantasy")
+        // A folder that is no genre, or more than one, keeps its own name.
+        XCTAssertEqual(Suggestions.called("Club del jueves"), "Club del jueves")
+    }
+
     func testNextInTheSeriesComesFirstThenAuthorThenGenre() async {
         let read = [book("1", "Trilogía 1", "Ana", category: "Terror", series: "Faros")]
         let all = read + [book("3", "Trilogía 10", "Ana", series: "Faros"), book("2", "Trilogía 2", "Ana", series: "Faros"),

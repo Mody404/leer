@@ -75,7 +75,8 @@ struct RootView: View {
         }
         .id(look.signature + tongue.code)
         .tint(Color.ink)
-        .overlay(alignment: .bottom) { Notice(saying: model.saying, foot: 78) }
+        // In Descubrir it goes above the two buttons, which are what one keeps touching.
+        .overlay(alignment: .bottom) { Notice(saying: model.saying, foot: model.tab == .discover ? 142 : 78) }
     }
     /// What opens over everything does not take the looks of what is under it by itself.
     /// It says for itself what the app has to say: what is written under it cannot be seen.

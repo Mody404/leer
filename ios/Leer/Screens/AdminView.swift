@@ -90,9 +90,10 @@ struct AdminView: View {
         Section {
             // Four side by side or two and two, never three and a loose one.
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: type.isAccessibilitySize ? 1 : width >= 600 ? 4 : 2), spacing: 12) {
-                tile(o.books.formatted(), o.books == 1 ? tr("libro") : tr("libros"), tr("\(o.epub.formatted()) epub, \(o.pdf.formatted()) PDF"))
-                tile(o.users.formatted(), o.users == 1 ? tr("usuario") : tr("usuarios"), tr("\(o.activeUsers) esta semana"))
-                tile(o.secondsWeek > 0 && o.secondsWeek < 3600 ? Format.duration(o.secondsWeek) : "\(Int(o.secondsWeek / 3600).formatted()) h", tr("leídas esta semana"), tr("entre todos"))
+                tile(o.books.written, o.books == 1 ? tr("libro") : tr("libros"), tr("\(o.epub.written) epub, \(o.pdf.written) PDF"))
+                tile(o.users.written, o.users == 1 ? tr("usuario") : tr("usuarios"), tr("\(o.activeUsers) esta semana"))
+                if o.secondsWeek > 0, o.secondsWeek < 3600 { tile(Format.duration(o.secondsWeek), tr("leídos esta semana"), tr("entre todos")) }
+                else { tile("\(Int(o.secondsWeek / 3600).written) h", tr("leídas esta semana"), tr("entre todos")) }
                 tile(Format.size(o.bytes), tr("ocupan los libros"), tr("quedan \(Format.size(o.freeBytes)) libres"))
             }
             .background { GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { width = $0 } } }
@@ -157,7 +158,7 @@ struct AdminView: View {
         NavigationLink(value: to) {
             HStack {
                 Label(name, systemImage: icon)
-                if n > 0 { Spacer(); Text(n.formatted()).font(.callout.weight(quiet ? .regular : .semibold)).monospacedDigit().contentTransition(.numericText()).foregroundStyle(quiet ? Color.quiet : Color.leaf) }
+                if n > 0 { Spacer(); Text(n.written).font(.callout.weight(quiet ? .regular : .semibold)).monospacedDigit().contentTransition(.numericText()).foregroundStyle(quiet ? Color.quiet : Color.leaf) }
             }
         }
     }
@@ -174,7 +175,7 @@ struct AdminView: View {
         scanning = true
         Task {
             defer { scanning = false }
-            do { if let r = try await model.api?.rescan() { model.say(tr("\(r.added) nuevos, \(r.updated) cambiados, \(r.missing) que ya no están")); model.reload() } } catch { model.say(model.message(error)) }
+            do { if let r = try await model.api?.rescan() { model.say(tr("Nuevos: \(r.added). Cambiados: \(r.updated). Ya no están: \(r.missing).")); model.reload() } } catch { model.say(model.message(error)) }
             await load()
         }
     }
@@ -244,7 +245,7 @@ struct ManagedBookView: View {
             if let round, let n = round.place(here), round.total > 1 {
                 Button { go(-1) } label: { Image(systemName: "chevron.left").frame(minWidth: 44, minHeight: 44) }.disabled(n == 1 || moving).accessibilityLabel(tr("Libro anterior"))
                 Spacer()
-                Text(tr("\(n.formatted()) de \(round.total.formatted())")).font(.footnote).lineLimit(1).fixedSize().monospacedDigit().foregroundStyle(Color.quiet).contentTransition(.numericText())
+                Text(tr("\(n.written) de \(round.total.written)")).font(.footnote).lineLimit(1).fixedSize().monospacedDigit().foregroundStyle(Color.quiet).contentTransition(.numericText())
                 Spacer()
                 Button { go(1) } label: { Text(changed ? tr("Guardar y seguir") : tr("Siguiente")).fontWeight(.semibold) }.disabled(moving || (n == round.ids.count && !round.isShort))
             }
@@ -416,7 +417,7 @@ struct UploadView: View {
                         } else {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(i.file.lastPathComponent).font(.callout).lineLimit(2)
-                                if i.problem.isEmpty { Meter(value: i.part); Text(i.part >= 1 ? tr("Revisándolo…") : i.part > 0 ? "\(Int(i.part * 100)) %" : tr("En espera")).font(.caption.monospacedDigit()).foregroundStyle(Color.quiet) }
+                                if i.problem.isEmpty { Meter(value: i.part); Text(i.part >= 1 ? tr("Revisándolo…") : i.part > 0 ? Format.percent(i.part) : tr("En espera")).font(.caption.monospacedDigit()).foregroundStyle(Color.quiet) }
                                 else { HStack { Text(i.problem).font(.footnote).foregroundStyle(Color.danger); Spacer(); Button(tr("Reintentar")) { again(i.id) }.font(.footnote.weight(.semibold)).buttonStyle(.borderless) } }
                             }.padding(.vertical, 4)
                         }
@@ -501,7 +502,7 @@ struct ReportsView: View {
                         if let b = r.book { NavigationLink(value: Managing(id: b.id)) { BookLine(book: b) } } else { Text(tr("Un libro que ya no está")).foregroundStyle(Color.quiet) }
                         Label(r.kind.name, systemImage: r.kind.icon).font(.subheadline.weight(.medium))
                         if let n = r.note { Text(n).font(.callout).foregroundStyle(Color.ink) }
-                        Text(tr("De \(r.username ?? tr("alguien")), \(Date(timeIntervalSince1970: r.createdAt / 1000).formatted(.dateTime.day().month().year()))")).font(.caption).foregroundStyle(Color.quiet)
+                        Text(tr("De \(r.username ?? tr("alguien")), \(Date(timeIntervalSince1970: r.createdAt / 1000).formatted(.dateTime.day().month().year().locale(Language.locale)))")).font(.caption).foregroundStyle(Color.quiet)
                         if r.status == .pending {
                             HStack(spacing: 20) { Button(tr("Resuelto")) { start(r, .done) }; Button(tr("No hace falta")) { start(r, .refused) }.foregroundStyle(Color.quiet) }.font(.subheadline.weight(.semibold)).buttonStyle(.borderless).frame(minHeight: 36)
                         } else { Text(r.status == .done ? tr("Resuelto") : tr("Descartado")).font(.footnote.weight(.semibold)).foregroundStyle(r.status == .done ? Color.leaf : Color.quiet) }
@@ -579,7 +580,7 @@ struct LogView: View {
             ForEach(shown) { l in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(l.detail.isEmpty ? l.name : "\(l.name): \(l.detail)").font(.callout)
-                    Text("\(l.username ?? tr("Una cuenta borrada")), \(Date(timeIntervalSince1970: l.at / 1000).formatted(date: .abbreviated, time: .shortened))").font(.caption).foregroundStyle(Color.quiet)
+                    Text("\(l.username ?? tr("Una cuenta borrada")), \(Date(timeIntervalSince1970: l.at / 1000).formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: Language.locale)))").font(.caption).foregroundStyle(Color.quiet)
                 }.accessibilityElement(children: .combine)
             }
             if ready, !whole { Button { Task { await earlier() } } label: { DoingLabel(text: tr("Ver los anteriores"), state: loading ? .going : .nothing) }.disabled(loading) }

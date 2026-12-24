@@ -17,6 +17,8 @@ final class SelfScroller: NSObject, ObservableObject {
     private var link: CADisplayLink?
     /// More exact than what the screen can show: at low speeds a frame moves less than a dot.
     private var exact: CGFloat?
+    /// How far into the chapter it is, from 0 to 1.
+    private(set) var part: Double?
     private var waiting = false
     private var told = 0.0
     /// Which of the times it was started this is: what an earlier one left waiting must not turn the page of this one.
@@ -27,7 +29,7 @@ final class SelfScroller: NSObject, ObservableObject {
     func start() {
         guard !running else { return }
         turn += 1
-        running = true; waiting = false; exact = nil; told = 0
+        running = true; waiting = false; exact = nil; part = nil; told = 0
         let l = CADisplayLink(target: self, selector: #selector(step(_:)))
         l.add(to: .main, forMode: .common)
         link = l
@@ -42,14 +44,14 @@ final class SelfScroller: NSObject, ObservableObject {
 
     @objc private func step(_ l: CADisplayLink) {
         guard !waiting, !held(), UIApplication.shared.applicationState == .active, let page, let scroll = Self.visible(in: page, middle: CGPoint(x: page.bounds.midX, y: page.bounds.midY), of: page) else { return }
-        if scroll.isTracking || scroll.isDecelerating { exact = nil; return }
+        if scroll.isTracking || scroll.isDecelerating { exact = nil; part = nil; return }
         let seconds = min(0.1, max(0, l.targetTimestamp - l.timestamp))
         let bottom: CGFloat = scroll.contentSize.height - scroll.bounds.height + scroll.contentInset.bottom
         let now: CGFloat = scroll.contentOffset.y
         var y: CGFloat = now
         if let e = exact, abs(e - now) < 2 { y = e }
         if now >= bottom - 0.5 {
-            waiting = true; exact = nil
+            waiting = true; exact = nil; part = nil
             let mine = turn
             Task { [weak self] in
                 // Time to read what is left on the screen.
@@ -70,10 +72,10 @@ final class SelfScroller: NSObject, ObservableObject {
         let dots: CGFloat = max(1, page.traitCollection.displayScale)
         scroll.contentOffset = CGPoint(x: scroll.contentOffset.x, y: (y * dots).rounded() / dots)
         told += seconds
-        if told > 8, scroll.contentSize.height > 0 {
-            told = 0
-            onWhile?(min(1, max(0, Double(y / scroll.contentSize.height))))
-        }
+        guard scroll.contentSize.height > 0 else { return }
+        let gone = min(1, max(0, Double(y / scroll.contentSize.height)))
+        part = gone
+        if told > 8 { told = 0; onWhile?(gone) }
     }
 
     /// The chapters lie side by side; this is the one in front.

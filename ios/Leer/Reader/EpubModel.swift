@@ -65,6 +65,7 @@ final class EpubModel: ReadingModel {
     private var landed: Date?
     private var gestures: PageGestures?
     private var pencil: PencilWatch?
+    private var moving: AnyCancellable?
 
     static func open(_ file: URL, book: Book, app: AppModel, opening: Opening, at place: String?) async throws -> EpubModel {
         let http = DefaultHTTPClient()
@@ -130,6 +131,8 @@ final class EpubModel: ReadingModel {
         scroller.onBottom = { [weak self] in await self?.scrollOn() ?? false }
         scroller.held = { [weak self] in self?.panel != nil || self?.asksPlace == true }
         scroller.onWhile = { [weak self] part in self?.scrolledTo(part) }
+        // Nobody touches the screen while the text moves by itself: it must not go off halfway down a page.
+        moving = scroller.$running.dropFirst().sink { [weak self] on in if let self { UIApplication.shared.isIdleTimerDisabled = on || self.settings.awake } }
         deviceIsDark = dark
         Task { [weak self] in
             self?.secondsPerPosition = await app.store?.secondsPerPosition()
@@ -391,13 +394,14 @@ final class EpubModel: ReadingModel {
     }
     private func scrollOn() async -> Bool { await turnOnce(toRight: !rightToLeft) }
     /// The navigator only says where it is once everything stops.
-    private func scrolledTo(_ within: Double) {
-        guard var l = navigator.currentLocation, let p = parts.first(where: { $0.href == l.href.removingFragment().string }) else { return }
+    private func scrolledTo(_ within: Double) { if let l = place(within) { arrived(l, end: false) } }
+    private func place(_ within: Double) -> Locator? {
+        guard var l = navigator.currentLocation, let p = parts.first(where: { $0.href == l.href.removingFragment().string }) else { return nil }
         let whole = p.start + within * (p.end - p.start)
         l.locations.progression = within
         l.locations.totalProgression = whole
         l.locations.position = nil
-        arrived(l, end: false)
+        return l
     }
 
     // MARK: ReadingModel
@@ -527,7 +531,9 @@ final class EpubModel: ReadingModel {
     /// spot: turning it back and forth must not make the book slip back.
     fileprivate func resizing() {
         // On its way somewhere, that is the place to be once the device has been turned, and not the one left behind.
-        guard let here = heading ?? steady ?? navigator.currentLocation else { return }
+        // With the text moving by itself, the navigator still says where it began.
+        let rolling = scroller.running ? scroller.part.flatMap { place($0) } : nil
+        guard let here = heading ?? steady ?? rolling ?? navigator.currentLocation else { return }
         let jumping = heading != nil
         jumps += 1
         turner?.settle()

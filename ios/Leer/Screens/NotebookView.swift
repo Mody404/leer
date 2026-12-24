@@ -92,7 +92,7 @@ struct NotebookView: View {
                             .padding(4).overlay(Circle().strokeBorder(on ? Color.ink : Color.clear, lineWidth: 2))
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityLabel(tr("Solo en \(c.rawValue)")).accessibilityAddTraits(on ? .isSelected : [])
+                    .buttonStyle(.plain).accessibilityLabel(tr("Solo en \(c.spoken)")).accessibilityAddTraits(on ? .isSelected : [])
                 }
                 if usedStyles.count > 1 || style != nil {
                     if let style { Chip(text: style.name, removes: true) { self.style = nil } }

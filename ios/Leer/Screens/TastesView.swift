@@ -39,6 +39,7 @@ struct TastesView: View {
     @State private var typed = ""
     @State private var found: [String] = []
     @State private var looking = false
+    @State private var missed = false
     /// Which way the questions are going.
     @State private var ahead = true
     @State private var finishing = false
@@ -162,7 +163,7 @@ struct TastesView: View {
             .padding(.horizontal, 14).frame(minHeight: 48).background(Color.surface, in: Corners.pill)
             ForEach(l.authors, id: \.self) { a in option(a, icon: "checkmark", on: true) { l.authors.removeAll { $0 == a } } }
             ForEach(found.filter { !l.authors.contains($0) }, id: \.self) { a in option(a, icon: "plus", on: false) { l.authors.append(a); typed = "" } }
-            if !typed.isEmpty, found.isEmpty, !looking { Text(tr("Nadie con ese nombre en la biblioteca.")).font(.footnote).foregroundStyle(Color.quiet) }
+            if typed.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2, found.isEmpty, !looking { Text(missed ? tr("No se ha podido buscar. Comprueba la conexión.") : tr("Nadie con ese nombre en la biblioteca.")).font(.footnote).foregroundStyle(Color.quiet) }
         }
         .task(id: typed) { await look() }
     }
@@ -173,8 +174,9 @@ struct TastesView: View {
         try? await Task.sleep(for: .milliseconds(300))
         guard !Task.isCancelled else { return }
         var q = Query(); q.text = text
-        let books = (try? await model.api?.books(q, page: 0))?.items ?? []
+        let page = try? await model.api?.books(q, page: 0), books = page?.items ?? []
         guard !Task.isCancelled else { return }
+        missed = page == nil
         // The search looks in titles too: only the names that have what was typed.
         var seen = Set<String>()
         found = Array(books.flatMap(\.authors).filter { a in text.split(separator: " ").allSatisfy { a.localizedStandardContains($0) } && seen.insert(a).inserted }.prefix(8))

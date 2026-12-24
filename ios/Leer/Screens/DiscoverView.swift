@@ -217,7 +217,7 @@ struct DiscoverView: View {
         guard let c = cards.first, !leaving else { return }
         leaving = true
         Haptic.tap()
-        withAnimation(.easeIn(duration: still ? 0 : 0.18)) { drag = CGSize(width: wanted ? 700 : -700, height: drag.height) }
+        withAnimation(.easeIn(duration: still ? 0 : 0.18)) { drag = CGSize(width: wanted ? 1100 : -1100, height: drag.height) }
         let before = likings.lean
         likings.learn(c.kinds, wanted: wanted)
         let learned = likings

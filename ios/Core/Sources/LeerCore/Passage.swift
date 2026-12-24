@@ -11,14 +11,18 @@ public enum Passage {
     public static func isWhole(before: String, after: String) -> Bool { !partOfWord(before.last) && !partOfWord(after.first) }
 
     /// Every time a name appears, in order, whatever its accents and capitals.
-    public static func mentions(of name: String, in text: String) -> [Mention] {
-        let name = plain(name), text = plain(text)
+    public static func mentions(of name: String, in text: String) -> [Mention] { every(name, in: plain(text), whole: true) }
+    /// Where a page of a PDF says something. Its lines are cut anywhere, and what is looked for may go on in the next one.
+    public static func found(_ query: String, inPDF text: String) -> [Mention] { every(query, in: joined(text), whole: false) }
+
+    private static func every(_ name: String, in text: String, whole: Bool) -> [Mention] {
+        let name = plain(name)
         guard !name.isEmpty else { return [] }
         var out: [Mention] = [], from = text.startIndex
         while from < text.endIndex, let r = text.range(of: name, options: [.caseInsensitive, .diacriticInsensitive], range: from..<text.endIndex), !r.isEmpty {
             let previous = r.lowerBound > text.startIndex ? text[text.index(before: r.lowerBound)] : nil
             let next = r.upperBound < text.endIndex ? text[r.upperBound] : nil
-            if !partOfWord(previous), !partOfWord(next) { out.append(Mention(before: String(text[..<r.lowerBound].suffix(80)), match: String(text[r]), after: String(text[r.upperBound...].prefix(80)))) }
+            if !whole || (!partOfWord(previous) && !partOfWord(next)) { out.append(Mention(before: String(text[..<r.lowerBound].suffix(80)), match: String(text[r]), after: String(text[r.upperBound...].prefix(80)))) }
             from = r.upperBound
         }
         return out

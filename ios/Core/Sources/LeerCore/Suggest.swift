@@ -15,6 +15,12 @@ public enum Suggestions {
         return Titles.fold(category).split(separator: " ").contains { w in w.contains { $0.isLetter } && !batch.contains(w) }
     }
 
+    /// The folders of a library are in one language. In another, the genre says it better, when there is no doubt about which it is.
+    static func called(_ category: String) -> String {
+        let kinds = Language.code == "es" ? [] : Genre.of(category)
+        return kinds.count == 1 ? kinds.first!.name : category
+    }
+
     /// The same all day for the same book, different tomorrow, and no matter what else is on the list.
     static func dice(_ day: String, _ id: String) -> UInt64 {
         (day + "|" + id).utf8.reduce(0xcbf2_9ce4_8422_2325) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }
@@ -208,13 +214,13 @@ public enum Suggestions {
                 }
             }
         }
-        deal([[next], byAuthor, byGenre(kinds, second) { c in from[c].map { tr("\(c), como otros de \($0)") } ?? tr("Porque lees \(c)") }], each: 6)
+        deal([[next], byAuthor, byGenre(kinds, second) { c in from[c].map { tr("\(called(c)), como otros de \($0)") } ?? tr("Porque lees \(called(c))") }], each: 6)
 
         // Little or nothing to go by: a bit of what there is most of.
         if out.count < 6, left > 0 {
             let most = genres.filter { isGenre($0.name) && !kinds.contains($0.name) && (categories.score[$0.name] ?? 0) >= 0 }.sorted { ($1.count, $0.name) < ($0.count, $1.name) }.prefix(min(6, left)).map(\.name)
             let more = await ask(most.map { (unread(Query(category: $0)), page($0)) }, books)
-            deal([byGenre(most, more) { known.isEmpty ? tr("Para empezar: \($0)") : tr("Para variar: \($0)") }], each: 3)
+            deal([byGenre(most, more) { known.isEmpty ? tr("Para empezar: \(called($0))") : tr("Para variar: \(called($0))") }], each: 3)
         }
         if out.isEmpty, known.isEmpty { deal([[newest.filter { open($0) && ($0.progress ?? 0) == 0 && $0.finished != true }.map { .init(book: $0, reason: tr("Recién llegado a la biblioteca")) }]], each: 10) }
         return out

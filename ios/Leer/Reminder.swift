@@ -25,5 +25,12 @@ enum Reminder {
         do { try await center.add(request) } catch { return false } // takes the place of the one before
         return true
     }
+    /// The one already set was written in the language there was.
+    static func reword() {
+        let kept = UserDefaults.standard
+        guard kept.bool(forKey: onKey) else { return }
+        let minutes = kept.object(forKey: minutesKey) as? Int ?? usual
+        Task { _ = await start(minutes: minutes) }
+    }
     static func stop() { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id]) }
 }

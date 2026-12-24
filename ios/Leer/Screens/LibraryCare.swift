@@ -36,13 +36,13 @@ struct HealthView: View {
     }
     private func row(_ m: Matter) -> some View {
         NavigationLink(value: Office.books(m.filter)) {
-            HStack { Label(m.filter.name, systemImage: m.icon); Spacer(); if let n = m.count { Text(n.formatted()).font(.callout).monospacedDigit().foregroundStyle(Color.quiet).contentTransition(.numericText()) } }
+            HStack { Label(m.filter.name, systemImage: m.icon); Spacer(); if let n = m.count { Text(n.written).font(.callout).monospacedDigit().foregroundStyle(Color.quiet).contentTransition(.numericText()) } }
         }
     }
     private func check(_ c: Overview.Check) -> some View {
         Section {
             if c.running {
-                VStack(alignment: .leading, spacing: 8) { Text(tr("Revisando \(c.done.formatted()) de \(c.total.formatted())")).font(.callout).monospacedDigit(); Meter(value: c.total > 0 ? Double(c.done) / Double(c.total) : 0) }.padding(.vertical, 4)
+                VStack(alignment: .leading, spacing: 8) { Text(tr("Revisando \(c.done.written) de \(c.total.written)")).font(.callout).monospacedDigit(); Meter(value: c.total > 0 ? Double(c.done) / Double(c.total) : 0) }.padding(.vertical, 4)
             } else { Button { start() } label: { Label(tr("Revisar si hay libros dañados"), systemImage: "stethoscope") } }
         } footer: { Text(c.at.map { tr("Última revisión: \(Format.lately($0)).") } ?? tr("Abre todos los libros para ver si se pueden leer. Se puede seguir usando la biblioteca mientras tanto.")) }
     }
@@ -114,11 +114,12 @@ struct ManagedBooksView: View {
     var body: some View {
         PageList {
             if !problem.isEmpty { Trouble(text: problem) { await load(failed) } }
-            undoRow
-            if let total { count(total) }
-            ForEach(items) { b in
-                line(b).onAppear { if b.id == items.last?.id, items.count < total ?? 0 { Task { await load(page + 1) } } }
-            }
+            if last != nil { Section { undoRow } }
+            Section {
+                ForEach(items) { b in
+                    line(b).onAppear { if b.id == items.last?.id, items.count < total ?? 0 { Task { await load(page + 1) } } }
+                }
+            } header: { if let total { count(total) } }
             if loading { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
         }
         .overlay { if total == 0, problem.isEmpty { Blank(icon: "checkmark.circle", title: tr("No hay ninguno")) } }
@@ -136,13 +137,13 @@ struct ManagedBooksView: View {
 
     private func count(_ n: Int) -> some View {
         HStack {
-            Text(n == 1 ? tr("1 libro") : tr("\(n.formatted()) libros")).font(.footnote).foregroundStyle(Color.quiet)
+            Text(n == 1 ? tr("1 libro") : tr("\(n.written) libros")).font(.footnote).foregroundStyle(Color.quiet)
             Spacer()
             if let category {
                 Button { self.category = nil } label: { HStack(spacing: 6) { Text(category).lineLimit(1); Image(systemName: "xmark").imageScale(.small) }.font(.footnote.weight(.medium)) }
                     .buttonStyle(.borderless).accessibilityLabel(tr("Quitar el filtro \(category)"))
             }
-        }.listRowBackground(Color.clear)
+        }.textCase(nil)
     }
     @ViewBuilder private var undoRow: some View {
         if let last {
@@ -184,7 +185,7 @@ struct ManagedBooksView: View {
     private var foot: some View {
         HStack(spacing: 14) {
             let all = min(total ?? 0, API.mostAtOnce)
-            Button { chosen.isEmpty ? gather() : (chosen = []) } label: { DoingLabel(text: chosen.isEmpty ? tr("Elegir \(all.formatted())") : tr("Ninguno"), state: gathering ? .going : .nothing) }.font(.subheadline.weight(.medium)).frame(minHeight: 44).disabled(gathering || all == 0)
+            Button { chosen.isEmpty ? gather() : (chosen = []) } label: { DoingLabel(text: chosen.isEmpty ? tr("Elegir \(all.written)") : tr("Ninguno"), state: gathering ? .going : .nothing) }.font(.subheadline.weight(.medium)).frame(minHeight: 44).disabled(gathering || all == 0)
             Button { changing = true } label: { Text(tr("Cambiar")).frame(maxWidth: .infinity) }.buttonStyle(.main).disabled(chosen.isEmpty)
         }
         .padding(.horizontal, 20).padding(.vertical, 10).background(Color.page).transition(.move(edge: .bottom).combined(with: .opacity))

@@ -2,6 +2,12 @@ import LeerCore
 import SwiftUI
 import UIKit
 
+extension HighlightColor {
+    /// Its name, in the language of the app.
+    var spoken: String {
+        switch self { case .amarillo: return tr("amarillo"); case .verde: return tr("verde"); case .azul: return tr("azul"); case .rosa: return tr("rosa") }
+    }
+}
 extension HighlightColor { var rgb: Int { [.amarillo: 0xE0B23C, .verde: 0x7FA867, .azul: 0x6C9BD1, .rosa: 0xDA7F9B][self]! } }
 
 extension HighlightStyle {

@@ -16,6 +16,9 @@ struct RequestsView: View {
     @State private var searched = ""
     @State private var problem = ""
     @State private var unsupported = false
+    /// The catalogue did not answer, which is not the same as not having it.
+    @State private var missed = false
+    @Environment(\.dynamicTypeSize) private var letters
     @State private var sending: Set<String> = []
     @FocusState private var writing: Bool
     private var text: String { typed.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -97,7 +100,7 @@ struct RequestsView: View {
         let r = BookRequest(kind: .book, title: text, authors: [])
         if !mine.contains(where: { $0.isSame(as: r) }) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(found.isEmpty ? tr("No sale en el catálogo, pero puedes pedirlo igual.") : tr("¿No es ninguno de estos?")).font(.subheadline).foregroundStyle(Color.quiet)
+                Text(missed ? tr("No se ha podido mirar en el catálogo, pero puedes pedirlo igual.") : found.isEmpty ? tr("No sale en el catálogo, pero puedes pedirlo igual.") : tr("¿No es ninguno de estos?")).font(.subheadline).foregroundStyle(Color.quiet)
                 Button { writing = false; opened = r } label: { Label(tr("Pedir «\(text)»"), systemImage: "plus").frame(maxWidth: .infinity) }.buttonStyle(Filled(secondary: true))
             }.card()
         }
@@ -106,14 +109,15 @@ struct RequestsView: View {
     // MARK: What there is to do, and how it is going
 
     private var doors: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+        // Two and no more: with room for three, on an iPad, there was a hole beside them.
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: letters.isAccessibilitySize ? 1 : 2), spacing: 12) {
             NavigationLink(value: Room.gaps) { door("square.stack.3d.down.right", tr("Series incompletas"), tr("Los tomos que faltan")) }
             NavigationLink(value: Room.reportPick) { door("exclamationmark.bubble", tr("Avisar de un libro"), tr("Roto, equivocado o con datos mal")) }
         }.buttonStyle(Pressed())
     }
     private func door(_ icon: String, _ name: String, _ about: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: icon).font(.title2.weight(.light)).foregroundStyle(Color.leaf).accessibilityHidden(true)
+            Image(systemName: icon).font(.title2.weight(.light)).foregroundStyle(Color.leaf).frame(minHeight: 30).accessibilityHidden(true)
             Text(name).font(.callout.weight(.semibold)).foregroundStyle(Color.ink)
             Text(about).font(.footnote).foregroundStyle(Color.quiet)
             Spacer(minLength: 0)
@@ -127,7 +131,7 @@ struct RequestsView: View {
         if shown == .asked {
             if mine.isEmpty { Blank(icon: "text.badge.plus", title: tr("Pide lo que eches en falta"), text: tr("Escribe arriba un libro o una serie. Quien lleva la biblioteca lo verá, y te avisaremos cuando llegue.")) }
             ForEach(mine) { r in
-                AskedCard(request: r) { withdraw(r) } again: { withdraw(r); ask(BookRequest(kind: r.kind, title: r.title, authors: r.authors, year: r.year, cover: r.cover, note: r.note)) }
+                AskedCard(request: r) { withdraw(r) } again: { again(r) }
             }
         } else {
             if told.isEmpty { Blank(icon: "checkmark.bubble", title: tr("No has avisado de nada"), text: tr("Si un libro no se abre o no es el que dice, avisa desde su ficha o mientras lo lees.")) }
@@ -149,13 +153,21 @@ struct RequestsView: View {
         mine.removeAll { $0.id == r.id }
         Task { do { try await model.api?.withdraw(r.id) } catch { model.say(model.message(error)); await load() } }
     }
+    /// The old one goes first: with both on their way at once, the server could take the new one for the old, and then drop it.
+    private func again(_ r: BookRequest) {
+        mine.removeAll { $0.id == r.id }
+        Task {
+            do { try await model.api?.withdraw(r.id) } catch { model.say(model.message(error)); await load(); return }
+            ask(BookRequest(kind: r.kind, title: r.title, authors: r.authors, year: r.year, cover: r.cover, note: r.note))
+        }
+    }
     private func load() async {
         do { mine = try await model.api?.requests() ?? []; problem = "" } catch let e as APIError where e.status == 404 { unsupported = true } catch { if !Task.isCancelled { problem = model.message(error) } }
         if let r = try? await model.api?.reports() { told = r }
     }
     private func look() async {
         let t = text
-        guard t.count >= 2 else { found = []; library = []; looking = false; searched = ""; return }
+        guard t.count >= 2 else { found = []; library = []; looking = false; searched = ""; missed = false; return }
         looking = true
         // Apple allows some twenty questions a minute.
         try? await Task.sleep(for: .milliseconds(600))
@@ -163,9 +175,9 @@ struct RequestsView: View {
         var q = Query(); q.text = t
         let asked = q
         async let there = try? Wanted.find(t), here = try? model.api?.books(asked, page: 0)
-        let (w, b) = await (there ?? [], here)
+        let (w, b) = await (there, here)
         guard !Task.isCancelled else { return }
-        library = b?.items ?? []; found = w; searched = t; looking = false
+        library = b?.items ?? []; found = w ?? []; missed = w == nil; searched = t; looking = false
     }
 }
 
@@ -213,7 +225,7 @@ private struct AskedCard: View {
                 if let id = request.bookId { NavigationLink(value: Book(id: id, title: request.title, authors: request.authors)) { Text(tr("Abrir el libro")) } }
                 if request.status == .refused { Button(tr("Pedir otra vez"), action: again) }
                 Button(request.status == .pending ? tr("Retirar") : tr("Quitar"), action: withdraw).accessibilityLabel(tr("Quitar la petición de \(request.title)"))
-            }.buttonStyle(.quiet)
+            }.buttonStyle(.quiet).padding(.bottom, -8)
         }.card()
     }
 }
@@ -399,7 +411,7 @@ struct ReportSheet: View {
         let on = kind == k, shape = RoundedRectangle(cornerRadius: Appearance.shared.corners.block, style: .continuous)
         return Button { if !on { kind = k; causes = [] }; Haptic.tap() } label: {
             VStack(alignment: .leading, spacing: 6) {
-                HStack { Image(systemName: k.icon).font(.title3).foregroundStyle(on ? Color.onInk : Color.leaf); Spacer(); if on { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Color.onInk) } }.accessibilityHidden(true)
+                HStack { Image(systemName: k.icon).font(.title3).foregroundStyle(on ? Color.onInk : Color.leaf); Spacer(); if on { Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(Color.onInk) } }.frame(minHeight: 26).accessibilityHidden(true)
                 Text(k.name).font(.callout.weight(.semibold)).foregroundStyle(on ? Color.onInk : Color.ink)
                 Text(k.about).font(.caption).foregroundStyle(on ? Color.onInk.opacity(0.8) : Color.quiet)
                 Spacer(minLength: 0)

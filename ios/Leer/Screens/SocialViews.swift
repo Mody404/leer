@@ -66,6 +66,10 @@ struct NoticesView: View {
                 if refused { Button(tr("Leer no tiene permiso para avisar. Abrir los Ajustes")) { if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) } }.font(.footnote.weight(.semibold)) }
                 else { Text(tr("Lo mira el propio dispositivo de vez en cuando, así que puede tardar unas horas.")) }
             }
+            if notifier.box.list.isEmpty {
+                // In the list and not over it: lying down or with large letters it was written over the switch.
+                Section { Blank(icon: "bell", title: tr("Nada nuevo"), text: tr("Aquí verás los libros nuevos de tus autores y series, lo que te recomienden y lo que pediste.")).frame(maxWidth: .infinity) }.listRowBackground(Color.clear)
+            }
             Section {
                 ForEach(notifier.box.list) { n in
                     let row = HStack(alignment: .top, spacing: 14) {
@@ -80,7 +84,6 @@ struct NoticesView: View {
                 }
             }
         }
-        .overlay { if notifier.box.list.isEmpty { Blank(icon: "bell", title: tr("Nada nuevo"), text: tr("Aquí verás los libros nuevos de tus autores y series, lo que te recomienden y lo que pediste.")) } }
         .settles(on: notifier.box.list).settles(on: refused)
         .navigationTitle(tr("Avisos"))
         .refreshable { await model.lookForNews() }

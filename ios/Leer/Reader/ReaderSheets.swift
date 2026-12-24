@@ -22,7 +22,7 @@ struct MarkSheet: View {
                             Circle().fill(Color(rgb: c.rgb)).frame(width: 36, height: 36)
                                 .overlay { Ring(on: mark.color == c, name: "color", space: ring, shape: Circle(), width: 2).padding(-5) }
                                 .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
-                        }.buttonStyle(Springy()).accessibilityLabel(tr("Color \(c.rawValue)")).accessibilityAddTraits(mark.color == c ? .isSelected : [])
+                        }.buttonStyle(Springy()).accessibilityLabel(tr("Color \(c.spoken)")).accessibilityAddTraits(mark.color == c ? .isSelected : [])
                     }
                 }
                 if mark.location.hasPrefix("{") {
@@ -221,7 +221,7 @@ struct ContentsSheet: View {
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(Springy())
-                .accessibilityLabel(tr("Solo los de color \(c.rawValue)")).accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityLabel(tr("Solo los de color \(c.spoken)")).accessibilityAddTraits(on ? .isSelected : [])
             }
             Spacer(minLength: 0)
         }
@@ -252,6 +252,7 @@ struct ContentsSheet: View {
                         TextField(tr("Ir a la página (1–\(pdf.pageCount))"), text: $typed).keyboardType(.numberPad)
                         Button(tr("Ir")) { if let n = Int(typed), n >= 1, n <= pdf.pageCount { dismiss(); model.jump(to: String(n)) } }.disabled(Int(typed) == nil)
                     }
+                    .listRowBackground(Color.clear)
                 }
                 if let f = furthest {
                     Button { dismiss(); model.jump(toRead: f) } label: {
@@ -261,11 +262,13 @@ struct ContentsSheet: View {
                             Text(Format.percent(f.progress)).monospacedDigit().foregroundStyle(.secondary)
                         }
                     }
+                    .listRowBackground(Color.clear)
                 }
-                if model.toc.isEmpty { Text(model.tocReady ? tr("Este libro no trae índice") : tr("Cargando…")).foregroundStyle(.secondary) }
+                if model.toc.isEmpty { Text(model.tocReady ? tr("Este libro no trae índice") : tr("Cargando…")).foregroundStyle(.secondary).listRowBackground(Color.clear) }
                 ForEach(model.toc) { e in
                     Button { dismiss(); e.go() } label: { ContentsRow(entry: e, current: e.id == here, place: Self.place(e, pages: pdf?.pageCount)) }.id(e.id)
                 }
+                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .onAppear { show(proxy) }
@@ -287,6 +290,8 @@ struct ContentsSheet: View {
                 .contextMenu { if named { Button { name = m.label; naming = m } label: { Label(tr("Cambiar el nombre"), systemImage: "pencil") } } }
             }
                 .onDelete { for m in $0.map({ marks[$0] }) { model.takeAway(m) } }
+                // Or, over the glass of the sheet, the rows would be white strips with grey below.
+                .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .overlay { if marks.isEmpty { Nothing(icon: !sought.isEmpty ? "magnifyingglass" : named ? "bookmark" : "highlighter", text: empty) } }
@@ -366,7 +371,7 @@ struct NamesSheet: View {
         NavigationStack {
             List {
                 if !shown.isEmpty {
-                    Text(tr("Los que han salido hasta esta página. Toca uno para recordar quién es.")).font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
+                    Text(tr("Los que han salido hasta esta página. Toca uno para recordar quién es.")).font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
                 ForEach(shown) { n in
                     Button { model.whoIs(n.text) } label: {
@@ -380,6 +385,7 @@ struct NamesSheet: View {
                     }
                     .buttonStyle(Pressed())
                 }
+                .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .overlay {
@@ -403,13 +409,14 @@ struct WhoSheet: View {
         NavigationStack {
             List {
                 if !model.mentions.isEmpty {
-                    Text(tr("Desde el principio hasta esta página. Lo que viene después no se mira.")).font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
+                    Text(tr("Desde el principio hasta esta página. Lo que viene después no se mira.")).font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
                 ForEach(model.mentions) { h in
                     Button { dismiss(); h.go() } label: { HitRow(hit: h) }.buttonStyle(Pressed())
                 }
-                if model.asking { ProgressView().frame(maxWidth: .infinity) } else if model.mentions.count >= 200 {
-                    Text(tr("Solo se muestran las 200 primeras veces.")).font(.footnote).foregroundStyle(.secondary)
+                .listRowBackground(Color.clear)
+                if model.asking { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) } else if model.mentions.count >= 200 {
+                    Text(tr("Solo se muestran las 200 primeras veces.")).font(.footnote).foregroundStyle(.secondary).listRowBackground(Color.clear)
                 }
             }
             .listStyle(.plain)
@@ -459,7 +466,8 @@ struct SearchSheet: View {
                 ForEach(model.hits) { h in
                     Button { dismiss(); h.go() } label: { HitRow(hit: h) }.buttonStyle(Pressed())
                 }
-                if model.searching { ProgressView().frame(maxWidth: .infinity) }
+                .listRowBackground(Color.clear)
+                if model.searching { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
             }
             .listStyle(.plain)
             .overlay { if !model.searched.isEmpty, !model.searching, model.hits.isEmpty { Nothing(icon: "magnifyingglass", text: tr("Nada con «\(model.searched)»") + (model is PdfModel ? tr(". Si las páginas son fotos escaneadas, no se puede buscar en ellas.") : "")) } }

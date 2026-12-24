@@ -153,7 +153,7 @@ struct HomeView: View {
                 hint("highlighter", tr("Mantén el dedo sobre una palabra para subrayar o añadir una nota."))
                 hint("book.closed", tr("Mantén el dedo sobre una portada para descargarla o guardarla en Quiero leer."))
             }
-            Button(tr("Entendido")) { withAnimation(.easeOut(duration: 0.25)) { hintsSeen = true } }.buttonStyle(.quiet)
+            Button(tr("Entendido")) { withAnimation(.easeOut(duration: 0.25)) { hintsSeen = true } }.buttonStyle(.quiet).padding(.bottom, -8)
         }
         .card()
     }
@@ -265,7 +265,7 @@ struct HomeView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 Cover(book: b, width: cover)
                                 if meter { Meter(value: progress(b)).frame(width: cover) }
-                                if !note(b).isEmpty { Text(note(b)).font(.caption).foregroundStyle(Color.quiet).lineLimit(2).multilineTextAlignment(.leading).frame(width: cover, alignment: .leading) }
+                                if !note(b).isEmpty { Text(note(b)).font(.caption).foregroundStyle(Color.quiet).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading).frame(width: cover, alignment: .leading) }
                             }
                         }
                         .buttonStyle(Pressed()).bookMenu(b, notForMe: notForMe.map { f in { f(b) } })
@@ -358,7 +358,7 @@ struct HomeView: View {
         // Bit by bit: all at once is too much for the compiler.
         let reading: String = (home?.continueReading ?? []).map(\.id).sorted().joined(separator: ",")
         let ups: String = tastes.liked.map(\.id).joined(separator: ","), downs: String = tastes.disliked.map(\.id).joined(separator: ",")
-        let key: String = "\(day)\(reading)+\(ups)-\(downs)/\(model.tastesChanged)"
+        let key: String = "\(day)\(reading)+\(ups)-\(downs)/\(model.tastesChanged)/\(Language.code)" // the reasons are written in it
         guard again || key != ideasFor else { return }
         // One that was left half way may still be ending: it has no say in this one.
         asked += 1

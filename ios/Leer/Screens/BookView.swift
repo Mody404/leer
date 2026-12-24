@@ -220,16 +220,16 @@ struct BookView: View {
     @ViewBuilder private var downloadFace: some View {
         if downloads.going.contains(summary.id) {
             Arrival(summary.id) { f in
-                let percent = Int((f ?? 0) * 100)
+                let percent = Format.percent(f ?? 0)
                 Button { downloads.cancel(summary.id) } label: {
                     HStack(spacing: 10) {
                         Meter(value: f ?? 0).frame(width: 46)
-                        Text("\(percent) %").monospacedDigit().lineLimit(1).rolls(on: percent)
+                        Text(percent).monospacedDigit().lineLimit(1).rolls(on: percent)
                         Image(systemName: "xmark").imageScale(.small)
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.second).accessibilityLabel(tr("Cancelar descarga")).accessibilityValue("\(percent) %")
+                .buttonStyle(.second).accessibilityLabel(tr("Cancelar descarga")).accessibilityValue(percent)
             }
         } else if downloads.has(summary.id) {
             Button { removing = true } label: { Label(tr("Descargado"), systemImage: "checkmark").lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity) }
@@ -323,8 +323,12 @@ struct BookView: View {
         let here = b.id == summary.id
         return VStack(alignment: .leading, spacing: 7) {
             Cover(book: b, width: 84)
-            Text((number.map { "\($0). " } ?? "") + b.title).font(.caption.weight(here ? .bold : .regular)).foregroundStyle(Color.ink).lineLimit(2).multilineTextAlignment(.leading)
-            if here { Text(tr("Este libro")).font(.caption2).foregroundStyle(Color.quiet) } else { ReadState(book: b) }
+            Text((number.map { "\($0). " } ?? "") + b.title).font(.caption.weight(here ? .bold : .regular)).foregroundStyle(Color.ink).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+            // All the same height, whatever each has to say: the row takes that of the first, and the rest were cut off.
+            ZStack(alignment: .topLeading) {
+                Text(" ").font(.caption2).accessibilityHidden(true)
+                if here { Text(tr("Este libro")).font(.caption2).foregroundStyle(Color.quiet) } else { ReadState(book: b) }
+            }
         }
         .frame(width: 84, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -421,7 +425,7 @@ struct BookView: View {
 extension Forecast {
     /// What is left, in round numbers.
     var time: String {
-        minutes < 60 ? tr("Te quedan unos \(minutes) minutos") : minutes < 90 ? tr("Te queda alrededor de 1 hora") : tr("Te quedan unas \(Int((Double(minutes) / 60).rounded())) horas")
+        minutes == 1 ? tr("Te queda alrededor de 1 minuto") : minutes < 60 ? tr("Te quedan unos \(minutes) minutos") : minutes < 90 ? tr("Te queda alrededor de 1 hora") : tr("Te quedan unas \(Int((Double(minutes) / 60).rounded())) horas")
     }
     /// The same, with the day it would be finished when that can be told.
     var text: String {

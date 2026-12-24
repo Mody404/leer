@@ -483,7 +483,6 @@
 "Copia guardada": "Sicherung gespeichert",
 "Hacer una copia de seguridad": "Sicherung erstellen",
 "Registro de cambios": "Änderungsprotokoll",
-"{} nuevos, {} cambiados, {} que ya no están": "{} neu, {} geändert, {} nicht mehr da",
 "1 libro": "1 Buch",
 "{} libros": "{} Bücher",
 "No hay ninguno": "Keine vorhanden",
@@ -758,7 +757,7 @@
 "Otra frase": "Anderer Satz",
 "Compartir la frase": "Satz teilen",
 "En curso": "Läuft",
-"Sin empezar": "Nicht begonnen",
+"Sin empezar": "Ungelesen",
 "Terminados": "Beendet",
 "Añadidos hace poco": "Zuletzt hinzugefügt",
 "¿Marcar 1 libro como terminado?": "1 Buch als beendet markieren?",
@@ -1461,5 +1460,14 @@
 "Quién es quién": "Wer ist wer",
 "En el menú del libro, los personajes y lugares que han salido hasta tu página, sin destriparte nada.": "Im Menü des Buchs: Figuren und Orte bis zu deiner Seite, ohne Spoiler.",
 "Pon una fecha en la ficha del libro y te dirá hasta dónde leer hoy.": "Lege auf der Buchseite ein Datum fest, und du siehst, wie weit du heute lesen sollst.",
-"La misma biblioteca, también en un lector de tinta: tus libros, tu progreso y tus subrayados.": "Dieselbe Bibliothek auch auf einem E-Ink-Reader: deine Bücher, dein Fortschritt und deine Markierungen."
+"La misma biblioteca, también en un lector de tinta: tus libros, tu progreso y tus subrayados.": "Dieselbe Bibliothek auch auf einem E-Ink-Reader: deine Bücher, dein Fortschritt und deine Markierungen.",
+"No se ha podido mirar en el catálogo, pero puedes pedirlo igual.": "Der Katalog war nicht erreichbar, aber du kannst es trotzdem anfragen.",
+"Te queda alrededor de 1 minuto": "Noch etwa 1 Minute",
+"leídos esta semana": "diese Woche gelesen",
+"Nuevos: {}. Cambiados: {}. Ya no están: {}.": "Neu: {}. Geändert: {}. Nicht mehr da: {}.",
+"No se ha podido buscar. Comprueba la conexión.": "Suche nicht möglich. Prüfe die Verbindung.",
+"amarillo": "Gelb",
+"verde": "Grün",
+"azul": "Blau",
+"rosa": "Rosa"
 }

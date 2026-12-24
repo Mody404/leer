@@ -137,7 +137,7 @@ struct QuickBar: View {
                 .overlay { Ring(on: on, name: "color", space: ring, shape: Circle(), width: 2).padding(-4) }
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .accessibilityLabel(tr("Color \(c.rawValue)")).accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityLabel(tr("Color \(c.spoken)")).accessibilityAddTraits(on ? .isSelected : [])
     }
     private func style(_ s: HighlightStyle) -> some View {
         let on: Bool = mark.style == s

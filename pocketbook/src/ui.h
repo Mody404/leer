@@ -11,6 +11,7 @@ typedef function<void()> Act;
 struct Ui {
     struct Zone { Rect r; Act tap, hold; };
     Canvas& c; int x, y, w; vector<Zone> zones; bool dry = false; bool onSurface = false; int firstRow = -1, lastRow = -1;   // where the rows of a card begin and end: they bring their own air
+    int pen = -1;                                       // the foot of what is being written, so that the keyboard does not cover it
     /// What is outside is neither drawn nor touched.
     Rect view;
     Ui(Canvas& c, Rect r) : c(c), x(r.x), y(r.y), w(r.w), view(r) {}
@@ -46,7 +47,7 @@ struct Ui {
 
 struct Screen {
     virtual ~Screen() {}
-    int scroll = 0, tall = 0; bool fresh = true;
+    int scroll = 0, tall = 0; bool fresh = true, inside = false; /* one more of a sheet: it goes back to the one below */
     virtual string title() { return ""; }
     virtual bool big() { return false; }           // the large title of the first screens
     virtual bool whole() { return false; }         // takes the whole screen, with no bars

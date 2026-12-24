@@ -230,7 +230,7 @@ private struct Reading: View {
     private static let bottomBar: CGFloat = 104
 
     private var writing: Bool { (model as? PdfModel)?.writing ?? false }
-    private func awake() { UIApplication.shared.isIdleTimerDisabled = model.settings.awake }
+    private func awake() { UIApplication.shared.isIdleTimerDisabled = model.settings.awake || (model as? EpubModel)?.scroller.running == true }
 
     private var footer: some View { Footer(model: model, spot: model.spot, hidden: writing, speaks: speaks) }
 
@@ -353,6 +353,8 @@ private struct BottomBar: View {
     let wide: Bool
     /// Where the finger is on the slider. It stays in here: the page and the bar above have nothing to do with it.
     @State private var sliding: Double?
+    @State private var held = false
+    @State private var lettings = 0
     @Environment(\.accessibilityReduceMotion) private var still
     private var at: Double { sliding ?? spot.progress }
     private var title: String { sliding.map { model.chapterTitle(at: $0) } ?? spot.chapter }
@@ -393,7 +395,15 @@ private struct BottomBar: View {
             sliding = new
         })
         return Slider(value: value, in: 0...1) { editing in
-            if !editing, let to = sliding { model.slide(to: to); sliding = nil }
+            held = editing
+            if !editing, let to = sliding { model.slide(to: to); lettings += 1 }
+        }
+        // Let go, it waits there for the page to arrive: going back to the old place for a moment looks as if it had not worked.
+        .onChange(of: spot.progress) { _ in if !held { sliding = nil } }
+        .task(id: lettings) {
+            guard sliding != nil else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled, !held { sliding = nil }
         }
         .tint(Color.leafOnBar)
         .overlay(alignment: .bottom) { ChapterTicks(chapters: model.chapters) }

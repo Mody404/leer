@@ -154,7 +154,8 @@ final class PdfModel: ReadingModel {
             self.ready = true; self.opened = true
             self.describe()
             self.drawMarks()
-            // Nobody has moved yet: this only starts counting the time.
+            // Unless a page has been turned already, nobody has moved yet: this only starts counting the time.
+            if self.before != nil, self.page != self.start { self.travel = .turned }
             self.moved(to: String(self.page), progress: self.progress)
         }
         NotificationCenter.default.publisher(for: .PDFViewPageChanged, object: pdf).sink { [weak self] _ in
@@ -316,7 +317,8 @@ final class PdfModel: ReadingModel {
         let plain = settings.theme.paper(deviceIsDark: deviceIsDark)
         host.tint(settings.pdfTint ? (plain.isDark ? .night : settings.theme == .sepia ? .sepia : .none) : .none, background: plain, warmth: warmth)
         drawMarks()
-        if settings.pdfTrim != trimmed { settings.pdfTrim ? trim() : untrim() }
+        // Not under what is being written: the page would change size, and the strokes would be kept out of their place.
+        if !writing, settings.pdfTrim != trimmed { settings.pdfTrim ? trim() : untrim() }
     }
     private func willResize() {
         guard ready else { return }
@@ -402,7 +404,7 @@ final class PdfModel: ReadingModel {
             guard let self else { return }
             self.measuring = nil
             self.whites = found
-            if self.settings.pdfTrim { self.cut(found) }
+            if self.settings.pdfTrim, !self.writing { self.cut(found) }
         }
     }
     private func cut(_ m: PageMargins) {
@@ -797,14 +799,7 @@ actor PdfDesk {
     func mentions(of name: String, in i: Int) -> [Passage.Mention] { Passage.mentions(of: name, in: Passage.joined(text(i))) }
 
     func find(_ query: String, in i: Int) -> [Found] {
-        let text = self.text(i)
-        func clean(_ s: Substring) -> String { s.replacingOccurrences(of: "\n", with: " ") }
-        var out: [Found] = [], from = text.startIndex
-        while from < text.endIndex, let r = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], range: from..<text.endIndex), !r.isEmpty {
-            out.append(Found(before: clean(text[..<r.lowerBound].suffix(50)), match: clean(text[r]), after: clean(text[r.upperBound...].prefix(70))))
-            from = r.upperBound
-        }
-        return out
+        Passage.found(query, inPDF: text(i)).map { Found(before: String($0.before.suffix(50)), match: $0.match, after: String($0.after.prefix(70))) }
     }
 }
 

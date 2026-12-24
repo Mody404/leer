@@ -361,6 +361,11 @@ private struct Card: ViewModifier {
     }
 }
 
+extension Int {
+    /// With its thousands apart as the language of the app does it, which may not be that of the device.
+    var written: String { formatted(.number.locale(Language.locale)) }
+}
+
 /// A form, or a list, on the paper of the app and not on the grey of the system.
 struct PageForm<Content: View>: View {
     @ViewBuilder var content: () -> Content

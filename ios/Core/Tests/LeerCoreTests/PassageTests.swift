@@ -13,6 +13,16 @@ final class PassageTests: XCTestCase {
     func testANameSplitBetweenLines() {
         XCTAssertEqual(Passage.mentions(of: "Ana  Ruiz", in: "vino Ana\n   Ruiz ayer").map(\.match), ["Ana Ruiz"])
     }
+    func testAPhraseIsFoundThoughThePDFCutsItsLines() {
+        let page = "La luz del\nfaro cruzaba la ba-\nhía cada doce"
+        let found = Passage.found("DEL FARO cruzaba", inPDF: page)
+        XCTAssertEqual(found.map(\.match), ["del faro cruzaba"])
+        XCTAssertEqual(found.first?.before, "La luz ")
+        XCTAssertEqual(Passage.found("bahia", inPDF: page).map(\.match), ["bahía"])
+        // Unlike a name, what is looked for may be a piece of a word.
+        XCTAssertEqual(Passage.found("cruz", inPDF: page).count, 1)
+        XCTAssertTrue(Passage.found(" ", inPDF: page).isEmpty)
+    }
     func testWholeByItsNeighbours() {
         XCTAssertTrue(Passage.isWhole(before: "dijo ", after: ", y"))
         XCTAssertFalse(Passage.isWhole(before: "dijo M", after: " y"))

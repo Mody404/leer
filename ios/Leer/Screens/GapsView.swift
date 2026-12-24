@@ -11,16 +11,19 @@ struct GapsView: View {
     @State private var loading = false
     @State private var problem = ""
     @State private var unsupported = false
+    /// What the list shows was asked with. Coming back from a series does not ask again, nor take the person to the top.
+    @State private var got: String?
     @StateObject private var asked = Asked()
 
     var body: some View {
         PageList {
             if unsupported { Blank(icon: "square.stack", title: tr("Tu servidor aún no sabe buscar esto"), text: tr("Hay que actualizarlo.")).listRowBackground(Color.clear) } else {
                 if !problem.isEmpty { Trouble(text: problem) { await load(0) } }
-                if let total, total > 0 { Text(total == 1 ? tr("1 serie") : tr("\(total.formatted()) series")).font(.footnote).foregroundStyle(Color.quiet).listRowBackground(Color.clear) }
-                ForEach(items) { g in
-                    row(g).onAppear { if g.id == items.last?.id, items.count < total ?? 0, !loading { Task { await load(page + 1) } } }
-                }
+                Section {
+                    ForEach(items) { g in
+                        row(g).onAppear { if g.id == items.last?.id, items.count < total ?? 0, !loading { Task { await load(page + 1) } } }
+                    }
+                } header: { if let total, total > 0 { Text(total == 1 ? tr("1 serie") : tr("\(total.written) series")).textCase(nil) } }
                 if loading || total == nil && problem.isEmpty { ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear) }
             }
         }
@@ -29,6 +32,7 @@ struct GapsView: View {
         .navigationTitle(tr("Series incompletas")).navigationBarTitleDisplayMode(.inline)
         .task { await asked.load(model) }
         .task(id: typed) {
+            if got == typed, problem.isEmpty { loading = false; return }
             if total != nil { try? await Task.sleep(for: .milliseconds(300)) }
             if !Task.isCancelled { await load(0) }
         }
@@ -52,14 +56,14 @@ struct GapsView: View {
     }
     private func load(_ next: Int) async {
         guard let api = model.api else { return }
-        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        let what = typed, text = what.trimmingCharacters(in: .whitespacesAndNewlines)
         loading = true; defer { if !Task.isCancelled { loading = false } }
         do {
             let r = try await api.gaps(text, page: next)
             guard !Task.isCancelled, text == typed.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
             let known = next == 0 ? [] : Set(items.map(\.id))
             items = (next == 0 ? [] : items) + r.items.filter { !known.contains($0.id) }
-            total = r.total; page = next; problem = ""; unsupported = false
+            total = r.total; page = next; problem = ""; unsupported = false; got = what
         } catch let e as APIError where e.status == 404 { unsupported = true; total = nil } catch { if !Task.isCancelled { problem = model.message(error); if total == nil { total = 0 } } }
     }
 }

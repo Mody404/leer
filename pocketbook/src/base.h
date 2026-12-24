@@ -54,6 +54,8 @@ string tr(const string& key, const vector<string>& with);
 
 // ---- Ways of saying things
 string percent(double p);
+/// With one decimal, as each language writes it; `share` is that of a hundred.
+string decimal(double v); string share(double p);
 string duration(double seconds);
 string sizeText(double bytes);
 string dayOf(int64_t ms);

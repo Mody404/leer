@@ -189,6 +189,8 @@ final class Voice: NSObject, ObservableObject {
                 try? await Task.sleep(for: .seconds(minute < 0.5 ? min(rest, 60) : minute))
                 if Task.isCancelled { return }
             }
+            // Nor may it go on by itself when a call that had stopped it ends.
+            self?.interrupted = false
             self?.synthesizer.pause(); self?.sleep = .off
         }
     }

@@ -70,11 +70,15 @@ struct RecapView: View {
     @ViewBuilder private func content(_ r: Recap) -> some View {
         Beside {
             time(r)
-            if r.topBook != nil || !r.booksFinished.isEmpty { VStack(spacing: 14) { most(r); finished(r) } }
+            // With nothing finished there was a hole here on an iPad: what follows fills it.
+            if r.booksFinished.isEmpty { VStack(spacing: 14) { most(r); rank(tr("Autores"), r.topAuthors); rank(tr("Categorías"), r.topCategories) } }
+            else { VStack(spacing: 14) { most(r); finished(r) } }
         }
-        Beside(even: true) {
-            rank(tr("Autores"), r.topAuthors)
-            rank(tr("Categorías"), r.topCategories)
+        if !r.booksFinished.isEmpty {
+            Beside(even: true) {
+                rank(tr("Autores"), r.topAuthors, tall: true)
+                rank(tr("Categorías"), r.topCategories, tall: true)
+            }
         }
     }
     private func time(_ r: Recap) -> some View {
@@ -124,14 +128,14 @@ struct RecapView: View {
         }
     }
 
-    @ViewBuilder private func rank(_ title: String, _ rows: [Recap.Amount]) -> some View {
+    @ViewBuilder private func rank(_ title: String, _ rows: [Recap.Amount], tall: Bool = false) -> some View {
         if let most = rows.first?.seconds, most > 0 {
             VStack(alignment: .leading, spacing: 12) {
                 Text(title).font(.headline)
                 ForEach(rows, id: \.name) { r in
                     VStack(spacing: 6) { HStack(alignment: .firstTextBaseline) { Text(r.name); Spacer(minLength: 12); Text(Format.duration(r.seconds)).foregroundStyle(Color.quiet) }.font(.subheadline); Meter(value: r.seconds / most) }.accessibilityElement(children: .combine)
                 }
-            }.card(tall: true)
+            }.card(tall: tall)
         }
     }
 

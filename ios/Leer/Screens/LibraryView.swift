@@ -192,8 +192,8 @@ struct LibraryView: View {
                         NavigationLink(value: Shelf(title: k.name, author: k.name)) {
                             VStack(alignment: .leading, spacing: 6) {
                                 Cover(book: k.book, width: 84)
-                                Text(k.name).font(.footnote.weight(.medium)).foregroundStyle(Color.ink).lineLimit(2)
-                                Text(k.shared.joined(separator: ", ")).font(.caption2).foregroundStyle(Color.quiet).lineLimit(2)
+                                Text(k.name).font(.footnote.weight(.medium)).foregroundStyle(Color.ink).lineLimit(2, reservesSpace: true)
+                                Text(k.shared.joined(separator: ", ")).font(.caption2).foregroundStyle(Color.quiet).lineLimit(2, reservesSpace: true)
                             }
                             .multilineTextAlignment(.leading).frame(width: 96, alignment: .leading)
                         }

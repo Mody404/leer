@@ -47,7 +47,7 @@ private struct CodeCard: View {
                 } else if !problem.isEmpty { Trouble(text: problem) { await load() } } else { ProgressView().frame(height: 252) }
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(Array(steps.enumerated()), id: \.offset) { i, s in
-                        HStack(alignment: .firstTextBaseline, spacing: 12) { Text("\(i + 1).").font(.callout.weight(.semibold)).foregroundStyle(Color.leaf); Text(s).font(.callout).foregroundStyle(Color.ink) }
+                        HStack(alignment: .firstTextBaseline, spacing: 12) { Text("\(i + 1).").font(.callout.weight(.semibold).monospacedDigit()).foregroundStyle(Color.leaf); Text(s).font(.callout).foregroundStyle(Color.ink) }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).card()
             }
