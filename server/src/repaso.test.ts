@@ -290,5 +290,5 @@ describe('the devices of an account', () => {
 })
 test('the server says its version to those inside', async () => {
   expect((await k.req('GET', '/about')).statusCode).toBe(401)
-  expect((await k.req('GET', '/about', k.tokens.ana)).json()).toMatchObject({ version: '2.3', database: 9 })
+  expect((await k.req('GET', '/about', k.tokens.ana)).json()).toMatchObject({ version: '2.4', database: 9 })
 })
