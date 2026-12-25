@@ -65,3 +65,20 @@ extension PageInk {
         return most
     }
 }
+
+extension PageInk {
+    /// Whether the yellow of the intro fills the screen. What lies over all but is hidden from accessibility can only be told by looking.
+    static func intro(_ shot: XCUIScreenshot) -> Bool {
+        guard let picture: CGImage = shot.image.cgImage else { return false }
+        let side: Int = 20
+        var dots = [UInt8](repeating: 0, count: side * side * 4)
+        dots.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) -> Void in
+            let context: CGContext? = CGContext(data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.draw(picture, in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        var yellow: Int = 0
+        for i in 0..<(side * side) where Int(dots[i * 4]) - Int(dots[i * 4 + 2]) > 120 { yellow += 1 }
+        return yellow > side * side / 2
+    }
+}

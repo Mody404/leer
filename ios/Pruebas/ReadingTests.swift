@@ -286,6 +286,8 @@ final class ReadingTests: XCTestCase {
         XCTAssertTrue(until { self.app.buttons["Plantilla Rosa"].isSelected }, "la plantilla no cambia")
         XCTAssertFalse(app.buttons["Plantilla Ratona"].isSelected)
         still(); photo("20c-plantillas")
+        for _ in 0..<6 where !app.buttons["Icono Papel"].isHittable { app.swipeUp() }
+        still(); photo("75-iconos")
         back(); see(app.buttons["Listo"]).tap(); see(text("Recién llegados")); still(); photo("20d-inicio-rosa")
         tab("Biblioteca"); see(button("El faro")); still(); photo("20e-biblioteca-rosa")
         // It is still there after starting again; and as it was, for the other tests.
@@ -491,11 +493,12 @@ final class ReadingTests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(es)", "-sin-preguntas", "YES", "-intro-espera", "15"]; app.launch()
         if !until(60, { first.exists || server.exists }) { fail("la app no arranca", line: #line) }
         RunLoop.current.run(until: Date().addingTimeInterval(2)); photo("74-intro")
-        XCTAssertFalse(first.isHittable || server.isHittable, "la presentación no tapa la app")
+        let covered = { PageInk.intro(XCUIScreen.main.screenshot()) }
+        XCTAssertTrue(covered(), "la presentación no tapa la app")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(until(5) { first.isHittable || server.isHittable }, "un toque no pasa la presentación")
+        XCTAssertTrue(until(5) { !covered() && (first.isHittable || server.isHittable) }, "un toque no pasa la presentación")
         app.terminate(); app.launchArguments = ["-AppleLanguages", "(es)", "-sin-preguntas", "YES"]; app.launch()
-        XCTAssertTrue(until(30) { first.isHittable || server.isHittable }, "la presentación no se va sola")
+        XCTAssertTrue(until(30) { !covered() && (first.isHittable || server.isHittable) }, "la presentación no se va sola")
     }
 
     /// The whole app in another language, and the choice of one inside.
